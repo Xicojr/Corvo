@@ -1,0 +1,33 @@
+"""FastAPI application entrypoint."""
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from app.api.finance import router as finance_router
+from app.api.health import router as health_router
+from app.core.config import get_settings
+from app.core.errors import DomainError, http_exception_from_domain
+
+
+def create_app() -> FastAPI:
+    """Create and configure the FastAPI application instance."""
+    settings = get_settings()
+    app = FastAPI(
+        title=settings.app_name,
+        version=settings.app_version,
+    )
+
+    @app.exception_handler(DomainError)
+    async def domain_error_handler(_request: Request, exc: DomainError) -> JSONResponse:
+        http_exc = http_exception_from_domain(exc)
+        return JSONResponse(
+            status_code=http_exc.status_code,
+            content={"detail": http_exc.detail},
+        )
+
+    app.include_router(health_router)
+    app.include_router(finance_router)
+    return app
+
+
+app = create_app()

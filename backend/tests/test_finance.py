@@ -1,0 +1,268 @@
+"""Integration tests for the /finance endpoints against PostgreSQL."""
+
+from collections.abc import Iterator
+from uuid import uuid4
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from psycopg.rows import dict_row
+
+from app.core.config import get_settings
+from app.core.db import get_db
+from app.main import create_app
+
+
+@pytest.fixture
+def db_conn() -> Iterator[psycopg.Connection]:
+    """Provide an isolated PostgreSQL connection rolled back after each test."""
+    settings = get_settings()
+    if not settings.is_database_configured or settings.database_url is None:
+        pytest.skip("DATABASE_URL não configurada para testes de integração.")
+
+    try:
+        conn = psycopg.connect(
+            settings.database_url,
+            row_factory=dict_row,
+            connect_timeout=3,
+        )
+    except psycopg.Error as exc:
+        pytest.skip(f"PostgreSQL indisponível para testes de integração: {exc}")
+
+    try:
+        conn.execute("BEGIN")
+        yield conn
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+@pytest.fixture
+def client(db_conn: psycopg.Connection) -> TestClient:
+    """Provide a FastAPI TestClient wired to the rollback-isolated DB connection."""
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db_conn
+    return TestClient(app)
+
+
+def test_category_crud_and_uniqueness(client: TestClient) -> None:
+    """Create, list, update, enforce uniqueness, and delete categories."""
+    res = client.post(
+        "/finance/categories",
+        json={"name": "  Alimentação ", "kind": "expense", "color": "#2e7d32"},
+    )
+    assert res.status_code == 201
+    created = res.json()
+    assert created["name"] == "Alimentação"
+    assert created["kind"] == "expense"
+    assert created["color"] == "#2E7D32"
+    cat_id = created["id"]
+
+    # Case-insensitive duplicate in the same kind must fail with 409
+    dup = client.post(
+        "/finance/categories",
+        json={"name": "alimentação", "kind": "expense"},
+    )
+    assert dup.status_code == 409
+
+    # Same name in a different kind is allowed
+    income_cat = client.post(
+        "/finance/categories",
+        json={"name": "Alimentação", "kind": "income"},
+    )
+    assert income_cat.status_code == 201
+
+    # Filter by kind
+    listed = client.get("/finance/categories", params={"kind": "expense"})
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()] == [cat_id]
+
+    # Partial update clearing color
+    updated = client.patch(
+        f"/finance/categories/{cat_id}",
+        json={"name": "Mercado", "color": None},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Mercado"
+    assert updated.json()["color"] is None
+
+    # Delete and verify 404 afterwards
+    deleted = client.delete(f"/finance/categories/{cat_id}")
+    assert deleted.status_code == 204
+    assert client.get(f"/finance/categories/{cat_id}").status_code == 404
+    assert client.delete(f"/finance/categories/{cat_id}").status_code == 404
+
+
+def test_transaction_crud_filters_and_business_rules(client: TestClient) -> None:
+    """Verify transaction CRUD, category compatibility, filtering, and null clearing."""
+    expense_cat = client.post(
+        "/finance/categories",
+        json={"name": "Transporte", "kind": "expense"},
+    ).json()
+    income_cat = client.post(
+        "/finance/categories",
+        json={"name": "Salário", "kind": "income"},
+    ).json()
+
+    # Incompatible category kind -> 422
+    bad_kind = client.post(
+        "/finance/transactions",
+        json={
+            "category_id": income_cat["id"],
+            "kind": "expense",
+            "amount": "50.00",
+            "description": "Uber",
+            "occurred_on": "2026-12-03",
+        },
+    )
+    assert bad_kind.status_code == 422
+
+    # Nonexistent category -> 404
+    missing_cat = client.post(
+        "/finance/transactions",
+        json={
+            "category_id": str(uuid4()),
+            "kind": "expense",
+            "amount": "50.00",
+            "description": "Uber",
+            "occurred_on": "2026-12-03",
+        },
+    )
+    assert missing_cat.status_code == 404
+
+    # Invalid amount -> 422
+    bad_amount = client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "amount": "0",
+            "description": "Zero",
+            "occurred_on": "2026-12-03",
+        },
+    )
+    assert bad_amount.status_code == 422
+
+    # Valid creation
+    created = client.post(
+        "/finance/transactions",
+        json={
+            "category_id": expense_cat["id"],
+            "kind": "expense",
+            "amount": "42.90",
+            "description": "Corrida Uber",
+            "notes": "Volta do escritório",
+            "occurred_on": "2026-12-03",
+        },
+    )
+    assert created.status_code == 201
+    tx = created.json()
+    tx_id = tx["id"]
+    assert tx["category_name"] == "Transporte"
+    assert tx["amount"] == "42.90"
+    assert tx["currency"] == "BRL"
+    assert tx["source"] == "manual"
+
+    # Cannot change category kind while linked transactions exist
+    conflict_cat = client.patch(
+        f"/finance/categories/{expense_cat['id']}",
+        json={"kind": "income"},
+    )
+    assert conflict_cat.status_code == 409
+
+    # Create second transaction on another date
+    client.post(
+        "/finance/transactions",
+        json={
+            "category_id": income_cat["id"],
+            "kind": "income",
+            "amount": "5000.00",
+            "description": "Salário mensal",
+            "occurred_on": "2026-12-01",
+        },
+    )
+
+    # Filter by kind and date window
+    filtered = client.get(
+        "/finance/transactions",
+        params={
+            "kind": "expense",
+            "start_date": "2026-12-02",
+            "end_date": "2026-12-03",
+        },
+    )
+    assert filtered.status_code == 200
+    assert [item["id"] for item in filtered.json()] == [tx_id]
+
+    # Invalid date range -> 422
+    invalid_range = client.get(
+        "/finance/transactions",
+        params={"start_date": "2026-12-10", "end_date": "2026-12-01"},
+    )
+    assert invalid_range.status_code == 422
+
+    # Patch clearing notes and unlinking category
+    patched = client.patch(
+        f"/finance/transactions/{tx_id}",
+        json={"amount": "45.00", "notes": None, "category_id": None},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["amount"] == "45.00"
+    assert patched.json()["notes"] is None
+    assert patched.json()["category_id"] is None
+    assert patched.json()["category_name"] is None
+
+    # Delete transaction
+    assert client.delete(f"/finance/transactions/{tx_id}").status_code == 204
+    assert client.get(f"/finance/transactions/{tx_id}").status_code == 404
+
+
+def test_financial_summary(client: TestClient) -> None:
+    """Verify period aggregation for income, expense, balance, and count."""
+    client.post(
+        "/finance/transactions",
+        json={
+            "kind": "income",
+            "amount": "3500.00",
+            "description": "Salário",
+            "occurred_on": "2026-12-01",
+        },
+    )
+    client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "amount": "250.75",
+            "description": "Supermercado",
+            "occurred_on": "2026-12-02",
+        },
+    )
+    client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "amount": "100.25",
+            "description": "Farmácia",
+            "occurred_on": "2026-11-25",
+        },
+    )
+
+    overall = client.get("/finance/summary")
+    assert overall.status_code == 200
+    assert overall.json() == {
+        "total_income": "3500.00",
+        "total_expense": "351.00",
+        "balance": "3149.00",
+        "transaction_count": 3,
+    }
+
+    december = client.get(
+        "/finance/summary",
+        params={"start_date": "2026-12-01", "end_date": "2026-12-31"},
+    )
+    assert december.status_code == 200
+    assert december.json() == {
+        "total_income": "3500.00",
+        "total_expense": "250.75",
+        "balance": "3249.25",
+        "transaction_count": 2,
+    }
