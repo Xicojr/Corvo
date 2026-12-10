@@ -21,7 +21,12 @@ build/
 .vscode/
 .idea/
 
-# Flutter (futuro)
-app/.dart_tool/
-app/.packages
-app/build/
+# React PWA (Node / Vite)
+app/node_modules/
+app/dist/
+app/dev-dist/
+*.tsbuildinfo
+
+# WhatsApp / Baileys (Node)
+whatsapp/node_modules/
+whatsapp/auth_info/

@@ -81,3 +81,18 @@ def test_database_health_returns_503_when_unreachable(monkeypatch) -> None:
     response = client.get("/health/db")
 
     assert response.status_code == 503
+
+
+def test_cors_allows_localhost_web_origin() -> None:
+    """Preflight OPTIONS from a local Flutter Web port is allowed by CORS."""
+    client = _client_with_settings(Settings(_env_file=None))
+    response = client.options(
+        "/health",
+        headers={
+            "Origin": "http://localhost:51234",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers.get("access-control-allow-origin") == "http://localhost:51234"

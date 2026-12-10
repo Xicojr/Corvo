@@ -18,5 +18,25 @@ services:
       timeout: 5s
       retries: 10
 
+  whatsapp:
+    build:
+      context: ./whatsapp
+    container_name: personal-assistant-whatsapp
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      AUTH_DIR: /app/auth_info
+      LOG_LEVEL: info
+    ports:
+      - "${WHATSAPP_PORT:-3000}:3000"
+    volumes:
+      - baileys_auth:/app/auth_info
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   postgres_data:
+  baileys_auth:

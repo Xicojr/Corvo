@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WhatsApp Baileys — Conexão</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+      text-align: center;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.4rem;
+    }
+
+    .subtitle {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 0.95rem;
+      line-height: 1.45;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: rgba(148, 163, 184, 0.15);
+      color: var(--text);
+      margin-bottom: 20px;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--warning);
+    }
+
+    .badge.connected .dot {
+      background: var(--accent);
+    }
+
+    .badge.disconnected .dot,
+    .badge.logged_out .dot {
+      background: var(--danger);
+    }
+
+    .qr-box {
+      width: 320px;
+      max-width: 100%;
+      aspect-ratio: 1 / 1;
+      margin: 0 auto 18px;
+      border-radius: 12px;
+      background: #ffffff;
+      color: #0f172a;
+      display: grid;
+      place-items: center;
+      padding: 12px;
+      border: 1px solid var(--border);
+    }
+
+    .qr-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .qr-placeholder {
+      color: #475569;
+      font-size: 0.95rem;
+      padding: 16px;
+    }
+
+    .connected-box {
+      padding: 18px;
+      border-radius: 12px;
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      margin-bottom: 18px;
+    }
+
+    .connected-box strong {
+      display: block;
+      font-size: 1.05rem;
+      margin-bottom: 6px;
+      color: #86efac;
+    }
+
+    .connected-meta {
+      font-size: 0.9rem;
+      color: var(--muted);
+      word-break: break-all;
+    }
+
+    .error {
+      margin: 0 0 16px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fecaca;
+      font-size: 0.88rem;
+      display: none;
+    }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    button {
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: #64748b;
+    }
+
+    button.danger {
+      background: rgba(239, 68, 68, 0.18);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .steps {
+      margin: 18px 0 0;
+      padding-left: 18px;
+      text-align: left;
+      color: var(--muted);
+      font-size: 0.86rem;
+      line-height: 1.5;
+    }
+
+    .updated {
+      margin-top: 14px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Conectar WhatsApp</h1>
+    <p class="subtitle">Servidor Baileys em Docker para parear sua conta via QR Code.</p>
+
+    <div id="badge" class="badge">
+      <span class="dot"></span>
+      <span id="status-text">Carregando...</span>
+    </div>
+
+    <div id="error-box" class="error"></div>
+
+    <div id="qr-container" class="qr-box">
+      <div class="qr-placeholder">Aguardando QR Code...</div>
+    </div>
+
+    <div id="connected-container" class="connected-box" style="display: none;">
+      <strong>WhatsApp conectado</strong>
+      <div id="user-info" class="connected-meta"></div>
+    </div>
+
+    <div class="actions">
+      <button id="reconnect-btn" type="button">Gerar novo QR / Reconectar</button>
+      <button id="logout-btn" class="danger" type="button">Desconectar sessão</button>
+    </div>
+
+    <ol id="steps" class="steps">
+      <li>Abra o WhatsApp no celular.</li>
+      <li>Toque em <strong>Dispositivos conectados</strong> &gt; <strong>Conectar dispositivo</strong>.</li>
+      <li>Aponte a câmera para o QR Code acima.</li>
+    </ol>
+
+    <div id="updated" class="updated"></div>
+  </main>
+
+  <script>
+    const badgeEl = document.getElementById("badge");
+    const statusTextEl = document.getElementById("status-text");
+    const errorBoxEl = document.getElementById("error-box");
+    const qrContainerEl = document.getElementById("qr-container");
+    const connectedContainerEl = document.getElementById("connected-container");
+    const userInfoEl = document.getElementById("user-info");
+    const stepsEl = document.getElementById("steps");
+    const updatedEl = document.getElementById("updated");
+    const reconnectBtn = document.getElementById("reconnect-btn");
+    const logoutBtn = document.getElementById("logout-btn");
+
+    const STATUS_LABELS = {
+      starting: "Iniciando servidor...",
+      connecting: "Conectando ao WhatsApp...",
+      waiting_qr: "Aguardando leitura do QR Code",
+      connected: "Conectado",
+      disconnected: "Desconectado — tentando reconectar",
+      logged_out: "Sessão encerrada — gerando novo QR",
+    };
+
+    function renderState(data) {
+      const status = data.status || "starting";
+      badgeEl.className = `badge ${status}`;
+      statusTextEl.textContent = STATUS_LABELS[status] || status;
+
+      if (data.lastError) {
+        errorBoxEl.textContent = data.lastError;
+        errorBoxEl.style.display = "block";
+      } else {
+        errorBoxEl.style.display = "none";
+      }
+
+      if (status === "connected") {
+        qrContainerEl.style.display = "none";
+        stepsEl.style.display = "none";
+        connectedContainerEl.style.display = "block";
+        const name = data.user?.name ? `${data.user.name} · ` : "";
+        userInfoEl.textContent = `${name}${data.user?.id || "Sessão ativa"}`;
+      } else {
+        connectedContainerEl.style.display = "none";
+        qrContainerEl.style.display = "grid";
+        stepsEl.style.display = "block";
+
+        if (data.qrDataUrl) {
+          qrContainerEl.innerHTML = `<img src="${data.qrDataUrl}" alt="QR Code do WhatsApp" />`;
+        } else {
+          qrContainerEl.innerHTML = `<div class="qr-placeholder">Gerando QR Code...</div>`;
+        }
+      }
+
+      if (data.updatedAt) {
+        const dt = new Date(data.updatedAt);
+        updatedEl.textContent = `Atualizado às ${dt.toLocaleTimeString("pt-BR")}`;
+      }
+    }
+
+    const API_BASE =
+      window.location.protocol === "file:" ||
+      (["localhost", "127.0.0.1"].includes(window.location.hostname) &&
+        window.location.port &&
+        window.location.port !== "3000")
+        ? "http://localhost:3000"
+        : "";
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch(`${API_BASE}/api/status`, { cache: "no-store" });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        renderState(await res.json());
+      } catch (err) {
+        statusTextEl.textContent = "Sem conexão com o servidor";
+        errorBoxEl.textContent = `Não foi possível conectar ao servidor Baileys (${API_BASE || window.location.origin}). Acesse http://localhost:3000 ou verifique se o container está rodando.`;
+        errorBoxEl.style.display = "block";
+      }
+    }
+
+    async function postAction(endpoint, button) {
+      button.disabled = true;
+      try {
+        await fetch(`${API_BASE}${endpoint}`, { method: "POST" });
+        await fetchStatus();
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    reconnectBtn.addEventListener("click", () => postAction("/api/reconnect", reconnectBtn));
+    logoutBtn.addEventListener("click", () => postAction("/api/logout", logoutBtn));
+
+    fetchStatus();
+    setInterval(fetchStatus, 5000);
+
+    const evtSource = new EventSource(`${API_BASE}/api/events`);
+    evtSource.onmessage = (event) => {
+      try {
+        renderState(JSON.parse(event.data));
+      } catch {
+        // ignore malformed event
+      }
+    };
+    evtSource.onerror = () => {
+      // fallback polling while SSE reconnects
+      setTimeout(fetchStatus, 2000);
+    };
+  </script>
+</body>
+</html>

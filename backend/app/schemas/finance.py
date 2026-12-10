@@ -8,24 +8,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.common import normalize_optional_text, normalize_required_text
+
 FinancialKind = Literal["income", "expense"]
 TransactionSource = Literal["manual", "natural_language"]
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
-
-
-def _normalize_required_text(value: str, field_label: str) -> str:
-    cleaned = value.strip()
-    if not cleaned:
-        raise ValueError(f"{field_label} não pode ficar em branco.")
-    return cleaned
-
-
-def _normalize_optional_text(value: str | None) -> str | None:
-    if value is None:
-        return None
-    cleaned = value.strip()
-    return cleaned or None
 
 
 def _validate_hex_color(value: str | None) -> str | None:
@@ -56,7 +44,7 @@ class CategoryCreate(BaseModel):
     @field_validator("name")
     @classmethod
     def validate_name(cls, value: str) -> str:
-        return _normalize_required_text(value, "Nome da categoria")
+        return normalize_required_text(value, "Nome da categoria")
 
     @field_validator("color")
     @classmethod
@@ -78,7 +66,7 @@ class CategoryUpdate(BaseModel):
     def validate_name(cls, value: str | None) -> str | None:
         if value is None:
             raise ValueError("Nome da categoria não pode ser nulo.")
-        return _normalize_required_text(value, "Nome da categoria")
+        return normalize_required_text(value, "Nome da categoria")
 
     @field_validator("kind")
     @classmethod
@@ -124,12 +112,12 @@ class TransactionCreate(BaseModel):
     @field_validator("description")
     @classmethod
     def validate_description(cls, value: str) -> str:
-        return _normalize_required_text(value, "Descrição")
+        return normalize_required_text(value, "Descrição")
 
     @field_validator("notes")
     @classmethod
     def validate_notes(cls, value: str | None) -> str | None:
-        return _normalize_optional_text(value)
+        return normalize_optional_text(value)
 
 
 class TransactionUpdate(BaseModel):
@@ -171,12 +159,12 @@ class TransactionUpdate(BaseModel):
     def validate_description(cls, value: str | None) -> str | None:
         if value is None:
             raise ValueError("Descrição não pode ser nula.")
-        return _normalize_required_text(value, "Descrição")
+        return normalize_required_text(value, "Descrição")
 
     @field_validator("notes")
     @classmethod
     def validate_notes(cls, value: str | None) -> str | None:
-        return _normalize_optional_text(value)
+        return normalize_optional_text(value)
 
     @field_validator("occurred_on")
     @classmethod

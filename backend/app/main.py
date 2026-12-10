@@ -1,8 +1,11 @@
 """FastAPI application entrypoint."""
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.agenda import router as agenda_router
+from app.api.dashboard import router as dashboard_router
 from app.api.finance import router as finance_router
 from app.api.health import router as health_router
 from app.core.config import get_settings
@@ -16,6 +19,14 @@ def create_app() -> FastAPI:
         title=settings.app_name,
         version=settings.app_version,
     )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_origin_regex=settings.cors_origin_regex,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     @app.exception_handler(DomainError)
     async def domain_error_handler(_request: Request, exc: DomainError) -> JSONResponse:
@@ -27,6 +38,8 @@ def create_app() -> FastAPI:
 
     app.include_router(health_router)
     app.include_router(finance_router)
+    app.include_router(agenda_router)
+    app.include_router(dashboard_router)
     return app
 
 
