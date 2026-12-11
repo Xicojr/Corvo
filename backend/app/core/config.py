@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     default_timezone: str = "America/Sao_Paulo"
     google_calendar_enabled: bool = False
 
+    totp_secret: str | None = None
+    session_ttl_days: int = 30
+    session_cookie_name: str = "corvo_session"
+    auth_max_failed_attempts: int = 5
+    auth_lockout_minutes: int = 15
+
     cors_origins: list[str] = []
     cors_origin_regex: str | None = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
 
@@ -31,6 +37,16 @@ class Settings(BaseSettings):
     def is_database_configured(self) -> bool:
         """Return whether a database connection string is configured."""
         return bool(self.database_url and self.database_url.strip())
+
+    @property
+    def is_auth_enabled(self) -> bool:
+        """Return whether TOTP authentication is enabled via TOTP_SECRET."""
+        return bool(self.totp_secret and self.totp_secret.strip())
+
+    @property
+    def session_cookie_secure(self) -> bool:
+        """Use Secure cookies in production (HTTPS)."""
+        return self.app_env.lower() == "production"
 
 
 @lru_cache

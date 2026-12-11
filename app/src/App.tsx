@@ -5,12 +5,14 @@ import {
   Download,
   FolderKanban,
   LayoutDashboard,
+  LogOut,
   Plus,
   RefreshCw,
   Wallet,
 } from "lucide-react";
 
 import { AgendaView, type AgendaItemFilter } from "./components/AgendaView";
+import { AuthGate } from "./components/AuthGate";
 import { CategoriesModal } from "./components/CategoriesModal";
 import { EventModal } from "./components/EventModal";
 import { OverviewView } from "./components/OverviewView";
@@ -26,7 +28,7 @@ import {
   shiftEventRangeToTargetDay,
   todayIsoDate,
 } from "./lib/formatters";
-import { agendaApi, dashboardApi, financeApi } from "./services/api";
+import { agendaApi, authApi, dashboardApi, financeApi } from "./services/api";
 import type {
   AgendaEvent,
   AgendaEventCreate,
@@ -72,6 +74,9 @@ const EMPTY_SUMMARY: FinancialSummary = {
 };
 
 export function App() {
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authEnabled, setAuthEnabled] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
   const [activeTab, setActiveTab] = useState<AppTab>("overview");
 
   // Overview state
@@ -219,8 +224,54 @@ export function App() {
   );
 
   useEffect(() => {
+    let active = true;
+    authApi
+      .getStatus()
+      .then((res) => {
+        if (!active) {
+          return;
+        }
+        setAuthEnabled(res.auth_enabled);
+        setAuthenticated(res.authenticated);
+        setAuthChecked(true);
+      })
+      .catch(() => {
+        if (!active) {
+          return;
+        }
+        setAuthChecked(true);
+        setAuthenticated(true);
+      });
+
+    const onUnauthorized = () => {
+      setAuthEnabled(true);
+      setAuthenticated(false);
+    };
+    window.addEventListener("corvo:unauthorized", onUnauthorized);
+    return () => {
+      active = false;
+      window.removeEventListener("corvo:unauthorized", onUnauthorized);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authChecked || !authenticated) {
+      return;
+    }
     void refreshActiveTab(activeTab);
-  }, [activeTab, refreshActiveTab]);
+  }, [activeTab, authChecked, authenticated, refreshActiveTab]);
+
+  const handleLogout = async () => {
+    try {
+      await authApi.logout();
+    } finally {
+      setAuthenticated(false);
+      setOverview(null);
+      setEvents([]);
+      setTasks([]);
+      setTransactions([]);
+    }
+  };
 
   const handleInstallPwa = async () => {
     if (!installPrompt) {
@@ -407,6 +458,25 @@ export function App() {
 
   const activeTabMeta = TABS.find((t) => t.id === activeTab)!;
 
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-100">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-700 border-t-sky-400" />
+      </div>
+    );
+  }
+
+  if (authEnabled && !authenticated) {
+    return (
+      <AuthGate
+        onAuthenticated={() => {
+          setAuthenticated(true);
+          setError(null);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-950 pb-28 text-slate-100 sm:pb-12">
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
@@ -463,6 +533,17 @@ export function App() {
                 className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-slate-300 hover:border-slate-700 hover:text-slate-100"
               >
                 <FolderKanban className="h-4 w-4" />
+              </button>
+            )}
+            {authEnabled && (
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                aria-label="Sair"
+                title="Sair"
+                className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-slate-300 hover:border-rose-500/40 hover:text-rose-300"
+              >
+                <LogOut className="h-4 w-4" />
               </button>
             )}
             <button

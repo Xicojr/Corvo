@@ -83,8 +83,8 @@ def test_dashboard_overview_aggregates_finance_and_agenda(client: TestClient) ->
         "/agenda/events",
         json={
             "title": "Dentista",
-            "starts_at": "2026-12-09T14:00:00-03:00",
-            "ends_at": "2026-12-09T15:00:00-03:00",
+            "starts_at": "2026-12-08T00:30:00-03:00",
+            "ends_at": "2026-12-08T01:30:00-03:00",
         },
     ).json()
     overdue_task = client.post(
