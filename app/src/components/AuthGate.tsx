@@ -1,17 +1,51 @@
 import { useState, type FormEvent } from "react";
-import { KeyRound, ShieldCheck } from "lucide-react";
+import {
+  browserSupportsWebAuthn,
+  startAuthentication,
+  type PublicKeyCredentialRequestOptionsJSON,
+} from "@simplewebauthn/browser";
+import { Fingerprint, KeyRound, ShieldCheck } from "lucide-react";
 
 import { authApi } from "../services/api";
 
 interface AuthGateProps {
+  hasPasskeys: boolean;
   onAuthenticated: () => void;
 }
 
-export function AuthGate({ onAuthenticated }: AuthGateProps) {
+export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [code, setCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [biometricLoading, setBiometricLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const canUseBiometrics = hasPasskeys && browserSupportsWebAuthn();
+
+  const handleBiometricLogin = async () => {
+    setBiometricLoading(true);
+    setError(null);
+    try {
+      const options = await authApi.getPasskeyLoginOptions();
+      const assertion = await startAuthentication({
+        optionsJSON: options as unknown as PublicKeyCredentialRequestOptionsJSON,
+      });
+      await authApi.verifyPasskeyLogin(assertion);
+      onAuthenticated();
+    } catch (err) {
+      if (err instanceof Error && err.name === "NotAllowedError") {
+        setError("Autenticação biométrica cancelada.");
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Não foi possível entrar com biometria.",
+        );
+      }
+    } finally {
+      setBiometricLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -51,6 +85,8 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
     setCode(digits);
   };
 
+  const busy = submitting || biometricLoading;
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-8 text-slate-100">
       <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl">
@@ -68,9 +104,33 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
           <p className="mt-1 text-xs text-slate-400">
             {useBackupCode
               ? "Digite um código de recuperação de uso único"
-              : "Digite o código de 6 dígitos do Microsoft Authenticator"}
+              : canUseBiometrics
+                ? "Use sua biometria ou o código do Microsoft Authenticator"
+                : "Digite o código de 6 dígitos do Microsoft Authenticator"}
           </p>
         </div>
+
+        {canUseBiometrics && !useBackupCode && (
+          <div className="mb-5">
+            <button
+              type="button"
+              onClick={() => void handleBiometricLogin()}
+              disabled={busy}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3.5 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+            >
+              <Fingerprint className="h-5 w-5" />
+              {biometricLoading ? "Aguardando biometria..." : "Entrar com Biometria"}
+            </button>
+
+            <div className="my-4 flex items-center gap-3">
+              <div className="h-px flex-1 bg-slate-800" />
+              <span className="text-[11px] font-medium text-slate-500">
+                ou código de 6 dígitos
+              </span>
+              <div className="h-px flex-1 bg-slate-800" />
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -78,10 +138,10 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
               type="text"
               inputMode={useBackupCode ? "text" : "numeric"}
               autoComplete="one-time-code"
-              autoFocus
+              autoFocus={!canUseBiometrics}
               value={code}
               onChange={(e) => handleCodeChange(e.target.value)}
-              disabled={submitting}
+              disabled={busy}
               placeholder={useBackupCode ? "XXXX-XXXX" : "000000"}
               aria-label={
                 useBackupCode
@@ -101,7 +161,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
           <button
             type="submit"
             disabled={
-              submitting ||
+              busy ||
               (useBackupCode ? code.trim().length < 8 : code.length !== 6)
             }
             className="w-full rounded-2xl bg-sky-500 py-3 text-sm font-bold text-slate-950 transition hover:bg-sky-400 disabled:opacity-40"
@@ -113,7 +173,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
         <div className="mt-5 border-t border-slate-800/80 pt-4 text-center">
           <button
             type="button"
-            disabled={submitting}
+            disabled={busy}
             onClick={() => {
               setUseBackupCode((prev) => !prev);
               setCode("");

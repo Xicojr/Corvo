@@ -222,6 +222,7 @@ export interface AuthStatus {
   auth_enabled: boolean;
   authenticated: boolean;
   backup_codes_remaining: number;
+  passkeys_count: number;
 }
 
 export interface AuthLoginResponse {
@@ -229,6 +230,13 @@ export interface AuthLoginResponse {
   method: string;
   expires_at: string;
   backup_codes_remaining: number;
+}
+
+export interface PasskeyItem {
+  id: string;
+  device_name: string;
+  created_at: string;
+  last_used_at: string | null;
 }
 
 export const authApi = {
@@ -252,6 +260,45 @@ export const authApi = {
   logoutAll(): Promise<void> {
     return request<void>("/auth/logout-all", {
       method: "POST",
+    });
+  },
+
+  listPasskeys(): Promise<PasskeyItem[]> {
+    return request<PasskeyItem[]>("/auth/passkeys");
+  },
+
+  getPasskeyRegisterOptions(): Promise<Record<string, unknown>> {
+    return request<Record<string, unknown>>("/auth/passkeys/register/options", {
+      method: "POST",
+    });
+  },
+
+  verifyPasskeyRegister(
+    credential: unknown,
+    deviceName: string,
+  ): Promise<PasskeyItem> {
+    return request<PasskeyItem>("/auth/passkeys/register/verify", {
+      method: "POST",
+      body: JSON.stringify({ credential, device_name: deviceName }),
+    });
+  },
+
+  deletePasskey(id: string): Promise<void> {
+    return request<void>(`/auth/passkeys/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  getPasskeyLoginOptions(): Promise<Record<string, unknown>> {
+    return request<Record<string, unknown>>("/auth/passkeys/login/options", {
+      method: "POST",
+    });
+  },
+
+  verifyPasskeyLogin(credential: unknown): Promise<AuthLoginResponse> {
+    return request<AuthLoginResponse>("/auth/passkeys/login/verify", {
+      method: "POST",
+      body: JSON.stringify({ credential }),
     });
   },
 };

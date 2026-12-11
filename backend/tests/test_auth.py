@@ -98,7 +98,10 @@ def test_totp_login_anti_replay_backup_code_and_lockout(
         "auth_enabled": True,
         "authenticated": False,
         "backup_codes_remaining": 0,
+        "passkeys_count": 0,
     }
+    assert client.get("/auth/passkeys").status_code == 401
+    assert client.post("/auth/passkeys/register/options").status_code == 401
 
     # 2. Valid 6-digit TOTP logs in and sets HttpOnly cookie
     code = pyotp.TOTP(secret).now()
@@ -109,9 +112,17 @@ def test_totp_login_anti_replay_backup_code_and_lockout(
     assert login_resp.json()["backup_codes_remaining"] == 1
     assert "corvo_session=" in login_resp.headers.get("set-cookie", "")
 
-    # 3. Protected endpoints now succeed
+    # 3. Protected endpoints now succeed (including passkey registration options)
     assert client.get("/agenda/events").status_code == 200
     assert client.get("/auth/status").json()["authenticated"] is True
+    assert client.get("/auth/passkeys").status_code == 200
+    reg_opts = client.post(
+        "/auth/passkeys/register/options",
+        headers={"Origin": "https://corvo-delta.vercel.app"},
+    )
+    assert reg_opts.status_code == 200
+    assert "challenge" in reg_opts.json()
+    assert reg_opts.json()["rp"]["id"] == "corvo-delta.vercel.app"
 
     # 4. Logout revokes session
     assert client.post("/auth/logout").status_code == 204
