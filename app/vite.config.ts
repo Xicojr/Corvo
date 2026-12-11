@@ -11,9 +11,9 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg", "apple-touch-icon.png"],
       manifest: {
-        name: "Assistente Pessoal",
-        short_name: "Assistente",
-        description: "Controle financeiro pessoal em React PWA.",
+        name: "Corvo",
+        short_name: "Corvo",
+        description: "Corvo — Controle financeiro, agenda e rotinas em React PWA.",
         theme_color: "#0f172a",
         background_color: "#0f172a",
         display: "standalone",

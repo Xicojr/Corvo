@@ -1,4 +1,4 @@
-# Arquitetura do Projeto
+# Arquitetura do Projeto — Corvo
 
 ## Visão Geral
 Aplicação pessoal de **controle financeiro, tarefas/rotinas e compromissos**, com:

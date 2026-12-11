@@ -1,7 +1,7 @@
 {
-  "name": "personal-assistant-baileys",
+  "name": "corvo-baileys",
   "version": "1.0.0",
-  "description": "Baileys WhatsApp server with QR code connection page",
+  "description": "Corvo Baileys WhatsApp server with QR code connection page",
   "type": "module",
   "main": "src/index.js",
   "scripts": {

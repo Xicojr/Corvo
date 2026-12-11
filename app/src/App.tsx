@@ -415,7 +415,7 @@ export function App() {
             <h1 className="truncate text-lg font-bold tracking-tight text-slate-50">
               {activeTabMeta.title}
             </h1>
-            <p className="text-xs text-slate-400">Assistente Pessoal</p>
+            <p className="text-xs text-slate-400">Corvo</p>
           </div>
 
           <nav

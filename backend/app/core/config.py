@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Typed runtime settings for the FastAPI service."""
 
-    app_name: str = "Personal Assistant API"
+    app_name: str = "Corvo API"
     app_env: str = "development"
     app_version: str = "0.1.0"
 
