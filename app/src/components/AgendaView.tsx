@@ -1,6 +1,6 @@
 import {
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -135,27 +135,32 @@ export function AgendaView({
     return Array.from({ length: 35 }, (_, idx) => addDaysIsoDate(start, idx));
   }, [anchorWeekStart]);
 
-  const scrollBoardToDay = useCallback((targetDayIso: string) => {
-    const container = boardRef.current;
-    const targetCol = columnRefs.current.get(targetDayIso);
-    if (!container || !targetCol) {
-      return;
-    }
-    const targetLeft =
-      targetCol.getBoundingClientRect().left -
-      container.getBoundingClientRect().left +
-      container.scrollLeft;
-    container.scrollTo({
-      left: Math.max(0, targetLeft),
-      behavior: "smooth",
-    });
-  }, []);
+  const scrollBoardToDay = useCallback(
+    (targetDayIso: string, behavior: ScrollBehavior = "smooth") => {
+      const container = boardRef.current;
+      const targetCol = columnRefs.current.get(targetDayIso);
+      if (!container || !targetCol) {
+        return;
+      }
+      const targetLeft =
+        targetCol.getBoundingClientRect().left -
+        container.getBoundingClientRect().left +
+        container.scrollLeft;
+      container.scrollTo({
+        left: Math.max(0, targetLeft),
+        behavior,
+      });
+    },
+    [],
+  );
 
   const isBoardReady = !(loading && events.length === 0 && tasks.length === 0);
+  const hasPositionedBoardRef = useRef(false);
 
-  // Center horizontal scroll onto the target day whenever anchorWeekStart, highlightedDate, or explicit reset changes.
-  useEffect(() => {
+  // Position immediately on first paint when opening the Agenda tab, and smoothly on subsequent navigation.
+  useLayoutEffect(() => {
     if (!isBoardReady) {
+      hasPositionedBoardRef.current = false;
       return;
     }
     const targetDay =
@@ -170,8 +175,17 @@ export function AgendaView({
     });
     setPickerValue(highlightedDate || targetDay);
 
+    if (!hasPositionedBoardRef.current) {
+      hasPositionedBoardRef.current = true;
+      scrollBoardToDay(targetDay, "instant");
+      const frame = window.requestAnimationFrame(() => {
+        scrollBoardToDay(targetDay, "instant");
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
+
     const frame = window.requestAnimationFrame(() => {
-      scrollBoardToDay(targetDay);
+      scrollBoardToDay(targetDay, "smooth");
     });
     return () => window.cancelAnimationFrame(frame);
   }, [
