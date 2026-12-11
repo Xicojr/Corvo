@@ -1,4 +1,4 @@
-# Assistente Pessoal — Controle Financeiro, Tarefas/Rotinas e Compromissos
+# Corvo — Controle Financeiro, Tarefas/Rotinas e Compromissos
 
 Aplicação pessoal desenvolvida de forma incremental (em fatias pequenas e testáveis), com backend em **Python + FastAPI**, banco **PostgreSQL (Supabase)** e front-end Web/Mobile em **React + TypeScript + Vite (PWA)**.
 

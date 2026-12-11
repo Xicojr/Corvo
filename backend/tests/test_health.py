@@ -21,7 +21,7 @@ def test_health_check_defaults() -> None:
     assert response.status_code == 200
     assert response.json() == {
         "status": "ok",
-        "service": "Personal Assistant API",
+        "service": "Corvo API",
         "version": "0.1.0",
         "environment": "development",
         "database_configured": False,

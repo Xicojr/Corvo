@@ -1,7 +1,7 @@
 services:
   db:
     image: postgres:16-alpine
-    container_name: personal-assistant-db
+    container_name: corvo-db
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -21,7 +21,7 @@ services:
   whatsapp:
     build:
       context: ./whatsapp
-    container_name: personal-assistant-whatsapp
+    container_name: corvo-whatsapp
     restart: unless-stopped
     environment:
       PORT: 3000
