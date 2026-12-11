@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CalendarDays,
   Download,
+  Fingerprint,
   FolderKanban,
   LayoutDashboard,
   LogOut,
@@ -16,6 +17,7 @@ import { AuthGate } from "./components/AuthGate";
 import { CategoriesModal } from "./components/CategoriesModal";
 import { EventModal } from "./components/EventModal";
 import { OverviewView } from "./components/OverviewView";
+import { SecurityModal } from "./components/SecurityModal";
 import { SummaryCards } from "./components/SummaryCards";
 import { TaskModal } from "./components/TaskModal";
 import { TransactionList } from "./components/TransactionList";
@@ -77,6 +79,8 @@ export function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authEnabled, setAuthEnabled] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  const [passkeysCount, setPasskeysCount] = useState(0);
+  const [securityModalOpen, setSecurityModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<AppTab>("overview");
 
   // Overview state
@@ -233,6 +237,7 @@ export function App() {
         }
         setAuthEnabled(res.auth_enabled);
         setAuthenticated(res.authenticated);
+        setPasskeysCount(res.passkeys_count);
         setAuthChecked(true);
       })
       .catch(() => {
@@ -266,6 +271,20 @@ export function App() {
       await authApi.logout();
     } finally {
       setAuthenticated(false);
+      setSecurityModalOpen(false);
+      setOverview(null);
+      setEvents([]);
+      setTasks([]);
+      setTransactions([]);
+    }
+  };
+
+  const handleLogoutAll = async () => {
+    try {
+      await authApi.logoutAll();
+    } finally {
+      setAuthenticated(false);
+      setSecurityModalOpen(false);
       setOverview(null);
       setEvents([]);
       setTasks([]);
@@ -469,6 +488,7 @@ export function App() {
   if (authEnabled && !authenticated) {
     return (
       <AuthGate
+        hasPasskeys={passkeysCount > 0}
         onAuthenticated={() => {
           setAuthenticated(true);
           setError(null);
@@ -536,15 +556,26 @@ export function App() {
               </button>
             )}
             {authEnabled && (
-              <button
-                type="button"
-                onClick={() => void handleLogout()}
-                aria-label="Sair"
-                title="Sair"
-                className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-slate-300 hover:border-rose-500/40 hover:text-rose-300"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSecurityModalOpen(true)}
+                  aria-label="Segurança e Biometria"
+                  title="Segurança e Biometria"
+                  className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-emerald-400 hover:border-emerald-500/40 hover:text-emerald-300"
+                >
+                  <Fingerprint className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  aria-label="Sair"
+                  title="Sair"
+                  className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-slate-300 hover:border-rose-500/40 hover:text-rose-300"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -711,6 +742,13 @@ export function App() {
         onCreate={handleCreateTask}
         onUpdate={handleUpdateTask}
         onDelete={handleDeleteTask}
+      />
+
+      <SecurityModal
+        open={securityModalOpen}
+        onClose={() => setSecurityModalOpen(false)}
+        onLogoutAll={handleLogoutAll}
+        onPasskeysChanged={setPasskeysCount}
       />
     </div>
   );

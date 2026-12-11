@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 import psycopg
 
@@ -15,6 +16,20 @@ class AuthStateRow:
     failed_attempts: int
     locked_until: datetime | None
     backup_code_hashes: list[str]
+
+
+@dataclass(slots=True)
+class PasskeyRow:
+    """Registered WebAuthn passkey stored in PostgreSQL."""
+
+    id: UUID
+    credential_id: str
+    public_key: bytes
+    sign_count: int
+    transports: list[str]
+    device_name: str
+    created_at: datetime
+    last_used_at: datetime | None
 
 
 def get_auth_state_for_update(conn: psycopg.Connection) -> AuthStateRow:
@@ -171,3 +186,168 @@ def revoke_all_sessions(conn: psycopg.Connection) -> None:
     """Delete every active session."""
     with conn.cursor() as cur:
         cur.execute("DELETE FROM public.auth_sessions")
+
+
+def store_webauthn_challenge(
+    conn: psycopg.Connection,
+    *,
+    challenge: str,
+    purpose: str,
+    ttl_seconds: int = 300,
+) -> None:
+    """Persist a short-lived WebAuthn challenge and prune expired ones."""
+    expires_at = datetime.now(UTC) + timedelta(seconds=ttl_seconds)
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM public.auth_webauthn_challenges WHERE expires_at <= now()")
+        cur.execute(
+            """
+            INSERT INTO public.auth_webauthn_challenges (challenge, purpose, expires_at)
+            VALUES (%(challenge)s, %(purpose)s, %(expires_at)s)
+            """,
+            {"challenge": challenge, "purpose": purpose, "expires_at": expires_at},
+        )
+
+
+def consume_webauthn_challenge(
+    conn: psycopg.Connection,
+    *,
+    challenge: str,
+    purpose: str,
+) -> bool:
+    """Atomically consume an unexpired WebAuthn challenge; return True if valid."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM public.auth_webauthn_challenges
+            WHERE challenge = %(challenge)s
+              AND purpose = %(purpose)s
+              AND expires_at > now()
+            RETURNING id
+            """,
+            {"challenge": challenge, "purpose": purpose},
+        )
+        row = cur.fetchone()
+    return row is not None
+
+
+def _row_to_passkey(row: dict[str, Any]) -> PasskeyRow:
+    raw_pk = row["public_key"]
+    pk_bytes = bytes(raw_pk) if isinstance(raw_pk, memoryview) else raw_pk
+    return PasskeyRow(
+        id=row["id"],
+        credential_id=row["credential_id"],
+        public_key=pk_bytes,
+        sign_count=int(row["sign_count"]),
+        transports=list(row["transports"] or []),
+        device_name=row["device_name"],
+        created_at=row["created_at"],
+        last_used_at=row["last_used_at"],
+    )
+
+
+def list_passkeys(conn: psycopg.Connection) -> list[PasskeyRow]:
+    """Return all registered Passkeys ordered by creation time."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, credential_id, public_key, sign_count, transports,
+                   device_name, created_at, last_used_at
+            FROM public.auth_passkeys
+            ORDER BY created_at DESC
+            """
+        )
+        rows = cur.fetchall()
+    return [_row_to_passkey(r) for r in rows]
+
+
+def count_passkeys(conn: psycopg.Connection) -> int:
+    """Return total number of registered Passkeys."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT COUNT(*) AS cnt FROM public.auth_passkeys")
+        row = cur.fetchone()
+    return int(row["cnt"]) if row else 0
+
+
+def get_passkey_by_credential_id(
+    conn: psycopg.Connection,
+    *,
+    credential_id: str,
+) -> PasskeyRow | None:
+    """Fetch a registered Passkey by its base64url credential_id."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, credential_id, public_key, sign_count, transports,
+                   device_name, created_at, last_used_at
+            FROM public.auth_passkeys
+            WHERE credential_id = %(cid)s
+            """,
+            {"cid": credential_id},
+        )
+        row = cur.fetchone()
+    return _row_to_passkey(row) if row else None
+
+
+def create_passkey(
+    conn: psycopg.Connection,
+    *,
+    credential_id: str,
+    public_key: bytes,
+    sign_count: int,
+    transports: list[str],
+    device_name: str,
+) -> PasskeyRow:
+    """Insert a newly verified WebAuthn Passkey."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO public.auth_passkeys (
+                credential_id, public_key, sign_count, transports, device_name
+            )
+            VALUES (
+                %(credential_id)s, %(public_key)s, %(sign_count)s, %(transports)s, %(device_name)s
+            )
+            RETURNING id, credential_id, public_key, sign_count, transports,
+                      device_name, created_at, last_used_at
+            """,
+            {
+                "credential_id": credential_id,
+                "public_key": public_key,
+                "sign_count": sign_count,
+                "transports": transports,
+                "device_name": device_name,
+            },
+        )
+        row = cur.fetchone()
+    assert row is not None
+    return _row_to_passkey(row)
+
+
+def update_passkey_usage(
+    conn: psycopg.Connection,
+    *,
+    passkey_id: UUID,
+    new_sign_count: int,
+) -> None:
+    """Update sign_count and last_used_at after a successful Passkey login."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE public.auth_passkeys
+            SET sign_count = %(sign_count)s,
+                last_used_at = now()
+            WHERE id = %(id)s
+            """,
+            {"sign_count": new_sign_count, "id": passkey_id},
+        )
+
+
+def delete_passkey(conn: psycopg.Connection, *, passkey_id: UUID) -> bool:
+    """Delete a registered Passkey by ID; return True if deleted."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM public.auth_passkeys WHERE id = %(id)s RETURNING id",
+            {"id": passkey_id},
+        )
+        row = cur.fetchone()
+    return row is not None

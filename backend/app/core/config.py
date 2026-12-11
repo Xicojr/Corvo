@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     auth_max_failed_attempts: int = 5
     auth_lockout_minutes: int = 15
 
+    webauthn_rp_id: str | None = None
+    webauthn_rp_name: str = "Corvo"
+    webauthn_origin: str | None = None
+
     cors_origins: list[str] = []
     cors_origin_regex: str | None = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
 
