@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -97,21 +98,35 @@ export function AgendaView({
 }: AgendaViewProps) {
   const today = todayIsoDate();
   const currentWeekStart = getWeekStartIso(today);
+  const currentWeekScrollStart = useMemo(() => {
+    const [y, m, d] = today.split("-").map(Number);
+    const localToday = new Date(y, (m || 1) - 1, d || 1);
+    const weekdayFromMonday = (localToday.getDay() + 6) % 7; // Seg=0 .. Dom=6
+    const shiftDays = Math.max(0, weekdayFromMonday - 2); // Seg-Qua=0, Qui=1, Sex=2, Sáb=3, Dom=4
+    return addDaysIsoDate(currentWeekStart, shiftDays);
+  }, [currentWeekStart, today]);
+
+  const initialScrollTarget =
+    highlightedDate ||
+    (anchorWeekStart === currentWeekStart
+      ? currentWeekScrollStart
+      : anchorWeekStart);
 
   const boardRef = useRef<HTMLDivElement | null>(null);
   const columnRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const datePickerRef = useRef<HTMLInputElement | null>(null);
 
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerValue, setPickerValue] = useState(anchorWeekStart);
+  const [pickerValue, setPickerValue] = useState(initialScrollTarget);
+  const [scrollRequestNonce, setScrollRequestNonce] = useState(0);
   const [dragging, setDragging] = useState<DragPayload | null>(null);
   const [dropDay, setDropDay] = useState<string | null>(null);
   const [visibleRange, setVisibleRange] = useState<{
     start: string;
     end: string;
   }>({
-    start: anchorWeekStart,
-    end: addDaysIsoDate(anchorWeekStart, 6),
+    start: initialScrollTarget,
+    end: addDaysIsoDate(initialScrollTarget, 6),
   });
 
   // Render 5 consecutive weeks (-14 days .. +20 days) so horizontal scrolling shows past & future days seamlessly.
@@ -120,33 +135,66 @@ export function AgendaView({
     return Array.from({ length: 35 }, (_, idx) => addDaysIsoDate(start, idx));
   }, [anchorWeekStart]);
 
-  // Center horizontal scroll onto anchorWeekStart whenever anchorWeekStart changes.
-  useEffect(() => {
-    setVisibleRange({
-      start: anchorWeekStart,
-      end: addDaysIsoDate(anchorWeekStart, 6),
+  const scrollBoardToDay = useCallback((targetDayIso: string) => {
+    const container = boardRef.current;
+    const targetCol = columnRefs.current.get(targetDayIso);
+    if (!container || !targetCol) {
+      return;
+    }
+    const targetLeft =
+      targetCol.getBoundingClientRect().left -
+      container.getBoundingClientRect().left +
+      container.scrollLeft;
+    container.scrollTo({
+      left: Math.max(0, targetLeft),
+      behavior: "smooth",
     });
-    setPickerValue(highlightedDate || anchorWeekStart);
+  }, []);
+
+  const isBoardReady = !(loading && events.length === 0 && tasks.length === 0);
+
+  // Center horizontal scroll onto the target day whenever anchorWeekStart, highlightedDate, or explicit reset changes.
+  useEffect(() => {
+    if (!isBoardReady) {
+      return;
+    }
+    const targetDay =
+      highlightedDate ||
+      (anchorWeekStart === currentWeekStart
+        ? currentWeekScrollStart
+        : anchorWeekStart);
+
+    setVisibleRange({
+      start: targetDay,
+      end: addDaysIsoDate(targetDay, 6),
+    });
+    setPickerValue(highlightedDate || targetDay);
 
     const frame = window.requestAnimationFrame(() => {
-      const container = boardRef.current;
-      const targetCol = columnRefs.current.get(anchorWeekStart);
-      if (container && targetCol) {
-        container.scrollTo({
-          left: Math.max(0, targetCol.offsetLeft - 8),
-          behavior: "smooth",
-        });
-      }
+      scrollBoardToDay(targetDay);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [anchorWeekStart, highlightedDate]);
+  }, [
+    anchorWeekStart,
+    currentWeekScrollStart,
+    currentWeekStart,
+    highlightedDate,
+    isBoardReady,
+    scrollBoardToDay,
+    scrollRequestNonce,
+  ]);
+
+  const handleResetCurrentWeekClick = () => {
+    onResetCurrentWeek();
+    setScrollRequestNonce((n) => n + 1);
+  };
 
   const handleBoardScroll = () => {
     const container = boardRef.current;
     if (!container) {
       return;
     }
-    const scrollLeft = container.scrollLeft;
+    const containerLeft = container.getBoundingClientRect().left;
     let closestIdx = 14;
     let minDiff = Number.POSITIVE_INFINITY;
 
@@ -155,7 +203,7 @@ export function AgendaView({
       if (!el) {
         return;
       }
-      const diff = Math.abs(el.offsetLeft - scrollLeft);
+      const diff = Math.abs(el.getBoundingClientRect().left - containerLeft);
       if (diff < minDiff) {
         minDiff = diff;
         closestIdx = idx;
@@ -311,7 +359,7 @@ export function AgendaView({
     }
   };
 
-  const isViewingCurrentWeek = visibleRange.start === currentWeekStart;
+  const isViewingCurrentWeek = visibleRange.start === currentWeekScrollStart;
 
   return (
     <div className="space-y-4">
@@ -407,7 +455,7 @@ export function AgendaView({
 
           <button
             type="button"
-            onClick={onResetCurrentWeek}
+            onClick={handleResetCurrentWeekClick}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
               isViewingCurrentWeek
                 ? "border border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
@@ -465,7 +513,7 @@ export function AgendaView({
         <div
           ref={boardRef}
           onScroll={handleBoardScroll}
-          className="flex snap-x snap-proximity gap-3 overflow-x-auto pb-3"
+          className="relative flex snap-x snap-proximity gap-3 overflow-x-auto pb-3"
         >
           {days.map((dayIso) => {
             const { weekdayShort, dayMonth } = formatKanbanDayHeader(dayIso);
