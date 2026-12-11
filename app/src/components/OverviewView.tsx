@@ -16,6 +16,8 @@ import {
   formatDateBR,
   formatEventWhenBR,
   formatMonthYearBR,
+  formatRecurrenceSummary,
+  getEffectiveEventTimesForDay,
 } from "../lib/formatters";
 import type { AgendaEvent, DashboardOverview, Task } from "../types/agenda";
 import { SummaryCards } from "./SummaryCards";
@@ -145,38 +147,50 @@ export function OverviewView({
               <div className="space-y-3">
                 {agenda.today_events.length > 0 && (
                   <ul className="space-y-2">
-                    {agenda.today_events.map((evt) => (
-                      <li
-                        key={evt.id}
-                        onClick={() => onEditEvent(evt)}
-                        className="cursor-pointer rounded-xl border border-sky-500/20 bg-sky-500/10 px-3 py-2.5 transition hover:border-sky-400/50"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-sm font-semibold text-slate-100">
-                            {evt.title}
-                          </span>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            {evt.is_routine && (
-                              <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
-                                <Repeat className="h-2.5 w-2.5" />
-                                Rotina
-                              </span>
-                            )}
-                            <span className="text-[11px] font-semibold text-sky-300">
-                              Hoje
+                    {agenda.today_events.map((evt) => {
+                      const effectiveTimes = getEffectiveEventTimesForDay(
+                        evt,
+                        reference_date,
+                      );
+                      return (
+                        <li
+                          key={evt.id}
+                          onClick={() => onEditEvent(evt)}
+                          className="cursor-pointer rounded-xl border border-sky-500/20 bg-sky-500/10 px-3 py-2.5 transition hover:border-sky-400/50"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-sm font-semibold text-slate-100">
+                              {evt.title}
                             </span>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {effectiveTimes.isException && (
+                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                  Horário ajustado
+                                </span>
+                              )}
+                              {evt.is_routine && (
+                                <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
+                                  <Repeat className="h-2.5 w-2.5" />
+                                  {formatRecurrenceSummary(
+                                    evt.recurrence_pattern,
+                                    evt.recurrence_weekdays,
+                                  )}
+                                </span>
+                              )}
+                              <span className="text-[11px] font-semibold text-sky-300">
+                                Hoje
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                        <p className="mt-0.5 text-xs text-sky-200/80">
-                          {formatEventWhenBR(
-                            evt.starts_at,
-                            evt.ends_at,
-                            evt.all_day,
-                          )}
-                          {evt.location ? ` • ${evt.location}` : ""}
-                        </p>
-                      </li>
-                    ))}
+                          <p className="mt-0.5 text-xs text-sky-200/80">
+                            {evt.all_day
+                              ? "Dia inteiro"
+                              : `${effectiveTimes.startTime}–${effectiveTimes.endTime}`}
+                            {evt.location ? ` • ${evt.location}` : ""}
+                          </p>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
 

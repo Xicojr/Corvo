@@ -1,5 +1,6 @@
 """Pydantic schemas for agenda events, tasks/routines, and Google Calendar readiness."""
 
+import re
 from datetime import date, datetime, time
 from typing import Literal
 from uuid import UUID
@@ -11,9 +12,103 @@ from app.schemas.common import normalize_optional_text, normalize_required_text
 EventStatus = Literal["scheduled", "completed", "cancelled"]
 AgendaSource = Literal["manual", "natural_language", "google_calendar"]
 GoogleSyncStatus = Literal["local_only", "pending_sync", "synced", "sync_error"]
-RecurrencePattern = Literal["none", "daily", "weekdays", "weekly", "monthly"]
+RecurrencePattern = Literal["none", "daily", "weekdays", "weekly", "custom_weekly", "monthly"]
+WeekdayKey = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 TaskPriority = Literal["low", "medium", "high"]
 TaskStatus = Literal["pending", "done"]
+
+WEEKDAY_ORDER: tuple[WeekdayKey, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_WEEKDAY_RANK: dict[str, int] = {day: idx for idx, day in enumerate(WEEKDAY_ORDER)}
+_HHMM_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+def _validate_hhmm(value: str, label: str) -> str:
+    cleaned = value.strip()
+    if not _HHMM_RE.match(cleaned):
+        raise ValueError(f"{label} deve estar no formato HH:MM (ex.: 14:00).")
+    return cleaned
+
+
+def normalize_weekdays(days: list[WeekdayKey]) -> list[WeekdayKey]:
+    """Deduplicate and sort weekday keys in canonical Mon..Sun order."""
+    unique = set(days)
+    return sorted(unique, key=lambda day: _WEEKDAY_RANK[day])
+
+
+def allowed_exception_weekdays(
+    pattern: RecurrencePattern,
+    recurrence_weekdays: list[WeekdayKey],
+) -> set[WeekdayKey]:
+    """Return the weekday keys eligible for schedule exceptions under the given pattern."""
+    if pattern == "daily":
+        return set(WEEKDAY_ORDER)
+    if pattern == "weekdays":
+        return {"mon", "tue", "wed", "thu", "fri"}
+    if pattern == "custom_weekly":
+        return set(recurrence_weekdays)
+    return set()
+
+
+def validate_recurrence_config(
+    pattern: RecurrencePattern,
+    weekdays: list[WeekdayKey],
+    exceptions: dict[WeekdayKey, object],
+) -> tuple[list[WeekdayKey], dict[WeekdayKey, object]]:
+    """Validate and normalize weekday list and per-weekday exceptions."""
+    normalized_days = normalize_weekdays(weekdays) if pattern == "custom_weekly" else []
+    if pattern == "custom_weekly" and not normalized_days:
+        raise ValueError("Selecione ao menos um dia da semana para a recorrência personalizada.")
+
+    if exceptions:
+        allowed = allowed_exception_weekdays(pattern, normalized_days)
+        if not allowed:
+            raise ValueError(
+                "Exceções de horário só podem ser adicionadas em rotinas diárias, seg–sex ou de dias específicos."
+            )
+        invalid_days = [day for day in exceptions if day not in allowed]
+        if invalid_days:
+            raise ValueError(
+                "Há exceções configuradas para dias fora da recorrência ativa da atividade."
+            )
+    return normalized_days, exceptions
+
+
+class EventRecurrenceException(BaseModel):
+    """Alternate start/end time for a specific weekday of a recurring event."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start_time: str
+    end_time: str
+
+    @field_validator("start_time")
+    @classmethod
+    def validate_start_time(cls, value: str) -> str:
+        return _validate_hhmm(value, "Horário de início da exceção")
+
+    @field_validator("end_time")
+    @classmethod
+    def validate_end_time(cls, value: str) -> str:
+        return _validate_hhmm(value, "Horário de término da exceção")
+
+    @model_validator(mode="after")
+    def validate_order(self) -> "EventRecurrenceException":
+        if self.end_time < self.start_time:
+            raise ValueError("O término da exceção não pode ser anterior ao início.")
+        return self
+
+
+class TaskRecurrenceException(BaseModel):
+    """Alternate due time for a specific weekday of a recurring task."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    due_time: str
+
+    @field_validator("due_time")
+    @classmethod
+    def validate_due_time(cls, value: str) -> str:
+        return _validate_hhmm(value, "Horário da exceção")
 
 
 class AgendaEventCreate(BaseModel):
@@ -29,6 +124,8 @@ class AgendaEventCreate(BaseModel):
     source: AgendaSource = "manual"
     is_routine: bool = False
     recurrence_pattern: RecurrencePattern = "none"
+    recurrence_weekdays: list[WeekdayKey] = Field(default_factory=list)
+    recurrence_exceptions: dict[WeekdayKey, EventRecurrenceException] = Field(default_factory=dict)
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_with_google: bool = False
 
@@ -48,6 +145,12 @@ class AgendaEventCreate(BaseModel):
             raise ValueError("O término do compromisso não pode ser anterior ao início.")
         if self.recurrence_pattern != "none":
             self.is_routine = True
+        normalized_days, _ = validate_recurrence_config(
+            self.recurrence_pattern,
+            self.recurrence_weekdays,
+            self.recurrence_exceptions,
+        )
+        self.recurrence_weekdays = normalized_days
         return self
 
 
@@ -65,6 +168,8 @@ class AgendaEventUpdate(BaseModel):
     status: EventStatus | None = None
     is_routine: bool | None = None
     recurrence_pattern: RecurrencePattern | None = None
+    recurrence_weekdays: list[WeekdayKey] | None = None
+    recurrence_exceptions: dict[WeekdayKey, EventRecurrenceException] | None = None
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_status: GoogleSyncStatus | None = None
 
@@ -117,6 +222,24 @@ class AgendaEventUpdate(BaseModel):
             raise ValueError("Recorrência não pode ser nula.")
         return value
 
+    @field_validator("recurrence_weekdays")
+    @classmethod
+    def validate_recurrence_weekdays(
+        cls, value: list[WeekdayKey] | None
+    ) -> list[WeekdayKey] | None:
+        if value is None:
+            raise ValueError("Dias da semana da recorrência não podem ser nulos.")
+        return normalize_weekdays(value)
+
+    @field_validator("recurrence_exceptions")
+    @classmethod
+    def validate_recurrence_exceptions(
+        cls, value: dict[WeekdayKey, EventRecurrenceException] | None
+    ) -> dict[WeekdayKey, EventRecurrenceException] | None:
+        if value is None:
+            raise ValueError("Exceções de recorrência não podem ser nulas.")
+        return value
+
 
 class AgendaEventRead(BaseModel):
     """Serialized agenda event returned by the API."""
@@ -132,6 +255,8 @@ class AgendaEventRead(BaseModel):
     source: AgendaSource
     is_routine: bool
     recurrence_pattern: RecurrencePattern
+    recurrence_weekdays: list[WeekdayKey] = Field(default_factory=list)
+    recurrence_exceptions: dict[WeekdayKey, EventRecurrenceException] = Field(default_factory=dict)
     google_calendar_id: str | None
     google_event_id: str | None
     google_etag: str | None
@@ -152,6 +277,8 @@ class TaskCreate(BaseModel):
     source: AgendaSource = "manual"
     is_routine: bool = False
     recurrence_pattern: RecurrencePattern = "none"
+    recurrence_weekdays: list[WeekdayKey] = Field(default_factory=list)
+    recurrence_exceptions: dict[WeekdayKey, TaskRecurrenceException] = Field(default_factory=dict)
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_with_google: bool = False
 
@@ -159,6 +286,12 @@ class TaskCreate(BaseModel):
     def sync_routine_flag(self) -> "TaskCreate":
         if self.recurrence_pattern != "none":
             self.is_routine = True
+        normalized_days, _ = validate_recurrence_config(
+            self.recurrence_pattern,
+            self.recurrence_weekdays,
+            self.recurrence_exceptions,
+        )
+        self.recurrence_weekdays = normalized_days
         return self
 
     @field_validator("title")
@@ -185,6 +318,8 @@ class TaskUpdate(BaseModel):
     status: TaskStatus | None = None
     is_routine: bool | None = None
     recurrence_pattern: RecurrencePattern | None = None
+    recurrence_weekdays: list[WeekdayKey] | None = None
+    recurrence_exceptions: dict[WeekdayKey, TaskRecurrenceException] | None = None
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_status: GoogleSyncStatus | None = None
 
@@ -230,6 +365,24 @@ class TaskUpdate(BaseModel):
             raise ValueError("Recorrência não pode ser nula.")
         return value
 
+    @field_validator("recurrence_weekdays")
+    @classmethod
+    def validate_recurrence_weekdays(
+        cls, value: list[WeekdayKey] | None
+    ) -> list[WeekdayKey] | None:
+        if value is None:
+            raise ValueError("Dias da semana da recorrência não podem ser nulos.")
+        return normalize_weekdays(value)
+
+    @field_validator("recurrence_exceptions")
+    @classmethod
+    def validate_recurrence_exceptions(
+        cls, value: dict[WeekdayKey, TaskRecurrenceException] | None
+    ) -> dict[WeekdayKey, TaskRecurrenceException] | None:
+        if value is None:
+            raise ValueError("Exceções de recorrência não podem ser nulas.")
+        return value
+
 
 class TaskRead(BaseModel):
     """Serialized task returned by the API."""
@@ -245,6 +398,8 @@ class TaskRead(BaseModel):
     source: AgendaSource
     is_routine: bool
     recurrence_pattern: RecurrencePattern
+    recurrence_weekdays: list[WeekdayKey] = Field(default_factory=list)
+    recurrence_exceptions: dict[WeekdayKey, TaskRecurrenceException] = Field(default_factory=dict)
     google_calendar_id: str | None
     google_event_id: str | None
     sync_status: GoogleSyncStatus
