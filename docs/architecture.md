@@ -2,16 +2,16 @@
 
 ## Visão Geral
 Aplicação pessoal de **controle financeiro, tarefas/rotinas e compromissos**, com:
-- **Aplicação Web e Mobile (Flutter)** para visualização, registro manual e telas de confirmação.
+- **Aplicação Web e Mobile (React PWA)** para visualização, registro manual, instalação no celular/desktop e telas de confirmação.
 - **Backend em Python** para regras de negócio, persistência, integração com Google Calendar e orquestração de linguagem natural.
 - **Banco de Dados PostgreSQL (Supabase)** como fonte principal de dados estruturados.
 - **LLM / AGY** para interpretar comandos em linguagem natural e gerar prévia de confirmação antes de salvar.
 - **Google Calendar API** integrada **exclusivamente** a compromissos e rotinas (em sentido mútuo: app <-> Google Agenda).
 
 ## Front-End (Web & Mobile)
-- **Flutter** (Dart): Base única para Web e Mobile (Android/iOS) com layout adaptativo.
-- **Gerenciamento de Estado & Requisições**: **Riverpod + Dio** para cache, estados de loading/erro e atualização após confirmações.
-- **Formatação de Datas e Moeda**: `intl` (PT-BR, fuso horário local e `R$`).
+- **React + TypeScript + Vite (PWA)**: Base única responsiva para Web e Mobile (instalável via `vite-plugin-pwa` com manifest e Service Worker).
+- **Estilização & Ícones**: Tailwind CSS + `lucide-react`.
+- **Formatação de Datas e Moeda**: `Intl.NumberFormat` / `pt-BR` (`R$`).
 
 ## Back-End
 - **Python 3.12+**: Linguagem principal do servidor e serviços.
@@ -37,5 +37,6 @@ Aplicação pessoal de **controle financeiro, tarefas/rotinas e compromissos**, 
 ## Plano Incremental (Fatias)
 1. **Fatia 1 — Fundação:** estrutura inicial, primeira migration SQL (domínio financeiro) e backend FastAPI com `/health` e testes.
 2. **Fatia 2 — Controle Financeiro (Backend):** CRUD de categorias e lançamentos financeiros conectado ao PostgreSQL/Supabase.
-3. **Fatia 3 — Controle Financeiro (Flutter):** app inicial com Riverpod + Dio consumindo a API financeira.
-4. **Fatia 4+:** tarefas/rotinas, compromissos, camada LLM/AGY (`draft` + confirmação) e sincronização bidirecional com Google Calendar.
+3. **Fatia 3 — Controle Financeiro (React PWA):** app web/mobile instalável em React + TypeScript + Vite PWA consumindo a API financeira.
+4. **Fatia 4 — Agenda, Tarefas e Painel Geral:** schema `agenda_events` e `tasks` (preparados para Google Calendar), endpoint agregado `GET /dashboard/overview` e navegação no PWA entre Painel Geral, Financeiro e Agenda.
+5. **Fatia 5+:** camada LLM/AGY (`draft` com confirmação), integração WhatsApp multimodal e sincronização bidirecional OAuth com Google Calendar.

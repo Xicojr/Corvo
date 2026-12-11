@@ -1,0 +1,215 @@
+import type {
+  AgendaEvent,
+  AgendaEventCreate,
+  AgendaEventUpdate,
+  DashboardOverview,
+  EventStatus,
+  GoogleCalendarStatus,
+  Task,
+  TaskCreate,
+  TaskStatus,
+  TaskUpdate,
+} from "../types/agenda";
+import type {
+  Category,
+  CategoryCreate,
+  FinancialKind,
+  FinancialSummary,
+  Transaction,
+  TransactionCreate,
+} from "../types/finance";
+
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
+
+async function extractErrorMessage(response: Response): Promise<string> {
+  try {
+    const data = await response.json();
+    if (typeof data?.detail === "string") {
+      return data.detail;
+    }
+    if (Array.isArray(data?.detail) && data.detail.length > 0) {
+      return data.detail
+        .map((item: { msg?: string }) => item.msg || JSON.stringify(item))
+        .join("; ");
+    }
+  } catch {
+    // fallback to HTTP status
+  }
+  return `Erro HTTP ${response.status}`;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...init?.headers,
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(await extractErrorMessage(response));
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return response.json() as Promise<T>;
+}
+
+function buildQuery(params: Record<string, string | null | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value) {
+      search.set(key, value);
+    }
+  }
+  const encoded = search.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+export const financeApi = {
+  getSummary(): Promise<FinancialSummary> {
+    return request<FinancialSummary>("/finance/summary");
+  },
+
+  listTransactions(kind?: FinancialKind | null): Promise<Transaction[]> {
+    return request<Transaction[]>(
+      `/finance/transactions${buildQuery({ kind })}`,
+    );
+  },
+
+  createTransaction(payload: TransactionCreate): Promise<Transaction> {
+    return request<Transaction>("/finance/transactions", {
+      method: "POST",
+      body: JSON.stringify({
+        ...payload,
+        currency: payload.currency ?? "BRL",
+        source: payload.source ?? "manual",
+      }),
+    });
+  },
+
+  deleteTransaction(id: string): Promise<void> {
+    return request<void>(`/finance/transactions/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  listCategories(kind?: FinancialKind | null): Promise<Category[]> {
+    return request<Category[]>(`/finance/categories${buildQuery({ kind })}`);
+  },
+
+  createCategory(payload: CategoryCreate): Promise<Category> {
+    return request<Category>("/finance/categories", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteCategory(id: string): Promise<void> {
+    return request<void>(`/finance/categories/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+};
+
+export const agendaApi = {
+  listEvents(filters?: {
+    status?: EventStatus | null;
+    is_routine?: boolean | null;
+    start_date?: string | null;
+    end_date?: string | null;
+    limit?: number;
+  }): Promise<AgendaEvent[]> {
+    const query = buildQuery({
+      status: filters?.status,
+      is_routine:
+        filters?.is_routine === undefined || filters?.is_routine === null
+          ? null
+          : String(filters.is_routine),
+      start_date: filters?.start_date,
+      end_date: filters?.end_date,
+      limit: filters?.limit ? String(filters.limit) : "200",
+    });
+    return request<AgendaEvent[]>(`/agenda/events${query}`);
+  },
+
+  createEvent(payload: AgendaEventCreate): Promise<AgendaEvent> {
+    return request<AgendaEvent>("/agenda/events", {
+      method: "POST",
+      body: JSON.stringify({
+        ...payload,
+        source: payload.source ?? "manual",
+      }),
+    });
+  },
+
+  updateEvent(id: string, payload: AgendaEventUpdate): Promise<AgendaEvent> {
+    return request<AgendaEvent>(`/agenda/events/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteEvent(id: string): Promise<void> {
+    return request<void>(`/agenda/events/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  listTasks(filters?: {
+    status?: TaskStatus | null;
+    is_routine?: boolean | null;
+    limit?: number;
+  }): Promise<Task[]> {
+    return request<Task[]>(
+      `/agenda/tasks${buildQuery({
+        status: filters?.status,
+        is_routine:
+          filters?.is_routine === undefined || filters?.is_routine === null
+            ? null
+            : String(filters.is_routine),
+        limit: filters?.limit ? String(filters.limit) : "200",
+      })}`,
+    );
+  },
+
+  createTask(payload: TaskCreate): Promise<Task> {
+    return request<Task>("/agenda/tasks", {
+      method: "POST",
+      body: JSON.stringify({
+        ...payload,
+        source: payload.source ?? "manual",
+      }),
+    });
+  },
+
+  updateTask(id: string, payload: TaskUpdate): Promise<Task> {
+    return request<Task>(`/agenda/tasks/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteTask(id: string): Promise<void> {
+    return request<void>(`/agenda/tasks/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  getGoogleCalendarStatus(): Promise<GoogleCalendarStatus> {
+    return request<GoogleCalendarStatus>("/agenda/google-calendar/status");
+  },
+};
+
+export const dashboardApi = {
+  getOverview(referenceDate?: string): Promise<DashboardOverview> {
+    return request<DashboardOverview>(
+      `/dashboard/overview${buildQuery({ reference_date: referenceDate })}`,
+    );
+  },
+};

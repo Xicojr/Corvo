@@ -7,9 +7,9 @@ from uuid import UUID
 import psycopg
 from psycopg import errors as pg_errors
 from psycopg import sql
-from pydantic import BaseModel
 
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
+from app.repositories.common import build_update_parts
 from app.schemas.finance import (
     CategoryCreate,
     CategoryRead,
@@ -49,25 +49,6 @@ _TRANSACTION_SELECT = """
     FROM public.financial_transactions t
     LEFT JOIN public.financial_categories c ON c.id = t.category_id
 """
-
-
-def _build_update_parts(
-    payload: BaseModel,
-    allowed_fields: tuple[str, ...],
-) -> tuple[list[sql.Composable], dict[str, Any]]:
-    """Build parameterized SQL SET assignments from fields explicitly sent in payload."""
-    data = payload.model_dump(include=payload.model_fields_set)
-    assignments: list[sql.Composable] = []
-    params: dict[str, Any] = {}
-
-    for field in allowed_fields:
-        if field in data:
-            assignments.append(
-                sql.SQL("{} = {}").format(sql.Identifier(field), sql.Placeholder(field))
-            )
-            params[field] = data[field]
-
-    return assignments, params
 
 
 def _build_transaction_where(
@@ -205,7 +186,7 @@ def update_category(
                 "Não é possível alterar o tipo de uma categoria vinculada a lançamentos existentes."
             )
 
-    assignments, params = _build_update_parts(payload, _CATEGORY_UPDATABLE_FIELDS)
+    assignments, params = build_update_parts(payload, _CATEGORY_UPDATABLE_FIELDS)
     if not assignments:
         return existing
 
@@ -333,7 +314,7 @@ def update_transaction(
 
     _validate_category_compatibility(conn, effective_category_id, effective_kind)
 
-    assignments, params = _build_update_parts(payload, _TRANSACTION_UPDATABLE_FIELDS)
+    assignments, params = build_update_parts(payload, _TRANSACTION_UPDATABLE_FIELDS)
     if not assignments:
         return existing
 

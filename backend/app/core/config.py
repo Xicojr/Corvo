@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     supabase_url: str | None = None
     supabase_key: str | None = None
     database_url: str | None = None
+    default_timezone: str = "America/Sao_Paulo"
+    google_calendar_enabled: bool = False
+
+    cors_origins: list[str] = []
+    cors_origin_regex: str | None = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
 
     model_config = SettingsConfigDict(
         env_file=".env",

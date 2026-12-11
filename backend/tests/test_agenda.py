@@ -1,0 +1,216 @@
+"""Integration tests for /agenda endpoints against PostgreSQL."""
+
+from collections.abc import Iterator
+from uuid import uuid4
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from psycopg.rows import dict_row
+
+from app.core.config import get_settings
+from app.core.db import get_db
+from app.main import create_app
+
+
+@pytest.fixture
+def db_conn() -> Iterator[psycopg.Connection]:
+    """Provide an isolated PostgreSQL connection rolled back after each test."""
+    settings = get_settings()
+    if not settings.is_database_configured or settings.database_url is None:
+        pytest.skip("DATABASE_URL não configurada para testes de integração.")
+
+    try:
+        conn = psycopg.connect(
+            settings.database_url,
+            row_factory=dict_row,
+            connect_timeout=3,
+        )
+    except psycopg.Error as exc:
+        pytest.skip(f"PostgreSQL indisponível para testes de integração: {exc}")
+
+    try:
+        conn.execute("BEGIN")
+        yield conn
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+@pytest.fixture
+def client(db_conn: psycopg.Connection) -> TestClient:
+    """Provide a FastAPI TestClient wired to the rollback-isolated DB connection."""
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db_conn
+    return TestClient(app)
+
+
+def test_agenda_event_crud_and_google_sync_readiness(client: TestClient) -> None:
+    """Verify event creation, validation, filtering, patch, and deletion."""
+    # Invalid time range -> 422
+    bad_range = client.post(
+        "/agenda/events",
+        json={
+            "title": "Reunião inválida",
+            "starts_at": "2026-12-07T15:00:00-03:00",
+            "ends_at": "2026-12-07T14:00:00-03:00",
+        },
+    )
+    assert bad_range.status_code == 422
+
+    # Valid creation marked for future Google Calendar sync
+    created = client.post(
+        "/agenda/events",
+        json={
+            "title": "  Consulta médica ",
+            "location": "Clínica Central",
+            "starts_at": "2026-12-07T10:00:00-03:00",
+            "ends_at": "2026-12-07T11:00:00-03:00",
+            "sync_with_google": True,
+        },
+    )
+    assert created.status_code == 201
+    event = created.json()
+    event_id = event["id"]
+    assert event["title"] == "Consulta médica"
+    assert event["location"] == "Clínica Central"
+    assert event["status"] == "scheduled"
+    assert event["sync_status"] == "pending_sync"
+    assert event["google_calendar_id"] == "primary"
+
+    # List filtered by date
+    listed = client.get(
+        "/agenda/events",
+        params={"start_date": "2026-12-07", "end_date": "2026-12-07"},
+    )
+    assert listed.status_code == 200
+    assert event_id in [item["id"] for item in listed.json()]
+
+    # Patch invalid ends_at before existing starts_at -> 422
+    bad_patch = client.patch(
+        f"/agenda/events/{event_id}",
+        json={"ends_at": "2026-12-07T09:00:00-03:00"},
+    )
+    assert bad_patch.status_code == 422
+
+    # Valid patch clearing location and marking completed
+    patched = client.patch(
+        f"/agenda/events/{event_id}",
+        json={"location": None, "status": "completed"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["location"] is None
+    assert patched.json()["status"] == "completed"
+
+    # Google Calendar status reflects pending_sync event
+    gcal_status = client.get("/agenda/google-calendar/status")
+    assert gcal_status.status_code == 200
+    assert gcal_status.json()["pending_events_count"] >= 1
+    assert gcal_status.json()["configured"] is False
+
+    # Delete and verify 404
+    assert client.delete(f"/agenda/events/{event_id}").status_code == 204
+    assert client.get(f"/agenda/events/{event_id}").status_code == 404
+    assert client.get(f"/agenda/events/{uuid4()}").status_code == 404
+
+
+def test_task_crud_and_completion_lifecycle(client: TestClient) -> None:
+    """Verify task creation, priority filtering, done/pending toggle, and deletion."""
+    created = client.post(
+        "/agenda/tasks",
+        json={
+            "title": "Pagar boleto de internet",
+            "notes": "Vencimento dia 10",
+            "due_on": "2026-12-10",
+            "priority": "high",
+        },
+    )
+    assert created.status_code == 201
+    task = created.json()
+    task_id = task["id"]
+    assert task["status"] == "pending"
+    assert task["completed_at"] is None
+    assert task["sync_status"] == "local_only"
+
+    # Mark as done -> sets completed_at
+    done = client.patch(f"/agenda/tasks/{task_id}", json={"status": "done"})
+    assert done.status_code == 200
+    assert done.json()["status"] == "done"
+    assert done.json()["completed_at"] is not None
+
+    # Revert to pending -> clears completed_at
+    reopened = client.patch(f"/agenda/tasks/{task_id}", json={"status": "pending"})
+    assert reopened.status_code == 200
+    assert reopened.json()["status"] == "pending"
+    assert reopened.json()["completed_at"] is None
+
+    # Filter by status and priority
+    listed = client.get(
+        "/agenda/tasks",
+        params={"status": "pending", "priority": "high"},
+    )
+    assert listed.status_code == 200
+    assert task_id in [item["id"] for item in listed.json()]
+
+    # Delete
+    assert client.delete(f"/agenda/tasks/{task_id}").status_code == 204
+    assert client.get(f"/agenda/tasks/{task_id}").status_code == 404
+
+
+def test_routines_and_rescheduling(client: TestClient) -> None:
+    """Verify routine events/tasks, recurrence auto-flagging, and rescheduling."""
+    routine_event = client.post(
+        "/agenda/events",
+        json={
+            "title": "Academia",
+            "starts_at": "2026-12-07T07:00:00-03:00",
+            "ends_at": "2026-12-07T08:00:00-03:00",
+            "recurrence_pattern": "weekdays",
+        },
+    )
+    assert routine_event.status_code == 201
+    evt_data = routine_event.json()
+    assert evt_data["is_routine"] is True
+    assert evt_data["recurrence_pattern"] == "weekdays"
+
+    # Recurring routine created on 2026-12-07 must still appear when querying next week
+    future_week = client.get(
+        "/agenda/events",
+        params={
+            "start_date": "2026-12-14",
+            "end_date": "2026-12-20",
+            "is_routine": "true",
+        },
+    )
+    assert future_week.status_code == 200
+    assert evt_data["id"] in [item["id"] for item in future_week.json()]
+
+    # Reschedule event to another day
+    rescheduled = client.patch(
+        f"/agenda/events/{evt_data['id']}",
+        json={
+            "starts_at": "2026-12-08T07:00:00-03:00",
+            "ends_at": "2026-12-08T08:00:00-03:00",
+        },
+    )
+    assert rescheduled.status_code == 200
+    assert "2026-12-08" in rescheduled.json()["starts_at"]
+
+    routine_task = client.post(
+        "/agenda/tasks",
+        json={
+            "title": "Revisar caixa",
+            "due_on": "2026-12-07",
+            "is_routine": True,
+            "recurrence_pattern": "weekly",
+        },
+    )
+    assert routine_task.status_code == 201
+    task_data = routine_task.json()
+    assert task_data["is_routine"] is True
+    assert task_data["recurrence_pattern"] == "weekly"
+
+    # Filter tasks by is_routine
+    routine_tasks = client.get("/agenda/tasks", params={"is_routine": "true"})
+    assert routine_tasks.status_code == 200
+    assert task_data["id"] in [item["id"] for item in routine_tasks.json()]
