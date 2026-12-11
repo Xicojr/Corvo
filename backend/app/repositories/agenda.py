@@ -1,16 +1,18 @@
 """PostgreSQL repository for agenda events, tasks/routines, and Google Calendar status."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import psycopg
 from psycopg import sql
+from psycopg.types.json import Jsonb
 
 from app.core.errors import BusinessRuleError, NotFoundError
 from app.repositories.common import build_update_parts
 from app.schemas.agenda import (
+    WEEKDAY_ORDER,
     AgendaEventCreate,
     AgendaEventRead,
     AgendaEventUpdate,
@@ -22,6 +24,8 @@ from app.schemas.agenda import (
     TaskRead,
     TaskStatus,
     TaskUpdate,
+    WeekdayKey,
+    validate_recurrence_config,
 )
 from app.schemas.dashboard import AgendaDashboardSection
 
@@ -35,6 +39,8 @@ _EVENT_UPDATABLE_FIELDS = (
     "status",
     "is_routine",
     "recurrence_pattern",
+    "recurrence_weekdays",
+    "recurrence_exceptions",
     "google_calendar_id",
     "sync_status",
 )
@@ -48,6 +54,8 @@ _TASK_UPDATABLE_FIELDS = (
     "status",
     "is_routine",
     "recurrence_pattern",
+    "recurrence_weekdays",
+    "recurrence_exceptions",
     "google_calendar_id",
     "sync_status",
 )
@@ -64,6 +72,8 @@ _EVENT_COLUMNS = """
     source,
     is_routine,
     recurrence_pattern,
+    recurrence_weekdays,
+    recurrence_exceptions,
     google_calendar_id,
     google_event_id,
     google_etag,
@@ -85,6 +95,8 @@ _TASK_COLUMNS = """
     source,
     is_routine,
     recurrence_pattern,
+    recurrence_weekdays,
+    recurrence_exceptions,
     google_calendar_id,
     google_event_id,
     sync_status,
@@ -94,10 +106,25 @@ _TASK_COLUMNS = """
 """
 
 
+def _weekday_key(target_date: date) -> WeekdayKey:
+    return WEEKDAY_ORDER[target_date.weekday()]
+
+
+def _serialize_exceptions(raw: dict[Any, Any]) -> dict[str, dict[str, Any]]:
+    serialized: dict[str, dict[str, Any]] = {}
+    for key, value in raw.items():
+        if hasattr(value, "model_dump"):
+            serialized[str(key)] = value.model_dump(mode="json")
+        else:
+            serialized[str(key)] = dict(value)
+    return serialized
+
+
 def _recurrence_matches_date(
     anchor_date: date,
     pattern: RecurrencePattern,
     target_date: date,
+    recurrence_weekdays: list[WeekdayKey] | tuple[WeekdayKey, ...] = (),
 ) -> bool:
     """Return True if an item anchored at anchor_date recurs on target_date."""
     if target_date < anchor_date:
@@ -110,9 +137,29 @@ def _recurrence_matches_date(
         return target_date.weekday() < 5
     if pattern == "weekly":
         return target_date.weekday() == anchor_date.weekday()
+    if pattern == "custom_weekly":
+        return _weekday_key(target_date) in recurrence_weekdays
     if pattern == "monthly":
         return target_date.day == anchor_date.day
     return False
+
+
+def _project_event_for_date(
+    event: AgendaEventRead,
+    target_date: date,
+    tz: ZoneInfo,
+) -> AgendaEventRead:
+    """Apply weekday exception timing (if any) when projecting a recurring event onto target_date."""
+    if event.all_day or event.recurrence_pattern == "none":
+        return event
+    exc = event.recurrence_exceptions.get(_weekday_key(target_date))
+    if exc is None:
+        return event
+    start_t = time.fromisoformat(exc.start_time)
+    end_t = time.fromisoformat(exc.end_time)
+    projected_start = datetime.combine(target_date, start_t, tzinfo=tz)
+    projected_end = datetime.combine(target_date, end_t, tzinfo=tz)
+    return event.model_copy(update={"starts_at": projected_start, "ends_at": projected_end})
 
 
 def _resolve_initial_sync_fields(
@@ -142,6 +189,8 @@ def create_event(conn: psycopg.Connection, payload: AgendaEventCreate) -> Agenda
             source,
             is_routine,
             recurrence_pattern,
+            recurrence_weekdays,
+            recurrence_exceptions,
             google_calendar_id,
             sync_status
         )
@@ -156,6 +205,8 @@ def create_event(conn: psycopg.Connection, payload: AgendaEventCreate) -> Agenda
             %(source)s,
             %(is_routine)s,
             %(recurrence_pattern)s,
+            %(recurrence_weekdays)s,
+            %(recurrence_exceptions)s,
             %(google_calendar_id)s,
             %(sync_status)s
         )
@@ -175,6 +226,10 @@ def create_event(conn: psycopg.Connection, payload: AgendaEventCreate) -> Agenda
                 "source": payload.source,
                 "is_routine": payload.is_routine,
                 "recurrence_pattern": payload.recurrence_pattern,
+                "recurrence_weekdays": list(payload.recurrence_weekdays),
+                "recurrence_exceptions": Jsonb(
+                    _serialize_exceptions(payload.recurrence_exceptions)
+                ),
                 "google_calendar_id": calendar_id,
                 "sync_status": sync_status,
             },
@@ -276,6 +331,43 @@ def update_event(
     ):
         assignments.append(sql.SQL("is_routine = TRUE"))
 
+    final_pattern: RecurrencePattern = params.get(
+        "recurrence_pattern", existing.recurrence_pattern
+    )
+    final_weekdays: list[WeekdayKey] = (
+        params["recurrence_weekdays"]
+        if "recurrence_weekdays" in params
+        else ([] if final_pattern != "custom_weekly" else list(existing.recurrence_weekdays))
+    )
+    final_exceptions: dict[WeekdayKey, Any] = (
+        params["recurrence_exceptions"]
+        if "recurrence_exceptions" in params
+        else ({} if final_pattern == "none" else dict(existing.recurrence_exceptions))
+    )
+
+    try:
+        normalized_days, _ = validate_recurrence_config(
+            final_pattern,
+            final_weekdays,
+            final_exceptions,
+        )
+    except ValueError as exc:
+        raise BusinessRuleError(str(exc)) from exc
+
+    if "recurrence_weekdays" in params:
+        params["recurrence_weekdays"] = normalized_days
+    elif final_pattern != "custom_weekly" and existing.recurrence_weekdays:
+        assignments.append(sql.SQL("recurrence_weekdays = %(recurrence_weekdays)s"))
+        params["recurrence_weekdays"] = []
+
+    if "recurrence_exceptions" in params:
+        params["recurrence_exceptions"] = Jsonb(
+            _serialize_exceptions(params["recurrence_exceptions"])
+        )
+    elif final_pattern == "none" and existing.recurrence_exceptions:
+        assignments.append(sql.SQL("recurrence_exceptions = %(recurrence_exceptions)s"))
+        params["recurrence_exceptions"] = Jsonb({})
+
     # Mark previously synced events as pending_sync when core fields change.
     if (
         existing.google_event_id is not None
@@ -329,6 +421,8 @@ def create_task(conn: psycopg.Connection, payload: TaskCreate) -> TaskRead:
             source,
             is_routine,
             recurrence_pattern,
+            recurrence_weekdays,
+            recurrence_exceptions,
             google_calendar_id,
             sync_status
         )
@@ -341,6 +435,8 @@ def create_task(conn: psycopg.Connection, payload: TaskCreate) -> TaskRead:
             %(source)s,
             %(is_routine)s,
             %(recurrence_pattern)s,
+            %(recurrence_weekdays)s,
+            %(recurrence_exceptions)s,
             %(google_calendar_id)s,
             %(sync_status)s
         )
@@ -358,6 +454,10 @@ def create_task(conn: psycopg.Connection, payload: TaskCreate) -> TaskRead:
                 "source": payload.source,
                 "is_routine": payload.is_routine,
                 "recurrence_pattern": payload.recurrence_pattern,
+                "recurrence_weekdays": list(payload.recurrence_weekdays),
+                "recurrence_exceptions": Jsonb(
+                    _serialize_exceptions(payload.recurrence_exceptions)
+                ),
                 "google_calendar_id": calendar_id,
                 "sync_status": sync_status,
             },
@@ -451,6 +551,43 @@ def update_task(
         and "is_routine" not in params
     ):
         assignments.append(sql.SQL("is_routine = TRUE"))
+
+    final_pattern: RecurrencePattern = params.get(
+        "recurrence_pattern", existing.recurrence_pattern
+    )
+    final_weekdays: list[WeekdayKey] = (
+        params["recurrence_weekdays"]
+        if "recurrence_weekdays" in params
+        else ([] if final_pattern != "custom_weekly" else list(existing.recurrence_weekdays))
+    )
+    final_exceptions: dict[WeekdayKey, Any] = (
+        params["recurrence_exceptions"]
+        if "recurrence_exceptions" in params
+        else ({} if final_pattern == "none" else dict(existing.recurrence_exceptions))
+    )
+
+    try:
+        normalized_days, _ = validate_recurrence_config(
+            final_pattern,
+            final_weekdays,
+            final_exceptions,
+        )
+    except ValueError as exc:
+        raise BusinessRuleError(str(exc)) from exc
+
+    if "recurrence_weekdays" in params:
+        params["recurrence_weekdays"] = normalized_days
+    elif final_pattern != "custom_weekly" and existing.recurrence_weekdays:
+        assignments.append(sql.SQL("recurrence_weekdays = %(recurrence_weekdays)s"))
+        params["recurrence_weekdays"] = []
+
+    if "recurrence_exceptions" in params:
+        params["recurrence_exceptions"] = Jsonb(
+            _serialize_exceptions(params["recurrence_exceptions"])
+        )
+    elif final_pattern == "none" and existing.recurrence_exceptions:
+        assignments.append(sql.SQL("recurrence_exceptions = %(recurrence_exceptions)s"))
+        params["recurrence_exceptions"] = Jsonb({})
 
     if "status" in params:
         if params["status"] == "done":
@@ -590,18 +727,25 @@ def get_agenda_dashboard_section(
             elif event.status == "scheduled" and start_local > reference_date:
                 upcoming_events.append(event)
         else:
-            if _recurrence_matches_date(start_local, event.recurrence_pattern, reference_date):
-                today_events.append(event)
+            if _recurrence_matches_date(
+                start_local,
+                event.recurrence_pattern,
+                reference_date,
+                event.recurrence_weekdays,
+            ):
+                today_events.append(_project_event_for_date(event, reference_date, tz))
             elif event.status == "scheduled" and any(
                 _recurrence_matches_date(
                     start_local,
                     event.recurrence_pattern,
                     reference_date + timedelta(days=offset),
+                    event.recurrence_weekdays,
                 )
                 for offset in range(1, 8)
             ):
                 upcoming_events.append(event)
 
+    today_events.sort(key=lambda item: item.starts_at.astimezone(tz).time())
     upcoming_events = upcoming_events[:5]
     pending_tasks = [TaskRead.model_validate(row) for row in pending_task_rows]
     events_today_count = sum(1 for item in today_events if item.status == "scheduled")

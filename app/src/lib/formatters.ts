@@ -1,4 +1,39 @@
-import type { RecurrencePattern } from "../types/agenda";
+import type {
+  AgendaEvent,
+  RecurrencePattern,
+  Task,
+  WeekdayKey,
+} from "../types/agenda";
+
+export const WEEKDAY_KEYS: WeekdayKey[] = [
+  "mon",
+  "tue",
+  "wed",
+  "thu",
+  "fri",
+  "sat",
+  "sun",
+];
+
+export const WEEKDAY_SHORT_LABELS: Record<WeekdayKey, string> = {
+  mon: "Seg",
+  tue: "Ter",
+  wed: "Qua",
+  thu: "Qui",
+  fri: "Sex",
+  sat: "Sáb",
+  sun: "Dom",
+};
+
+const JS_DAY_TO_WEEKDAY_KEY: WeekdayKey[] = [
+  "sun",
+  "mon",
+  "tue",
+  "wed",
+  "thu",
+  "fri",
+  "sat",
+];
 
 const brlFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -149,10 +184,60 @@ export function shiftEventRangeToTargetDay(
   };
 }
 
+export function getWeekdayKeyFromIsoDate(isoDate: string): WeekdayKey {
+  const dt = parseIsoDateLocal(isoDate);
+  return JS_DAY_TO_WEEKDAY_KEY[dt.getDay()];
+}
+
+export function getAllowedExceptionWeekdays(
+  pattern: RecurrencePattern,
+  recurrenceWeekdays: WeekdayKey[] = [],
+): WeekdayKey[] {
+  if (pattern === "daily") {
+    return [...WEEKDAY_KEYS];
+  }
+  if (pattern === "weekdays") {
+    return ["mon", "tue", "wed", "thu", "fri"];
+  }
+  if (pattern === "custom_weekly") {
+    return WEEKDAY_KEYS.filter((day) => recurrenceWeekdays.includes(day));
+  }
+  return [];
+}
+
+export function formatRecurrenceSummary(
+  pattern: RecurrencePattern,
+  recurrenceWeekdays: WeekdayKey[] = [],
+): string {
+  if (pattern === "none") {
+    return "Rotina";
+  }
+  if (pattern === "daily") {
+    return "Diária";
+  }
+  if (pattern === "weekdays") {
+    return "Seg–Sex";
+  }
+  if (pattern === "weekly") {
+    return "Semanal";
+  }
+  if (pattern === "monthly") {
+    return "Mensal";
+  }
+  if (pattern === "custom_weekly") {
+    const ordered = WEEKDAY_KEYS.filter((d) => recurrenceWeekdays.includes(d));
+    return ordered.length > 0
+      ? ordered.map((d) => WEEKDAY_SHORT_LABELS[d]).join(", ")
+      : "Dias específicos";
+  }
+  return "Rotina";
+}
+
 export function doesItemOccurOnDate(
   anchorIsoDate: string,
   pattern: RecurrencePattern,
   targetIsoDate: string,
+  recurrenceWeekdays: WeekdayKey[] = [],
 ): boolean {
   if (targetIsoDate < anchorIsoDate) {
     return false;
@@ -172,10 +257,76 @@ export function doesItemOccurOnDate(
   if (pattern === "weekly") {
     return target.getDay() === anchor.getDay();
   }
+  if (pattern === "custom_weekly") {
+    const targetKey = JS_DAY_TO_WEEKDAY_KEY[target.getDay()];
+    return recurrenceWeekdays.includes(targetKey);
+  }
   if (pattern === "monthly") {
     return target.getDate() === anchor.getDate();
   }
   return false;
+}
+
+export function getEffectiveEventTimesForDay(
+  event: AgendaEvent,
+  targetIsoDate: string,
+): { startTime: string; endTime: string; isException: boolean } {
+  const defaultStart = formatTimeBR(event.starts_at);
+  const defaultEnd = formatTimeBR(event.ends_at);
+  if (event.all_day || event.recurrence_pattern === "none") {
+    return { startTime: defaultStart, endTime: defaultEnd, isException: false };
+  }
+  const dayKey = getWeekdayKeyFromIsoDate(targetIsoDate);
+  const exc = event.recurrence_exceptions?.[dayKey];
+  if (!exc) {
+    return { startTime: defaultStart, endTime: defaultEnd, isException: false };
+  }
+  return {
+    startTime: exc.start_time,
+    endTime: exc.end_time,
+    isException: true,
+  };
+}
+
+export function getEffectiveTaskTimeForDay(
+  task: Task,
+  targetIsoDate: string,
+): { dueTime: string | null; isException: boolean } {
+  const defaultTime = task.due_time ? task.due_time.slice(0, 5) : null;
+  if (task.recurrence_pattern === "none") {
+    return { dueTime: defaultTime, isException: false };
+  }
+  const dayKey = getWeekdayKeyFromIsoDate(targetIsoDate);
+  const exc = task.recurrence_exceptions?.[dayKey];
+  if (!exc) {
+    return { dueTime: defaultTime, isException: false };
+  }
+  return { dueTime: exc.due_time, isException: true };
+}
+
+export function diffMinutesHHMM(startHHMM: string, endHHMM: string): number {
+  const [sh, sm] = startHHMM.split(":").map(Number);
+  const [eh, em] = endHHMM.split(":").map(Number);
+  if (
+    Number.isNaN(sh) ||
+    Number.isNaN(sm) ||
+    Number.isNaN(eh) ||
+    Number.isNaN(em)
+  ) {
+    return 60;
+  }
+  return Math.max(0, eh * 60 + em - (sh * 60 + sm));
+}
+
+export function addMinutesHHMM(hhmm: string, deltaMinutes: number): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) {
+    return hhmm;
+  }
+  const total = Math.min(23 * 60 + 59, Math.max(0, h * 60 + m + deltaMinutes));
+  const nh = Math.floor(total / 60);
+  const nm = total % 60;
+  return `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}`;
 }
 
 export function defaultDateTimeRangeLocal(baseIsoDate?: string): {

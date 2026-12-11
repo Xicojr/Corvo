@@ -1,7 +1,9 @@
 """Integration tests for /agenda endpoints against PostgreSQL."""
 
 from collections.abc import Iterator
+from datetime import datetime
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -214,3 +216,121 @@ def test_routines_and_rescheduling(client: TestClient) -> None:
     routine_tasks = client.get("/agenda/tasks", params={"is_routine": "true"})
     assert routine_tasks.status_code == 200
     assert task_data["id"] in [item["id"] for item in routine_tasks.json()]
+
+
+def test_custom_weekdays_and_schedule_exceptions(client: TestClient) -> None:
+    """Verify custom weekday selection, per-weekday time exceptions, and dashboard projection."""
+    # Invalid: custom_weekly without weekdays
+    empty_days = client.post(
+        "/agenda/events",
+        json={
+            "title": "Sem dias",
+            "starts_at": "2026-12-07T16:00:00-03:00",
+            "ends_at": "2026-12-07T17:00:00-03:00",
+            "recurrence_pattern": "custom_weekly",
+            "recurrence_weekdays": [],
+        },
+    )
+    assert empty_days.status_code == 422
+
+    # Invalid: exception for a weekday outside recurrence_weekdays
+    invalid_exc = client.post(
+        "/agenda/events",
+        json={
+            "title": "Exceção inválida",
+            "starts_at": "2026-12-07T16:00:00-03:00",
+            "ends_at": "2026-12-07T17:00:00-03:00",
+            "recurrence_pattern": "custom_weekly",
+            "recurrence_weekdays": ["mon", "wed", "fri"],
+            "recurrence_exceptions": {
+                "tue": {"start_time": "14:00", "end_time": "15:00"},
+            },
+        },
+    )
+    assert invalid_exc.status_code == 422
+
+    # Valid: Mon/Wed/Fri at 16:00, with Monday exception at 14:00
+    created = client.post(
+        "/agenda/events",
+        json={
+            "title": "Estudo Dirigido",
+            "starts_at": "2026-12-07T16:00:00-03:00",
+            "ends_at": "2026-12-07T17:00:00-03:00",
+            "recurrence_pattern": "custom_weekly",
+            "recurrence_weekdays": ["fri", "mon", "wed"],
+            "recurrence_exceptions": {
+                "mon": {"start_time": "14:00", "end_time": "15:00"},
+            },
+        },
+    )
+    assert created.status_code == 201
+    event_data = created.json()
+    event_id = event_data["id"]
+    assert event_data["is_routine"] is True
+    assert event_data["recurrence_weekdays"] == ["mon", "wed", "fri"]
+    assert event_data["recurrence_exceptions"] == {
+        "mon": {"start_time": "14:00", "end_time": "15:00"},
+    }
+
+    tz = ZoneInfo("America/Sao_Paulo")
+
+    # Dashboard on Monday (2026-12-14) should project 14:00-15:00
+    mon_dash = client.get("/dashboard/overview", params={"reference_date": "2026-12-14"})
+    assert mon_dash.status_code == 200
+    mon_matches = [
+        e for e in mon_dash.json()["agenda"]["today_events"] if e["id"] == event_id
+    ]
+    assert len(mon_matches) == 1
+    assert (
+        datetime.fromisoformat(mon_matches[0]["starts_at"]).astimezone(tz).strftime("%H:%M")
+        == "14:00"
+    )
+    assert (
+        datetime.fromisoformat(mon_matches[0]["ends_at"]).astimezone(tz).strftime("%H:%M")
+        == "15:00"
+    )
+
+    # Dashboard on Tuesday (2026-12-15) should NOT include the event
+    tue_dash = client.get("/dashboard/overview", params={"reference_date": "2026-12-15"})
+    assert tue_dash.status_code == 200
+    assert all(e["id"] != event_id for e in tue_dash.json()["agenda"]["today_events"])
+
+    # Dashboard on Wednesday (2026-12-16) should keep default 16:00-17:00
+    wed_dash = client.get("/dashboard/overview", params={"reference_date": "2026-12-16"})
+    assert wed_dash.status_code == 200
+    wed_matches = [
+        e for e in wed_dash.json()["agenda"]["today_events"] if e["id"] == event_id
+    ]
+    assert len(wed_matches) == 1
+    assert (
+        datetime.fromisoformat(wed_matches[0]["starts_at"]).astimezone(tz).strftime("%H:%M")
+        == "16:00"
+    )
+
+    # PATCH removing 'mon' while keeping 'mon' exception must be rejected
+    bad_patch = client.patch(
+        f"/agenda/events/{event_id}",
+        json={"recurrence_weekdays": ["wed", "fri"]},
+    )
+    assert bad_patch.status_code == 422
+
+    # Valid task with custom_weekly and exception
+    created_task = client.post(
+        "/agenda/tasks",
+        json={
+            "title": "Revisão de Inglês",
+            "due_on": "2026-12-07",
+            "due_time": "18:00:00",
+            "recurrence_pattern": "custom_weekly",
+            "recurrence_weekdays": ["mon", "wed", "fri"],
+            "recurrence_exceptions": {"mon": {"due_time": "14:00"}},
+        },
+    )
+    assert created_task.status_code == 201
+    task_data = created_task.json()
+    assert task_data["recurrence_weekdays"] == ["mon", "wed", "fri"]
+    assert task_data["recurrence_exceptions"] == {"mon": {"due_time": "14:00"}}
+
+    # Cleanup
+    assert client.delete(f"/agenda/events/{event_id}").status_code == 204
+    assert client.delete(f"/agenda/tasks/{task_data['id']}").status_code == 204

@@ -25,8 +25,10 @@ import {
   doesItemOccurOnDate,
   formatDateBR,
   formatKanbanDayHeader,
-  formatTimeBR,
+  formatRecurrenceSummary,
   formatWeekRangeLabel,
+  getEffectiveEventTimesForDay,
+  getEffectiveTaskTimeForDay,
   getWeekStartIso,
   localIsoDateFromDateTime,
   todayIsoDate,
@@ -34,7 +36,6 @@ import {
 import type {
   AgendaEvent,
   GoogleCalendarStatus,
-  RecurrencePattern,
   Task,
   TaskPriority,
 } from "../types/agenda";
@@ -62,14 +63,6 @@ interface AgendaViewProps {
   onToggleEventDone: (event: AgendaEvent) => void;
   onToggleTaskDone: (task: Task) => void;
 }
-
-const RECURRENCE_LABELS: Record<RecurrencePattern, string> = {
-  none: "Rotina",
-  daily: "Diária",
-  weekdays: "Seg–Sex",
-  weekly: "Semanal",
-  monthly: "Mensal",
-};
 
 const PRIORITY_STYLES: Record<TaskPriority, { label: string; cls: string }> = {
   high: { label: "Alta", cls: "bg-rose-500/15 text-rose-300" },
@@ -223,7 +216,12 @@ export function AgendaView({
         const matches =
           evt.recurrence_pattern === "none"
             ? day >= startIso && day <= endIso
-            : doesItemOccurOnDate(startIso, evt.recurrence_pattern, day);
+            : doesItemOccurOnDate(
+                startIso,
+                evt.recurrence_pattern,
+                day,
+                evt.recurrence_weekdays,
+              );
         if (matches) {
           map.get(day)?.events.push(evt);
         }
@@ -238,11 +236,32 @@ export function AgendaView({
         const matches =
           task.recurrence_pattern === "none"
             ? day === task.due_on
-            : doesItemOccurOnDate(task.due_on, task.recurrence_pattern, day);
+            : doesItemOccurOnDate(
+                task.due_on,
+                task.recurrence_pattern,
+                day,
+                task.recurrence_weekdays,
+              );
         if (matches) {
           map.get(day)?.tasks.push(task);
         }
       }
+    }
+
+    for (const [day, bucket] of map.entries()) {
+      bucket.events.sort((a, b) => {
+        if (a.all_day !== b.all_day) {
+          return a.all_day ? -1 : 1;
+        }
+        const ta = getEffectiveEventTimesForDay(a, day).startTime;
+        const tb = getEffectiveEventTimesForDay(b, day).startTime;
+        return ta.localeCompare(tb);
+      });
+      bucket.tasks.sort((a, b) => {
+        const ta = getEffectiveTaskTimeForDay(a, day).dueTime || "99:99";
+        const tb = getEffectiveTaskTimeForDay(b, day).dueTime || "99:99";
+        return ta.localeCompare(tb);
+      });
     }
 
     return map;
@@ -540,6 +559,10 @@ export function AgendaView({
                     <>
                       {colData.events.map((evt) => {
                         const isDone = evt.status === "completed";
+                        const effectiveTimes = getEffectiveEventTimesForDay(
+                          evt,
+                          dayIso,
+                        );
                         return (
                           <div
                             key={`${dayIso}-evt-${evt.id}`}
@@ -590,12 +613,20 @@ export function AgendaView({
                                 <CalendarClock className="h-3 w-3" />
                                 {evt.all_day
                                   ? "Dia inteiro"
-                                  : `${formatTimeBR(evt.starts_at)}–${formatTimeBR(evt.ends_at)}`}
+                                  : `${effectiveTimes.startTime}–${effectiveTimes.endTime}`}
                               </span>
+                              {effectiveTimes.isException && (
+                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                  Horário ajustado
+                                </span>
+                              )}
                               {evt.is_routine && (
                                 <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
                                   <Repeat className="h-2.5 w-2.5" />
-                                  {RECURRENCE_LABELS[evt.recurrence_pattern]}
+                                  {formatRecurrenceSummary(
+                                    evt.recurrence_pattern,
+                                    evt.recurrence_weekdays,
+                                  )}
                                 </span>
                               )}
                             </div>
@@ -615,6 +646,10 @@ export function AgendaView({
                         const isOverdue =
                           !isDone && Boolean(task.due_on && task.due_on < today);
                         const badge = PRIORITY_STYLES[task.priority];
+                        const effectiveTaskTime = getEffectiveTaskTimeForDay(
+                          task,
+                          dayIso,
+                        );
 
                         return (
                           <div
@@ -670,7 +705,10 @@ export function AgendaView({
                               {task.is_routine && (
                                 <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
                                   <Repeat className="h-2.5 w-2.5" />
-                                  {RECURRENCE_LABELS[task.recurrence_pattern]}
+                                  {formatRecurrenceSummary(
+                                    task.recurrence_pattern,
+                                    task.recurrence_weekdays,
+                                  )}
                                 </span>
                               )}
                               {isOverdue && (
@@ -678,9 +716,18 @@ export function AgendaView({
                                   Atrasada
                                 </span>
                               )}
-                              {task.due_time && (
-                                <span className="text-[10px] text-slate-400">
-                                  {task.due_time.slice(0, 5)}
+                              {effectiveTaskTime.dueTime && (
+                                <span
+                                  className={`text-[10px] ${
+                                    effectiveTaskTime.isException
+                                      ? "rounded bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-200"
+                                      : "text-slate-400"
+                                  }`}
+                                >
+                                  {effectiveTaskTime.dueTime}
+                                  {effectiveTaskTime.isException
+                                    ? " (ajustado)"
+                                    : ""}
                                 </span>
                               )}
                             </div>
