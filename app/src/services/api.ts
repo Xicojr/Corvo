@@ -43,6 +43,7 @@ async function extractErrorMessage(response: Response): Promise<string> {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       ...init?.headers,
@@ -50,6 +51,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/auth/")) {
+      window.dispatchEvent(new Event("corvo:unauthorized"));
+    }
     throw new Error(await extractErrorMessage(response));
   }
 
@@ -211,5 +215,43 @@ export const dashboardApi = {
     return request<DashboardOverview>(
       `/dashboard/overview${buildQuery({ reference_date: referenceDate })}`,
     );
+  },
+};
+
+export interface AuthStatus {
+  auth_enabled: boolean;
+  authenticated: boolean;
+  backup_codes_remaining: number;
+}
+
+export interface AuthLoginResponse {
+  authenticated: boolean;
+  method: string;
+  expires_at: string;
+  backup_codes_remaining: number;
+}
+
+export const authApi = {
+  getStatus(): Promise<AuthStatus> {
+    return request<AuthStatus>("/auth/status");
+  },
+
+  login(code: string): Promise<AuthLoginResponse> {
+    return request<AuthLoginResponse>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    });
+  },
+
+  logout(): Promise<void> {
+    return request<void>("/auth/logout", {
+      method: "POST",
+    });
+  },
+
+  logoutAll(): Promise<void> {
+    return request<void>("/auth/logout-all", {
+      method: "POST",
+    });
   },
 };
