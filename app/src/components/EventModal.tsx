@@ -4,8 +4,10 @@ import { CalendarClock, Plus, Repeat, Trash2, X } from "lucide-react";
 import {
   addMinutesHHMM,
   diffMinutesHHMM,
+  formatDateBR,
   formatTimeBR,
   getAllowedExceptionWeekdays,
+  getEffectiveEventTimesForDay,
   getWeekdayKeyFromIsoDate,
   localIsoDateFromDateTime,
   todayIsoDate,
@@ -16,6 +18,7 @@ import type {
   AgendaEvent,
   AgendaEventCreate,
   AgendaEventUpdate,
+  EventOccurrenceUpsert,
   EventRecurrenceException,
   EventStatus,
   RecurrencePattern,
@@ -25,10 +28,17 @@ import type {
 interface EventModalProps {
   open: boolean;
   event?: AgendaEvent | null;
+  masterEvent?: AgendaEvent | null;
+  occurrenceDate?: string | null;
   defaultDate?: string | null;
   onClose: () => void;
   onCreate: (payload: AgendaEventCreate) => Promise<void>;
   onUpdate: (id: string, payload: AgendaEventUpdate) => Promise<void>;
+  onSaveOccurrence?: (
+    masterId: string,
+    occurrenceDate: string,
+    payload: EventOccurrenceUpsert,
+  ) => Promise<void>;
   onDelete?: (event: AgendaEvent) => Promise<void>;
 }
 
@@ -54,14 +64,30 @@ function nextWholeHourRange(): { startTime: string; endTime: string } {
 export function EventModal({
   open,
   event,
+  masterEvent,
+  occurrenceDate,
   defaultDate,
   onClose,
   onCreate,
   onUpdate,
+  onSaveOccurrence,
   onDelete,
 }: EventModalProps) {
   const isEditing = Boolean(event);
+  const resolvedMaster = event?.parent_event_id
+    ? (masterEvent ?? null)
+    : event && event.recurrence_pattern !== "none"
+      ? event
+      : null;
+  const resolvedOccDate =
+    event?.original_occurrence_date || occurrenceDate || null;
+  const supportsScopeSwitch = Boolean(
+    isEditing && resolvedMaster && resolvedOccDate && onSaveOccurrence,
+  );
 
+  const [editScope, setEditScope] = useState<"occurrence" | "series">(
+    "occurrence",
+  );
   const [title, setTitle] = useState("");
   const [allDay, setAllDay] = useState(false);
   const [eventDate, setEventDate] = useState(todayIsoDate());
@@ -89,20 +115,40 @@ export function EventModal({
     }
     setError(null);
     if (event) {
-      setTitle(event.title);
-      setAllDay(event.all_day);
-      setEventDate(localIsoDateFromDateTime(event.starts_at));
-      setStartTime(formatTimeBR(event.starts_at));
-      setEndTime(formatTimeBR(event.ends_at));
-      setLocation(event.location || "");
-      setDescription(event.description || "");
-      setIsRoutine(event.is_routine);
-      setRecurrencePattern(event.recurrence_pattern);
-      setRecurrenceWeekdays(event.recurrence_weekdays || []);
-      setRecurrenceExceptions(event.recurrence_exceptions || {});
-      setStatus(event.status);
-      setSyncWithGoogle(event.sync_status !== "local_only");
+      const nextScope: "occurrence" | "series" = supportsScopeSwitch
+        ? "occurrence"
+        : "series";
+      setEditScope(nextScope);
+      const source =
+        nextScope === "series" && resolvedMaster ? resolvedMaster : event;
+      const targetDate =
+        nextScope === "occurrence" && resolvedOccDate
+          ? event.parent_event_id
+            ? localIsoDateFromDateTime(event.starts_at)
+            : resolvedOccDate
+          : localIsoDateFromDateTime(source.starts_at);
+      const effectiveTimes =
+        nextScope === "occurrence" && resolvedOccDate && !event.parent_event_id
+          ? getEffectiveEventTimesForDay(event, resolvedOccDate)
+          : {
+              startTime: formatTimeBR(source.starts_at),
+              endTime: formatTimeBR(source.ends_at),
+            };
+      setTitle(source.title);
+      setAllDay(source.all_day);
+      setEventDate(targetDate);
+      setStartTime(effectiveTimes.startTime);
+      setEndTime(effectiveTimes.endTime);
+      setLocation(source.location || "");
+      setDescription(source.description || "");
+      setIsRoutine(source.is_routine);
+      setRecurrencePattern(source.recurrence_pattern);
+      setRecurrenceWeekdays(source.recurrence_weekdays || []);
+      setRecurrenceExceptions(source.recurrence_exceptions || {});
+      setStatus(source.status);
+      setSyncWithGoogle(source.sync_status !== "local_only");
     } else {
+      setEditScope("series");
       const range = nextWholeHourRange();
       setTitle("");
       setAllDay(false);
@@ -118,7 +164,61 @@ export function EventModal({
       setStatus("scheduled");
       setSyncWithGoogle(false);
     }
-  }, [defaultDate, event, open]);
+  }, [defaultDate, event, open, resolvedMaster, resolvedOccDate, supportsScopeSwitch]);
+
+  const handleScopeChange = (nextScope: "occurrence" | "series") => {
+    setEditScope(nextScope);
+    if (!event) {
+      return;
+    }
+    const source =
+      nextScope === "series" && resolvedMaster ? resolvedMaster : event;
+    const targetDate =
+      nextScope === "occurrence" && resolvedOccDate
+        ? event.parent_event_id
+          ? localIsoDateFromDateTime(event.starts_at)
+          : resolvedOccDate
+        : localIsoDateFromDateTime(source.starts_at);
+    const effectiveTimes =
+      nextScope === "occurrence" && resolvedOccDate && !event.parent_event_id
+        ? getEffectiveEventTimesForDay(event, resolvedOccDate)
+        : {
+            startTime: formatTimeBR(source.starts_at),
+            endTime: formatTimeBR(source.ends_at),
+          };
+    setTitle(source.title);
+    setAllDay(source.all_day);
+    setEventDate(targetDate);
+    setStartTime(effectiveTimes.startTime);
+    setEndTime(effectiveTimes.endTime);
+    setLocation(source.location || "");
+    setDescription(source.description || "");
+    setIsRoutine(source.is_routine);
+    setRecurrencePattern(source.recurrence_pattern);
+    setRecurrenceWeekdays(source.recurrence_weekdays || []);
+    setRecurrenceExceptions(source.recurrence_exceptions || {});
+    setStatus(source.status);
+  };
+
+  const handleSkipOccurrence = async () => {
+    if (!resolvedMaster || !resolvedOccDate || !onSaveOccurrence) {
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onSaveOccurrence(resolvedMaster.id, resolvedOccDate, {
+        is_skipped: true,
+      });
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Erro ao pular ocorrência.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   if (!open) {
     return null;
@@ -308,8 +408,29 @@ export function EventModal({
     setSubmitting(true);
     setError(null);
     try {
-      if (event) {
-        await onUpdate(event.id, {
+      if (
+        supportsScopeSwitch &&
+        editScope === "occurrence" &&
+        resolvedMaster &&
+        resolvedOccDate &&
+        onSaveOccurrence
+      ) {
+        await onSaveOccurrence(resolvedMaster.id, resolvedOccDate, {
+          title: cleanedTitle,
+          starts_at: startsAt,
+          ends_at: endsAt,
+          all_day: allDay,
+          location: location.trim() || null,
+          description: description.trim() || null,
+          status,
+          is_skipped: false,
+        });
+      } else if (event) {
+        const targetId =
+          editScope === "series" && resolvedMaster
+            ? resolvedMaster.id
+            : event.id;
+        await onUpdate(targetId, {
           title: cleanedTitle,
           starts_at: startsAt,
           ends_at: endsAt,
@@ -394,6 +515,40 @@ export function EventModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
+          {supportsScopeSwitch && resolvedOccDate && (
+            <div className="space-y-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 p-2.5">
+              <p className="text-[11px] font-semibold text-violet-200">
+                O que você deseja editar?
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => handleScopeChange("occurrence")}
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                    editScope === "occurrence"
+                      ? "bg-violet-500 text-slate-950"
+                      : "border border-slate-700 bg-slate-950/70 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  Apenas este dia ({formatDateBR(resolvedOccDate).slice(0, 5)})
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => handleScopeChange("series")}
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                    editScope === "series"
+                      ? "bg-violet-500 text-slate-950"
+                      : "border border-slate-700 bg-slate-950/70 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  Toda a rotina
+                </button>
+              </div>
+            </div>
+          )}
+
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-400">
               Título
@@ -463,7 +618,8 @@ export function EventModal({
             Compromisso de dia inteiro
           </label>
 
-          <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+          {!(supportsScopeSwitch && editScope === "occurrence") && (
+            <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
             <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-slate-200">
               <span className="flex items-center gap-2">
                 <Repeat className="h-4 w-4 text-violet-400" />
@@ -629,6 +785,7 @@ export function EventModal({
               </div>
             )}
           </div>
+          )}
 
           {isEditing && (
             <div>
@@ -664,14 +821,21 @@ export function EventModal({
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-400">
-              Observações (opcional)
+              {supportsScopeSwitch && editScope === "occurrence"
+                ? "Notas / observações deste dia"
+                : "Observações (opcional)"}
             </label>
             <textarea
-              rows={2}
+              rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+              placeholder={
+                supportsScopeSwitch && editScope === "occurrence"
+                  ? "Ex.: O que estudei hoje, resumo do treino, anotações específicas deste dia..."
+                  : ""
+              }
               disabled={submitting}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
             />
           </div>
 
@@ -697,7 +861,16 @@ export function EventModal({
           )}
 
           <div className="flex items-center justify-between gap-2 pt-2">
-            {isEditing && onDelete ? (
+            {supportsScopeSwitch && editScope === "occurrence" ? (
+              <button
+                type="button"
+                onClick={() => void handleSkipOccurrence()}
+                disabled={submitting}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
+              >
+                Pular só este dia
+              </button>
+            ) : isEditing && onDelete ? (
               <button
                 type="button"
                 onClick={handleDeleteClick}

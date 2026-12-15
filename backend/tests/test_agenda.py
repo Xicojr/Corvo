@@ -363,3 +363,103 @@ def test_urgent_priority_and_unscheduled_task_creation(client: TestClient) -> No
     assert "stale_unscheduled_tasks" in overview.json()["agenda"]
 
     assert client.delete(f"/agenda/tasks/{data['id']}").status_code == 204
+
+
+def test_hybrid_routine_occurrences_notes_completion_skip_and_reschedule(
+    client: TestClient,
+) -> None:
+    """Verify per-day notes, independent completion, skip, and reschedule via materialized children."""
+    tz = ZoneInfo("America/Sao_Paulo")
+
+    # Create a Mon/Wed/Fri study routine
+    created = client.post(
+        "/agenda/events",
+        json={
+            "title": "Estudar ML",
+            "starts_at": "2026-12-07T08:30:00-03:00",
+            "ends_at": "2026-12-07T10:30:00-03:00",
+            "recurrence_pattern": "custom_weekly",
+            "recurrence_weekdays": ["mon", "wed", "fri"],
+        },
+    )
+    assert created.status_code == 201
+    master_id = created.json()["id"]
+
+    # 1. Materialize Wednesday (2026-12-16) with per-day notes + completed status
+    wed_override = client.put(
+        f"/agenda/events/{master_id}/occurrences/2026-12-16",
+        json={
+            "description": "Estudei Regressão Logística e validação cruzada",
+            "status": "completed",
+        },
+    )
+    assert wed_override.status_code == 200
+    wed_data = wed_override.json()
+    assert wed_data["parent_event_id"] == master_id
+    assert wed_data["original_occurrence_date"] == "2026-12-16"
+    assert wed_data["status"] == "completed"
+    assert wed_data["description"] == "Estudei Regressão Logística e validação cruzada"
+
+    # Dashboard on Wed shows the materialized completed child with notes (not the master!)
+    wed_dash = client.get("/dashboard/overview", params={"reference_date": "2026-12-16"})
+    assert wed_dash.status_code == 200
+    wed_items = [
+        e for e in wed_dash.json()["agenda"]["today_events"] if e["title"] == "Estudar ML"
+    ]
+    assert len(wed_items) == 1
+    assert wed_items[0]["id"] == wed_data["id"]
+    assert wed_items[0]["status"] == "completed"
+    assert wed_items[0]["description"] == "Estudei Regressão Logística e validação cruzada"
+
+    # 2. Friday (2026-12-18) remains untouched and still scheduled without Wed's notes
+    fri_dash = client.get("/dashboard/overview", params={"reference_date": "2026-12-18"})
+    assert fri_dash.status_code == 200
+    fri_items = [
+        e for e in fri_dash.json()["agenda"]["today_events"] if e["title"] == "Estudar ML"
+    ]
+    assert len(fri_items) == 1
+    assert fri_items[0]["id"] == master_id
+    assert fri_items[0]["status"] == "scheduled"
+    assert fri_items[0]["description"] is None
+
+    # 3. Skip Friday (2026-12-18) -> disappears from Friday dashboard
+    skip_fri = client.put(
+        f"/agenda/events/{master_id}/occurrences/2026-12-18",
+        json={"is_skipped": True},
+    )
+    assert skip_fri.status_code == 200
+    assert skip_fri.json()["is_skipped"] is True
+
+    fri_after = client.get("/dashboard/overview", params={"reference_date": "2026-12-18"})
+    assert all(
+        e["title"] != "Estudar ML" for e in fri_after.json()["agenda"]["today_events"]
+    )
+
+    # 4. Reschedule Monday (2026-12-21) to Tuesday (2026-12-22) at 14:00-16:00
+    resched = client.put(
+        f"/agenda/events/{master_id}/occurrences/2026-12-21",
+        json={
+            "starts_at": "2026-12-22T14:00:00-03:00",
+            "ends_at": "2026-12-22T16:00:00-03:00",
+            "description": "Movido para terça por causa de reunião",
+        },
+    )
+    assert resched.status_code == 200
+
+    mon_dash = client.get("/dashboard/overview", params={"reference_date": "2026-12-21"})
+    assert all(
+        e["title"] != "Estudar ML" for e in mon_dash.json()["agenda"]["today_events"]
+    )
+    tue_dash = client.get("/dashboard/overview", params={"reference_date": "2026-12-22"})
+    tue_items = [
+        e for e in tue_dash.json()["agenda"]["today_events"] if e["title"] == "Estudar ML"
+    ]
+    assert len(tue_items) == 1
+    assert (
+        datetime.fromisoformat(tue_items[0]["starts_at"]).astimezone(tz).strftime("%H:%M")
+        == "14:00"
+    )
+
+    # Deleting master cascades and cleans up all materialized child occurrences
+    assert client.delete(f"/agenda/events/{master_id}").status_code == 204
+    assert client.get(f"/agenda/events/{wed_data['id']}").status_code == 404

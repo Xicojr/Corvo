@@ -16,10 +16,12 @@ from app.schemas.agenda import (
     AgendaEventCreate,
     AgendaEventRead,
     AgendaEventUpdate,
+    EventOccurrenceUpsert,
     EventStatus,
     GoogleCalendarStatus,
     RecurrencePattern,
     TaskCreate,
+    TaskOccurrenceUpsert,
     TaskPriority,
     TaskRead,
     TaskStatus,
@@ -62,6 +64,9 @@ _TASK_UPDATABLE_FIELDS = (
 
 _EVENT_COLUMNS = """
     id,
+    parent_event_id,
+    original_occurrence_date,
+    is_skipped,
     title,
     description,
     location,
@@ -85,6 +90,9 @@ _EVENT_COLUMNS = """
 
 _TASK_COLUMNS = """
     id,
+    parent_task_id,
+    original_occurrence_date,
+    is_skipped,
     title,
     notes,
     due_on,
@@ -270,12 +278,16 @@ def list_events(
     if start_date is not None:
         conditions.append(
             sql.SQL(
-                "(recurrence_pattern != 'none' OR (ends_at AT TIME ZONE %(tz)s)::date >= %(start_date)s)"
+                "(recurrence_pattern != 'none' OR (ends_at AT TIME ZONE %(tz)s)::date >= %(start_date)s OR (parent_event_id IS NOT NULL AND original_occurrence_date >= %(start_date)s))"
             )
         )
         params["start_date"] = start_date
     if end_date is not None:
-        conditions.append(sql.SQL("(starts_at AT TIME ZONE %(tz)s)::date <= %(end_date)s"))
+        conditions.append(
+            sql.SQL(
+                "((starts_at AT TIME ZONE %(tz)s)::date <= %(end_date)s OR (parent_event_id IS NOT NULL AND original_occurrence_date <= %(end_date)s))"
+            )
+        )
         params["end_date"] = end_date
 
     where_clause = (
@@ -403,6 +415,206 @@ def delete_event(conn: psycopg.Connection, event_id: UUID) -> None:
         deleted = cur.fetchone()
     if deleted is None:
         raise NotFoundError("Compromisso não encontrado.")
+
+
+def upsert_event_occurrence(
+    conn: psycopg.Connection,
+    *,
+    parent_event_id: UUID,
+    occurrence_date: date,
+    payload: EventOccurrenceUpsert,
+    timezone_name: str = "America/Sao_Paulo",
+) -> AgendaEventRead:
+    """Materialize or update a single dated occurrence of a recurring event."""
+    master = get_event(conn, parent_event_id)
+    if master.parent_event_id is not None:
+        master = get_event(conn, master.parent_event_id)
+    if master.recurrence_pattern == "none":
+        raise BusinessRuleError(
+            "Somente rotinas recorrentes suportam instâncias individuais por data."
+        )
+
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT {_EVENT_COLUMNS}
+            FROM public.agenda_events
+            WHERE parent_event_id = %(parent_id)s
+              AND original_occurrence_date = %(occ_date)s
+            """,
+            {"parent_id": master.id, "occ_date": occurrence_date},
+        )
+        existing_row = cur.fetchone()
+
+    fields_set = payload.model_fields_set
+
+    if existing_row is not None:
+        existing = AgendaEventRead.model_validate(existing_row)
+        next_title = payload.title if "title" in fields_set and payload.title else existing.title
+        next_desc = payload.description if "description" in fields_set else existing.description
+        next_loc = payload.location if "location" in fields_set else existing.location
+        next_starts = (
+            payload.starts_at
+            if "starts_at" in fields_set and payload.starts_at is not None
+            else existing.starts_at
+        )
+        next_ends = (
+            payload.ends_at
+            if "ends_at" in fields_set and payload.ends_at is not None
+            else existing.ends_at
+        )
+        next_all_day = (
+            payload.all_day
+            if "all_day" in fields_set and payload.all_day is not None
+            else existing.all_day
+        )
+        next_status = (
+            payload.status
+            if "status" in fields_set and payload.status is not None
+            else existing.status
+        )
+        next_skipped = (
+            payload.is_skipped
+            if "is_skipped" in fields_set and payload.is_skipped is not None
+            else existing.is_skipped
+        )
+        if next_ends < next_starts:
+            raise BusinessRuleError("O término do compromisso não pode ser anterior ao início.")
+
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                UPDATE public.agenda_events
+                SET title = %(title)s,
+                    description = %(description)s,
+                    location = %(location)s,
+                    starts_at = %(starts_at)s,
+                    ends_at = %(ends_at)s,
+                    all_day = %(all_day)s,
+                    status = %(status)s,
+                    is_skipped = %(is_skipped)s
+                WHERE id = %(id)s
+                RETURNING {_EVENT_COLUMNS}
+                """,
+                {
+                    "id": existing.id,
+                    "title": next_title,
+                    "description": next_desc,
+                    "location": next_loc,
+                    "starts_at": next_starts,
+                    "ends_at": next_ends,
+                    "all_day": next_all_day,
+                    "status": next_status,
+                    "is_skipped": next_skipped,
+                },
+            )
+            row = cur.fetchone()
+        assert row is not None
+        return AgendaEventRead.model_validate(row)
+
+    tz = ZoneInfo(timezone_name)
+    projected = _project_event_for_date(master, occurrence_date, tz)
+    if projected.starts_at.astimezone(tz).date() != occurrence_date:
+        start_t = projected.starts_at.astimezone(tz).time()
+        end_t = projected.ends_at.astimezone(tz).time()
+        default_starts = datetime.combine(occurrence_date, start_t, tzinfo=tz)
+        default_ends = datetime.combine(occurrence_date, end_t, tzinfo=tz)
+    else:
+        default_starts = projected.starts_at
+        default_ends = projected.ends_at
+
+    next_title = payload.title if "title" in fields_set and payload.title else master.title
+    next_desc = payload.description if "description" in fields_set else master.description
+    next_loc = payload.location if "location" in fields_set else master.location
+    next_starts = (
+        payload.starts_at
+        if "starts_at" in fields_set and payload.starts_at is not None
+        else default_starts
+    )
+    next_ends = (
+        payload.ends_at
+        if "ends_at" in fields_set and payload.ends_at is not None
+        else default_ends
+    )
+    next_all_day = (
+        payload.all_day
+        if "all_day" in fields_set and payload.all_day is not None
+        else master.all_day
+    )
+    next_status = (
+        payload.status
+        if "status" in fields_set and payload.status is not None
+        else "scheduled"
+    )
+    next_skipped = (
+        payload.is_skipped
+        if "is_skipped" in fields_set and payload.is_skipped is not None
+        else False
+    )
+    if next_ends < next_starts:
+        raise BusinessRuleError("O término do compromisso não pode ser anterior ao início.")
+
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            INSERT INTO public.agenda_events (
+                parent_event_id,
+                original_occurrence_date,
+                is_skipped,
+                title,
+                description,
+                location,
+                starts_at,
+                ends_at,
+                all_day,
+                status,
+                source,
+                is_routine,
+                recurrence_pattern,
+                recurrence_weekdays,
+                recurrence_exceptions,
+                google_calendar_id,
+                sync_status
+            )
+            VALUES (
+                %(parent_event_id)s,
+                %(original_occurrence_date)s,
+                %(is_skipped)s,
+                %(title)s,
+                %(description)s,
+                %(location)s,
+                %(starts_at)s,
+                %(ends_at)s,
+                %(all_day)s,
+                %(status)s,
+                %(source)s,
+                TRUE,
+                'none',
+                '{{}}'::text[],
+                '{{}}'::jsonb,
+                %(google_calendar_id)s,
+                'local_only'
+            )
+            RETURNING {_EVENT_COLUMNS}
+            """,
+            {
+                "parent_event_id": master.id,
+                "original_occurrence_date": occurrence_date,
+                "is_skipped": next_skipped,
+                "title": next_title,
+                "description": next_desc,
+                "location": next_loc,
+                "starts_at": next_starts,
+                "ends_at": next_ends,
+                "all_day": next_all_day,
+                "status": next_status,
+                "source": master.source,
+                "google_calendar_id": master.google_calendar_id,
+            },
+        )
+        row = cur.fetchone()
+    assert row is not None
+    return AgendaEventRead.model_validate(row)
 
 
 def create_task(conn: psycopg.Connection, payload: TaskCreate) -> TaskRead:
@@ -626,6 +838,184 @@ def delete_task(conn: psycopg.Connection, task_id: UUID) -> None:
         raise NotFoundError("Tarefa não encontrada.")
 
 
+def upsert_task_occurrence(
+    conn: psycopg.Connection,
+    *,
+    parent_task_id: UUID,
+    occurrence_date: date,
+    payload: TaskOccurrenceUpsert,
+) -> TaskRead:
+    """Materialize or update a single dated occurrence of a recurring task."""
+    master = get_task(conn, parent_task_id)
+    if master.parent_task_id is not None:
+        master = get_task(conn, master.parent_task_id)
+    if master.recurrence_pattern == "none":
+        raise BusinessRuleError(
+            "Somente tarefas recorrentes suportam instâncias individuais por data."
+        )
+
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT {_TASK_COLUMNS}
+            FROM public.tasks
+            WHERE parent_task_id = %(parent_id)s
+              AND original_occurrence_date = %(occ_date)s
+            """,
+            {"parent_id": master.id, "occ_date": occurrence_date},
+        )
+        existing_row = cur.fetchone()
+
+    fields_set = payload.model_fields_set
+
+    if existing_row is not None:
+        existing = TaskRead.model_validate(existing_row)
+        next_title = payload.title if "title" in fields_set and payload.title else existing.title
+        next_notes = payload.notes if "notes" in fields_set else existing.notes
+        next_due_on = payload.due_on if "due_on" in fields_set else existing.due_on
+        next_due_time = payload.due_time if "due_time" in fields_set else existing.due_time
+        next_priority = (
+            payload.priority
+            if "priority" in fields_set and payload.priority is not None
+            else existing.priority
+        )
+        next_status = (
+            payload.status
+            if "status" in fields_set and payload.status is not None
+            else existing.status
+        )
+        next_skipped = (
+            payload.is_skipped
+            if "is_skipped" in fields_set and payload.is_skipped is not None
+            else existing.is_skipped
+        )
+        completed_sql = (
+            "COALESCE(completed_at, now())" if next_status == "done" else "NULL"
+        )
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                UPDATE public.tasks
+                SET title = %(title)s,
+                    notes = %(notes)s,
+                    due_on = %(due_on)s,
+                    due_time = %(due_time)s,
+                    priority = %(priority)s,
+                    status = %(status)s,
+                    completed_at = {completed_sql},
+                    is_skipped = %(is_skipped)s
+                WHERE id = %(id)s
+                RETURNING {_TASK_COLUMNS}
+                """,
+                {
+                    "id": existing.id,
+                    "title": next_title,
+                    "notes": next_notes,
+                    "due_on": next_due_on,
+                    "due_time": next_due_time,
+                    "priority": next_priority,
+                    "status": next_status,
+                    "is_skipped": next_skipped,
+                },
+            )
+            row = cur.fetchone()
+        assert row is not None
+        return TaskRead.model_validate(row)
+
+    weekday_exc = master.recurrence_exceptions.get(_weekday_key(occurrence_date))
+    default_due_time = (
+        time.fromisoformat(weekday_exc.due_time)
+        if weekday_exc is not None
+        else master.due_time
+    )
+
+    next_title = payload.title if "title" in fields_set and payload.title else master.title
+    next_notes = payload.notes if "notes" in fields_set else master.notes
+    next_due_on = (
+        payload.due_on
+        if "due_on" in fields_set and payload.due_on is not None
+        else occurrence_date
+    )
+    next_due_time = payload.due_time if "due_time" in fields_set else default_due_time
+    next_priority = (
+        payload.priority
+        if "priority" in fields_set and payload.priority is not None
+        else master.priority
+    )
+    next_status = (
+        payload.status
+        if "status" in fields_set and payload.status is not None
+        else "pending"
+    )
+    next_skipped = (
+        payload.is_skipped
+        if "is_skipped" in fields_set and payload.is_skipped is not None
+        else False
+    )
+    completed_expr = "now()" if next_status == "done" else "NULL"
+
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            INSERT INTO public.tasks (
+                parent_task_id,
+                original_occurrence_date,
+                is_skipped,
+                title,
+                notes,
+                due_on,
+                due_time,
+                priority,
+                status,
+                completed_at,
+                source,
+                is_routine,
+                recurrence_pattern,
+                recurrence_weekdays,
+                recurrence_exceptions,
+                google_calendar_id,
+                sync_status
+            )
+            VALUES (
+                %(parent_task_id)s,
+                %(original_occurrence_date)s,
+                %(is_skipped)s,
+                %(title)s,
+                %(notes)s,
+                %(due_on)s,
+                %(due_time)s,
+                %(priority)s,
+                %(status)s,
+                {completed_expr},
+                %(source)s,
+                TRUE,
+                'none',
+                '{{}}'::text[],
+                '{{}}'::jsonb,
+                %(google_calendar_id)s,
+                'local_only'
+            )
+            RETURNING {_TASK_COLUMNS}
+            """,
+            {
+                "parent_task_id": master.id,
+                "original_occurrence_date": occurrence_date,
+                "is_skipped": next_skipped,
+                "title": next_title,
+                "notes": next_notes,
+                "due_on": next_due_on,
+                "due_time": next_due_time,
+                "priority": next_priority,
+                "status": next_status,
+                "source": master.source,
+                "google_calendar_id": master.google_calendar_id,
+            },
+        )
+        row = cur.fetchone()
+    assert row is not None
+    return TaskRead.model_validate(row)
+
+
 def get_google_calendar_status(
     conn: psycopg.Connection,
     *,
@@ -676,11 +1066,14 @@ def get_agenda_dashboard_section(
             f"""
             SELECT {_EVENT_COLUMNS}
             FROM public.agenda_events
-            WHERE status != 'cancelled'
-              AND (starts_at AT TIME ZONE %(tz)s)::date <= %(upcoming_end)s
-              AND (
+            WHERE (
                   recurrence_pattern != 'none'
                   OR (ends_at AT TIME ZONE %(tz)s)::date >= %(ref_date)s
+                  OR (parent_event_id IS NOT NULL AND original_occurrence_date >= %(ref_date)s)
+              )
+              AND (
+                  (starts_at AT TIME ZONE %(tz)s)::date <= %(upcoming_end)s
+                  OR (parent_event_id IS NOT NULL AND original_occurrence_date <= %(upcoming_end)s)
               )
             ORDER BY starts_at ASC, created_at ASC
             """,
@@ -751,9 +1144,17 @@ def get_agenda_dashboard_section(
         task_counts = cur.fetchone() or {}
 
     candidate_events = [AgendaEventRead.model_validate(row) for row in candidate_rows]
+    override_keys: set[tuple[UUID, date]] = {
+        (ev.parent_event_id, ev.original_occurrence_date)
+        for ev in candidate_events
+        if ev.parent_event_id is not None and ev.original_occurrence_date is not None
+    }
+
     today_events: list[AgendaEventRead] = []
     upcoming_events: list[AgendaEventRead] = []
     for event in candidate_events:
+        if event.is_skipped or event.status == "cancelled":
+            continue
         start_local = event.starts_at.astimezone(tz).date()
         end_local = event.ends_at.astimezone(tz).date()
         if event.recurrence_pattern == "none":
@@ -762,15 +1163,19 @@ def get_agenda_dashboard_section(
             elif event.status == "scheduled" and start_local > reference_date:
                 upcoming_events.append(event)
         else:
-            if _recurrence_matches_date(
-                start_local,
-                event.recurrence_pattern,
-                reference_date,
-                event.recurrence_weekdays,
+            if (
+                (event.id, reference_date) not in override_keys
+                and _recurrence_matches_date(
+                    start_local,
+                    event.recurrence_pattern,
+                    reference_date,
+                    event.recurrence_weekdays,
+                )
             ):
                 today_events.append(_project_event_for_date(event, reference_date, tz))
             elif event.status == "scheduled" and any(
-                _recurrence_matches_date(
+                (event.id, reference_date + timedelta(days=offset)) not in override_keys
+                and _recurrence_matches_date(
                     start_local,
                     event.recurrence_pattern,
                     reference_date + timedelta(days=offset),
@@ -781,6 +1186,7 @@ def get_agenda_dashboard_section(
                 upcoming_events.append(event)
 
     today_events.sort(key=lambda item: item.starts_at.astimezone(tz).time())
+    upcoming_events.sort(key=lambda item: item.starts_at)
     upcoming_events = upcoming_events[:5]
     pending_tasks = [TaskRead.model_validate(row) for row in pending_task_rows]
     stale_unscheduled_tasks = [TaskRead.model_validate(row) for row in stale_unscheduled_rows]

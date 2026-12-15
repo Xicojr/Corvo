@@ -245,6 +245,9 @@ class AgendaEventRead(BaseModel):
     """Serialized agenda event returned by the API."""
 
     id: UUID
+    parent_event_id: UUID | None = None
+    original_occurrence_date: date | None = None
+    is_skipped: bool = False
     title: str
     description: str | None
     location: str | None
@@ -264,6 +267,59 @@ class AgendaEventRead(BaseModel):
     last_synced_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+class EventOccurrenceUpsert(BaseModel):
+    """Payload to materialize or update a single occurrence of a recurring event."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    location: str | None = Field(default=None, max_length=255)
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    all_day: bool | None = None
+    status: EventStatus | None = None
+    is_skipped: bool | None = None
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return normalize_required_text(value, "Título do compromisso")
+
+    @field_validator("description", "location")
+    @classmethod
+    def validate_optional_fields(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
+
+class TaskOccurrenceUpsert(BaseModel):
+    """Payload to materialize or update a single occurrence of a recurring task."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    notes: str | None = Field(default=None, max_length=2000)
+    due_on: date | None = None
+    due_time: time | None = None
+    priority: TaskPriority | None = None
+    status: TaskStatus | None = None
+    is_skipped: bool | None = None
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return normalize_required_text(value, "Título da tarefa")
+
+    @field_validator("notes")
+    @classmethod
+    def validate_notes(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
 
 
 class TaskCreate(BaseModel):
@@ -388,6 +444,9 @@ class TaskRead(BaseModel):
     """Serialized task returned by the API."""
 
     id: UUID
+    parent_task_id: UUID | None = None
+    original_occurrence_date: date | None = None
+    is_skipped: bool = False
     title: str
     notes: str | None
     due_on: date | None

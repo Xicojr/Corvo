@@ -60,12 +60,20 @@ interface AgendaViewProps {
   onResetCurrentWeek: () => void;
   onOpenNewEvent: (defaultDate?: string) => void;
   onOpenNewTask: (defaultDate?: string) => void;
-  onEditEvent: (event: AgendaEvent) => void;
-  onEditTask: (task: Task) => void;
-  onMoveEventToDay: (event: AgendaEvent, targetDayIso: string) => void;
-  onMoveTaskToDay: (task: Task, targetDayIso: string) => void;
-  onToggleEventDone: (event: AgendaEvent) => void;
-  onToggleTaskDone: (task: Task) => void;
+  onEditEvent: (event: AgendaEvent, occurrenceDate?: string) => void;
+  onEditTask: (task: Task, occurrenceDate?: string) => void;
+  onMoveEventToDay: (
+    event: AgendaEvent,
+    targetDayIso: string,
+    occurrenceDate?: string,
+  ) => void;
+  onMoveTaskToDay: (
+    task: Task,
+    targetDayIso: string,
+    occurrenceDate?: string,
+  ) => void;
+  onToggleEventDone: (event: AgendaEvent, occurrenceDate?: string) => void;
+  onToggleTaskDone: (task: Task, occurrenceDate?: string) => void;
 }
 
 const PRIORITY_STYLES: Record<
@@ -105,8 +113,8 @@ function daysSinceCreated(isoTimestamp: string): number {
 }
 
 type DragPayload =
-  | { kind: "event"; id: string }
-  | { kind: "task"; id: string };
+  | { kind: "event"; id: string; occurrenceDate?: string }
+  | { kind: "task"; id: string; occurrenceDate?: string };
 
 export function AgendaView({
   events,
@@ -334,40 +342,67 @@ export function AgendaView({
       map.set(day, { events: [], tasks: [] });
     }
 
+    const overriddenEventKeys = new Set<string>();
+    for (const evt of events) {
+      if (evt.parent_event_id && evt.original_occurrence_date) {
+        overriddenEventKeys.add(
+          `${evt.parent_event_id}:${evt.original_occurrence_date}`,
+        );
+      }
+    }
+
+    const overriddenTaskKeys = new Set<string>();
+    for (const task of tasks) {
+      if (task.parent_task_id && task.original_occurrence_date) {
+        overriddenTaskKeys.add(
+          `${task.parent_task_id}:${task.original_occurrence_date}`,
+        );
+      }
+    }
+
     for (const evt of filteredEvents) {
+      if (evt.is_skipped) {
+        continue;
+      }
       const startIso = localIsoDateFromDateTime(evt.starts_at);
       const endIso = localIsoDateFromDateTime(evt.ends_at);
       for (const day of days) {
-        const matches =
-          evt.recurrence_pattern === "none"
-            ? day >= startIso && day <= endIso
-            : doesItemOccurOnDate(
-                startIso,
-                evt.recurrence_pattern,
-                day,
-                evt.recurrence_weekdays,
-              );
-        if (matches) {
+        if (evt.recurrence_pattern === "none") {
+          if (day >= startIso && day <= endIso) {
+            map.get(day)?.events.push(evt);
+          }
+        } else if (
+          !overriddenEventKeys.has(`${evt.id}:${day}`) &&
+          doesItemOccurOnDate(
+            startIso,
+            evt.recurrence_pattern,
+            day,
+            evt.recurrence_weekdays,
+          )
+        ) {
           map.get(day)?.events.push(evt);
         }
       }
     }
 
     for (const task of filteredTasks) {
-      if (!task.due_on) {
+      if (task.is_skipped || !task.due_on) {
         continue;
       }
       for (const day of days) {
-        const matches =
-          task.recurrence_pattern === "none"
-            ? day === task.due_on
-            : doesItemOccurOnDate(
-                task.due_on,
-                task.recurrence_pattern,
-                day,
-                task.recurrence_weekdays,
-              );
-        if (matches) {
+        if (task.recurrence_pattern === "none") {
+          if (day === task.due_on) {
+            map.get(day)?.tasks.push(task);
+          }
+        } else if (
+          !overriddenTaskKeys.has(`${task.id}:${day}`) &&
+          doesItemOccurOnDate(
+            task.due_on,
+            task.recurrence_pattern,
+            day,
+            task.recurrence_weekdays,
+          )
+        ) {
           map.get(day)?.tasks.push(task);
         }
       }
@@ -390,7 +425,7 @@ export function AgendaView({
     }
 
     return map;
-  }, [days, filteredEvents, filteredTasks]);
+  }, [days, events, filteredEvents, filteredTasks, tasks]);
 
   const handleDragStart = (e: DragEvent, payload: DragPayload) => {
     setDragging(payload);
@@ -426,12 +461,12 @@ export function AgendaView({
     if (payload.kind === "event") {
       const evt = events.find((item) => item.id === payload.id);
       if (evt) {
-        onMoveEventToDay(evt, targetDayIso);
+        onMoveEventToDay(evt, targetDayIso, payload.occurrenceDate);
       }
     } else {
       const task = tasks.find((item) => item.id === payload.id);
       if (task) {
-        onMoveTaskToDay(task, targetDayIso);
+        onMoveTaskToDay(task, targetDayIso, payload.occurrenceDate);
       }
     }
   };
@@ -688,15 +723,25 @@ export function AgendaView({
                           evt,
                           dayIso,
                         );
+                        const occDate = evt.original_occurrence_date || dayIso;
+                        const wasRescheduled = Boolean(
+                          evt.parent_event_id &&
+                            evt.original_occurrence_date &&
+                            evt.original_occurrence_date !== dayIso,
+                        );
                         return (
                           <div
                             key={`${dayIso}-evt-${evt.id}`}
                             draggable
                             onDragStart={(e) =>
-                              handleDragStart(e, { kind: "event", id: evt.id })
+                              handleDragStart(e, {
+                                kind: "event",
+                                id: evt.id,
+                                occurrenceDate: occDate,
+                              })
                             }
                             onDragEnd={handleDragEnd}
-                            onClick={() => onEditEvent(evt)}
+                            onClick={() => onEditEvent(evt, occDate)}
                             className={`group cursor-pointer rounded-xl border p-2.5 transition ${
                               isDone
                                 ? "border-slate-800 bg-slate-950/50 opacity-70"
@@ -709,7 +754,7 @@ export function AgendaView({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    onToggleEventDone(evt);
+                                    onToggleEventDone(evt, occDate);
                                   }}
                                   aria-label={`Alternar status de ${evt.title}`}
                                   className="mt-0.5 shrink-0 text-sky-400 hover:text-sky-300"
@@ -740,7 +785,12 @@ export function AgendaView({
                                   ? "Dia inteiro"
                                   : `${effectiveTimes.startTime}–${effectiveTimes.endTime}`}
                               </span>
-                              {effectiveTimes.isException && (
+                              {wasRescheduled && evt.original_occurrence_date && (
+                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                  De {formatDateBR(evt.original_occurrence_date).slice(0, 5)}
+                                </span>
+                              )}
+                              {!wasRescheduled && effectiveTimes.isException && (
                                 <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
                                   Horário ajustado
                                 </span>
@@ -748,13 +798,21 @@ export function AgendaView({
                               {evt.is_routine && (
                                 <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
                                   <Repeat className="h-2.5 w-2.5" />
-                                  {formatRecurrenceSummary(
-                                    evt.recurrence_pattern,
-                                    evt.recurrence_weekdays,
-                                  )}
+                                  {evt.parent_event_id
+                                    ? "Instância"
+                                    : formatRecurrenceSummary(
+                                        evt.recurrence_pattern,
+                                        evt.recurrence_weekdays,
+                                      )}
                                 </span>
                               )}
                             </div>
+
+                            {evt.description && (
+                              <p className="mt-1 line-clamp-2 text-[10px] text-slate-300/90">
+                                {evt.description}
+                              </p>
+                            )}
 
                             {evt.location && (
                               <p className="mt-1 flex items-center gap-1 truncate text-[10px] text-slate-400">
@@ -775,16 +833,21 @@ export function AgendaView({
                           task,
                           dayIso,
                         );
+                        const occDate = task.original_occurrence_date || dayIso;
 
                         return (
                           <div
                             key={`${dayIso}-task-${task.id}`}
                             draggable
                             onDragStart={(e) =>
-                              handleDragStart(e, { kind: "task", id: task.id })
+                              handleDragStart(e, {
+                                kind: "task",
+                                id: task.id,
+                                occurrenceDate: occDate,
+                              })
                             }
                             onDragEnd={handleDragEnd}
-                            onClick={() => onEditTask(task)}
+                            onClick={() => onEditTask(task, occDate)}
                             className={`group cursor-pointer rounded-xl border p-2.5 transition ${
                               isDone
                                 ? "border-slate-800 bg-slate-950/50 opacity-70"
@@ -797,7 +860,7 @@ export function AgendaView({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    onToggleTaskDone(task);
+                                    onToggleTaskDone(task, occDate);
                                   }}
                                   aria-label={`Alternar status de ${task.title}`}
                                   className="mt-0.5 shrink-0 text-amber-400 hover:text-amber-300"
@@ -821,6 +884,12 @@ export function AgendaView({
                               <GripVertical className="h-3.5 w-3.5 shrink-0 text-slate-500 opacity-60 group-hover:opacity-100" />
                             </div>
 
+                            {task.notes && (
+                              <p className="mt-1 line-clamp-2 text-[10px] text-slate-400">
+                                {task.notes}
+                              </p>
+                            )}
+
                             <div className="mt-1.5 flex flex-wrap items-center gap-1">
                               <span
                                 className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.cls}`}
@@ -830,10 +899,12 @@ export function AgendaView({
                               {task.is_routine && (
                                 <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
                                   <Repeat className="h-2.5 w-2.5" />
-                                  {formatRecurrenceSummary(
-                                    task.recurrence_pattern,
-                                    task.recurrence_weekdays,
-                                  )}
+                                  {task.parent_task_id
+                                    ? "Instância"
+                                    : formatRecurrenceSummary(
+                                        task.recurrence_pattern,
+                                        task.recurrence_weekdays,
+                                      )}
                                 </span>
                               )}
                               {isOverdue && (
