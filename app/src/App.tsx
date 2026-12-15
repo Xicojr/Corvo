@@ -16,6 +16,7 @@ import { AgendaView, type AgendaItemFilter } from "./components/AgendaView";
 import { AuthGate } from "./components/AuthGate";
 import { CategoriesModal } from "./components/CategoriesModal";
 import { EventModal } from "./components/EventModal";
+import { OfflineBanner } from "./components/OfflineBanner";
 import { OverviewView } from "./components/OverviewView";
 import { SecurityModal } from "./components/SecurityModal";
 import { SummaryCards } from "./components/SummaryCards";
@@ -30,7 +31,14 @@ import {
   shiftEventRangeToTargetDay,
   todayIsoDate,
 } from "./lib/formatters";
-import { agendaApi, authApi, dashboardApi, financeApi } from "./services/api";
+import { getQueuedMutationsCount } from "./lib/offlineStore";
+import {
+  agendaApi,
+  authApi,
+  dashboardApi,
+  financeApi,
+  syncOfflineQueue,
+} from "./services/api";
 import type {
   AgendaEvent,
   AgendaEventCreate,
@@ -112,6 +120,11 @@ export function App() {
 
   // Shared UI state
   const [refreshing, setRefreshing] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true,
+  );
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [syncingOffline, setSyncingOffline] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] =
@@ -269,6 +282,50 @@ export function App() {
     }
     void refreshActiveTab(activeTab);
   }, [activeTab, authChecked, authenticated, refreshActiveTab]);
+
+  const handleSyncOfflineNow = useCallback(async () => {
+    if (syncingOffline) {
+      return;
+    }
+    setSyncingOffline(true);
+    try {
+      const { synced } = await syncOfflineQueue();
+      const remaining = await getQueuedMutationsCount();
+      setPendingSyncCount(remaining);
+      if (synced > 0) {
+        setToast(
+          `${synced} alteração(ões) offline sincronizada(s) com o servidor.`,
+        );
+        await refreshActiveTab(activeTab, true);
+      }
+    } finally {
+      setSyncingOffline(false);
+    }
+  }, [activeTab, refreshActiveTab, syncingOffline]);
+
+  useEffect(() => {
+    void getQueuedMutationsCount().then(setPendingSyncCount);
+
+    const onQueueChanged = () => {
+      void getQueuedMutationsCount().then(setPendingSyncCount);
+    };
+    const onOnline = () => {
+      setIsOnline(true);
+      void handleSyncOfflineNow();
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+    };
+
+    window.addEventListener("corvo:queue-changed", onQueueChanged);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("corvo:queue-changed", onQueueChanged);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [handleSyncOfflineNow]);
 
   const handleLogout = async () => {
     try {
@@ -692,6 +749,13 @@ export function App() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 pt-5">
+        <OfflineBanner
+          isOnline={isOnline}
+          pendingCount={pendingSyncCount}
+          syncing={syncingOffline}
+          onSyncNow={() => void handleSyncOfflineNow()}
+        />
+
         {error && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
             <div className="flex items-center gap-2.5">

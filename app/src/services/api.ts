@@ -1,3 +1,10 @@
+import {
+  cacheGet,
+  cacheSet,
+  enqueueMutation,
+  listQueuedMutations,
+  removeQueuedMutation,
+} from "../lib/offlineStore";
 import type {
   AgendaEvent,
   AgendaEventCreate,
@@ -42,28 +49,98 @@ async function extractErrorMessage(response: Response): Promise<string> {
   return `Erro HTTP ${response.status}`;
 }
 
+function isNetworkFailure(err: unknown): boolean {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return true;
+  }
+  return err instanceof TypeError;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...init?.headers,
-    },
-  });
+  const method = (init?.method || "GET").toUpperCase();
+  const isAuthPath = path.startsWith("/auth/");
 
-  if (!response.ok) {
-    if (response.status === 401 && !path.startsWith("/auth/")) {
-      window.dispatchEvent(new Event("corvo:unauthorized"));
+  try {
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...init?.headers,
+      },
+    });
+
+    if (!response.ok) {
+      if (response.status === 401 && !isAuthPath) {
+        window.dispatchEvent(new Event("corvo:unauthorized"));
+      }
+      throw new Error(await extractErrorMessage(response));
     }
-    throw new Error(await extractErrorMessage(response));
-  }
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
+    if (response.status === 204) {
+      return undefined as T;
+    }
 
-  return response.json() as Promise<T>;
+    const data = (await response.json()) as T;
+    if (method === "GET" && !isAuthPath) {
+      void cacheSet(path, data);
+    }
+    return data;
+  } catch (err) {
+    if (!isAuthPath && isNetworkFailure(err)) {
+      if (method === "GET") {
+        const cached = await cacheGet<T>(path);
+        if (cached !== null) {
+          return cached;
+        }
+      } else {
+        const bodyText =
+          typeof init?.body === "string" ? init.body : null;
+        await enqueueMutation({ path, method, body: bodyText });
+        return undefined as T;
+      }
+    }
+    throw err;
+  }
+}
+
+export async function syncOfflineQueue(): Promise<{
+  synced: number;
+  failed: number;
+}> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return { synced: 0, failed: 0 };
+  }
+  const queued = await listQueuedMutations();
+  let synced = 0;
+  let failed = 0;
+
+  for (const item of queued) {
+    if (item.id === undefined) {
+      continue;
+    }
+    try {
+      const response = await fetch(`${API_BASE_URL}${item.path}`, {
+        method: item.method,
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: item.body ?? undefined,
+      });
+      if (response.ok || (response.status >= 400 && response.status < 500 && response.status !== 401)) {
+        await removeQueuedMutation(item.id);
+        if (response.ok) {
+          synced += 1;
+        } else {
+          failed += 1;
+        }
+      } else {
+        break;
+      }
+    } catch {
+      break;
+    }
+  }
+  return { synced, failed };
 }
 
 function buildQuery(params: Record<string, string | null | undefined>): string {
