@@ -25,6 +25,21 @@ export interface TaskRecurrenceException {
   due_time: string;
 }
 
+export type DateExceptionAction = "skip" | "reschedule";
+
+export interface EventDateException {
+  action: DateExceptionAction;
+  target_date?: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
+}
+
+export interface TaskDateException {
+  action: DateExceptionAction;
+  target_date?: string | null;
+  due_time?: string | null;
+}
+
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
 export type TaskStatus = "pending" | "done";
 
@@ -42,6 +57,7 @@ export interface AgendaEvent {
   recurrence_pattern: RecurrencePattern;
   recurrence_weekdays: WeekdayKey[];
   recurrence_exceptions: Partial<Record<WeekdayKey, EventRecurrenceException>>;
+  recurrence_date_exceptions: Record<string, EventDateException>;
   google_calendar_id: string | null;
   google_event_id: string | null;
   google_etag: string | null;
@@ -64,6 +80,7 @@ export interface AgendaEventCreate {
   recurrence_pattern?: RecurrencePattern;
   recurrence_weekdays?: WeekdayKey[];
   recurrence_exceptions?: Partial<Record<WeekdayKey, EventRecurrenceException>>;
+  recurrence_date_exceptions?: Record<string, EventDateException>;
   google_calendar_id?: string | null;
   sync_with_google?: boolean;
 }
@@ -80,6 +97,7 @@ export interface AgendaEventUpdate {
   recurrence_pattern?: RecurrencePattern;
   recurrence_weekdays?: WeekdayKey[];
   recurrence_exceptions?: Partial<Record<WeekdayKey, EventRecurrenceException>>;
+  recurrence_date_exceptions?: Record<string, EventDateException>;
 }
 
 export interface Task {
@@ -96,6 +114,7 @@ export interface Task {
   recurrence_pattern: RecurrencePattern;
   recurrence_weekdays: WeekdayKey[];
   recurrence_exceptions: Partial<Record<WeekdayKey, TaskRecurrenceException>>;
+  recurrence_date_exceptions: Record<string, TaskDateException>;
   google_calendar_id: string | null;
   google_event_id: string | null;
   sync_status: GoogleSyncStatus;
@@ -115,6 +134,7 @@ export interface TaskCreate {
   recurrence_pattern?: RecurrencePattern;
   recurrence_weekdays?: WeekdayKey[];
   recurrence_exceptions?: Partial<Record<WeekdayKey, TaskRecurrenceException>>;
+  recurrence_date_exceptions?: Record<string, TaskDateException>;
   google_calendar_id?: string | null;
   sync_with_google?: boolean;
 }
@@ -130,6 +150,7 @@ export interface TaskUpdate {
   recurrence_pattern?: RecurrencePattern;
   recurrence_weekdays?: WeekdayKey[];
   recurrence_exceptions?: Partial<Record<WeekdayKey, TaskRecurrenceException>>;
+  recurrence_date_exceptions?: Record<string, TaskDateException>;
 }
 
 export interface GoogleCalendarStatus {

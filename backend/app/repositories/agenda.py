@@ -25,6 +25,7 @@ from app.schemas.agenda import (
     TaskStatus,
     TaskUpdate,
     WeekdayKey,
+    validate_date_exception_keys,
     validate_recurrence_config,
 )
 from app.schemas.dashboard import AgendaDashboardSection
@@ -41,6 +42,7 @@ _EVENT_UPDATABLE_FIELDS = (
     "recurrence_pattern",
     "recurrence_weekdays",
     "recurrence_exceptions",
+    "recurrence_date_exceptions",
     "google_calendar_id",
     "sync_status",
 )
@@ -56,6 +58,7 @@ _TASK_UPDATABLE_FIELDS = (
     "recurrence_pattern",
     "recurrence_weekdays",
     "recurrence_exceptions",
+    "recurrence_date_exceptions",
     "google_calendar_id",
     "sync_status",
 )
@@ -74,6 +77,7 @@ _EVENT_COLUMNS = """
     recurrence_pattern,
     recurrence_weekdays,
     recurrence_exceptions,
+    recurrence_date_exceptions,
     google_calendar_id,
     google_event_id,
     google_etag,
@@ -97,6 +101,7 @@ _TASK_COLUMNS = """
     recurrence_pattern,
     recurrence_weekdays,
     recurrence_exceptions,
+    recurrence_date_exceptions,
     google_calendar_id,
     google_event_id,
     sync_status,
@@ -148,18 +153,64 @@ def _project_event_for_date(
     event: AgendaEventRead,
     target_date: date,
     tz: ZoneInfo,
-) -> AgendaEventRead:
-    """Apply weekday exception timing (if any) when projecting a recurring event onto target_date."""
-    if event.all_day or event.recurrence_pattern == "none":
+) -> AgendaEventRead | None:
+    """Resolve whether a recurring event occurs on target_date, applying date and weekday exceptions."""
+    target_iso = target_date.isoformat()
+    start_local = event.starts_at.astimezone(tz).date()
+
+    # 1. Check if another occurrence was rescheduled onto target_date
+    for date_exc in event.recurrence_date_exceptions.values():
+        if date_exc.action == "reschedule" and date_exc.target_date == target_iso:
+            if event.all_day:
+                return event
+            start_t = (
+                time.fromisoformat(date_exc.start_time)
+                if date_exc.start_time
+                else event.starts_at.astimezone(tz).time()
+            )
+            end_t = (
+                time.fromisoformat(date_exc.end_time)
+                if date_exc.end_time
+                else event.ends_at.astimezone(tz).time()
+            )
+            return event.model_copy(
+                update={
+                    "starts_at": datetime.combine(target_date, start_t, tzinfo=tz),
+                    "ends_at": datetime.combine(target_date, end_t, tzinfo=tz),
+                }
+            )
+
+    # 2. Otherwise check standard recurrence rule for target_date
+    if not _recurrence_matches_date(
+        start_local,
+        event.recurrence_pattern,
+        target_date,
+        event.recurrence_weekdays,
+    ):
+        return None
+
+    # 3. Check if target_date itself was skipped or moved away
+    own_exc = event.recurrence_date_exceptions.get(target_iso)
+    if own_exc is not None:
+        if own_exc.action == "skip":
+            return None
+        if own_exc.action == "reschedule" and own_exc.target_date != target_iso:
+            return None
+
+    # 4. Apply recurring weekday timing exception if configured
+    if event.all_day:
         return event
-    exc = event.recurrence_exceptions.get(_weekday_key(target_date))
-    if exc is None:
+    weekday_exc = event.recurrence_exceptions.get(_weekday_key(target_date))
+    if weekday_exc is None:
         return event
-    start_t = time.fromisoformat(exc.start_time)
-    end_t = time.fromisoformat(exc.end_time)
-    projected_start = datetime.combine(target_date, start_t, tzinfo=tz)
-    projected_end = datetime.combine(target_date, end_t, tzinfo=tz)
-    return event.model_copy(update={"starts_at": projected_start, "ends_at": projected_end})
+    start_t = time.fromisoformat(weekday_exc.start_time)
+    end_t = time.fromisoformat(weekday_exc.end_time)
+    return event.model_copy(
+        update={
+            "starts_at": datetime.combine(target_date, start_t, tzinfo=tz),
+            "ends_at": datetime.combine(target_date, end_t, tzinfo=tz),
+        }
+    )
 
 
 def _resolve_initial_sync_fields(
@@ -191,6 +242,7 @@ def create_event(conn: psycopg.Connection, payload: AgendaEventCreate) -> Agenda
             recurrence_pattern,
             recurrence_weekdays,
             recurrence_exceptions,
+            recurrence_date_exceptions,
             google_calendar_id,
             sync_status
         )
@@ -207,6 +259,7 @@ def create_event(conn: psycopg.Connection, payload: AgendaEventCreate) -> Agenda
             %(recurrence_pattern)s,
             %(recurrence_weekdays)s,
             %(recurrence_exceptions)s,
+            %(recurrence_date_exceptions)s,
             %(google_calendar_id)s,
             %(sync_status)s
         )
@@ -229,6 +282,9 @@ def create_event(conn: psycopg.Connection, payload: AgendaEventCreate) -> Agenda
                 "recurrence_weekdays": list(payload.recurrence_weekdays),
                 "recurrence_exceptions": Jsonb(
                     _serialize_exceptions(payload.recurrence_exceptions)
+                ),
+                "recurrence_date_exceptions": Jsonb(
+                    _serialize_exceptions(payload.recurrence_date_exceptions)
                 ),
                 "google_calendar_id": calendar_id,
                 "sync_status": sync_status,
@@ -344,6 +400,11 @@ def update_event(
         if "recurrence_exceptions" in params
         else ({} if final_pattern == "none" else dict(existing.recurrence_exceptions))
     )
+    final_date_exceptions: dict[str, Any] = (
+        params["recurrence_date_exceptions"]
+        if "recurrence_date_exceptions" in params
+        else ({} if final_pattern == "none" else dict(existing.recurrence_date_exceptions))
+    )
 
     try:
         normalized_days, _ = validate_recurrence_config(
@@ -351,6 +412,7 @@ def update_event(
             final_weekdays,
             final_exceptions,
         )
+        validate_date_exception_keys(final_pattern, final_date_exceptions)
     except ValueError as exc:
         raise BusinessRuleError(str(exc)) from exc
 
@@ -367,6 +429,16 @@ def update_event(
     elif final_pattern == "none" and existing.recurrence_exceptions:
         assignments.append(sql.SQL("recurrence_exceptions = %(recurrence_exceptions)s"))
         params["recurrence_exceptions"] = Jsonb({})
+
+    if "recurrence_date_exceptions" in params:
+        params["recurrence_date_exceptions"] = Jsonb(
+            _serialize_exceptions(params["recurrence_date_exceptions"])
+        )
+    elif final_pattern == "none" and existing.recurrence_date_exceptions:
+        assignments.append(
+            sql.SQL("recurrence_date_exceptions = %(recurrence_date_exceptions)s")
+        )
+        params["recurrence_date_exceptions"] = Jsonb({})
 
     # Mark previously synced events as pending_sync when core fields change.
     if (
@@ -423,6 +495,7 @@ def create_task(conn: psycopg.Connection, payload: TaskCreate) -> TaskRead:
             recurrence_pattern,
             recurrence_weekdays,
             recurrence_exceptions,
+            recurrence_date_exceptions,
             google_calendar_id,
             sync_status
         )
@@ -437,6 +510,7 @@ def create_task(conn: psycopg.Connection, payload: TaskCreate) -> TaskRead:
             %(recurrence_pattern)s,
             %(recurrence_weekdays)s,
             %(recurrence_exceptions)s,
+            %(recurrence_date_exceptions)s,
             %(google_calendar_id)s,
             %(sync_status)s
         )
@@ -457,6 +531,9 @@ def create_task(conn: psycopg.Connection, payload: TaskCreate) -> TaskRead:
                 "recurrence_weekdays": list(payload.recurrence_weekdays),
                 "recurrence_exceptions": Jsonb(
                     _serialize_exceptions(payload.recurrence_exceptions)
+                ),
+                "recurrence_date_exceptions": Jsonb(
+                    _serialize_exceptions(payload.recurrence_date_exceptions)
                 ),
                 "google_calendar_id": calendar_id,
                 "sync_status": sync_status,
@@ -570,6 +647,11 @@ def update_task(
         if "recurrence_exceptions" in params
         else ({} if final_pattern == "none" else dict(existing.recurrence_exceptions))
     )
+    final_date_exceptions: dict[str, Any] = (
+        params["recurrence_date_exceptions"]
+        if "recurrence_date_exceptions" in params
+        else ({} if final_pattern == "none" else dict(existing.recurrence_date_exceptions))
+    )
 
     try:
         normalized_days, _ = validate_recurrence_config(
@@ -577,6 +659,7 @@ def update_task(
             final_weekdays,
             final_exceptions,
         )
+        validate_date_exception_keys(final_pattern, final_date_exceptions)
     except ValueError as exc:
         raise BusinessRuleError(str(exc)) from exc
 
@@ -593,6 +676,16 @@ def update_task(
     elif final_pattern == "none" and existing.recurrence_exceptions:
         assignments.append(sql.SQL("recurrence_exceptions = %(recurrence_exceptions)s"))
         params["recurrence_exceptions"] = Jsonb({})
+
+    if "recurrence_date_exceptions" in params:
+        params["recurrence_date_exceptions"] = Jsonb(
+            _serialize_exceptions(params["recurrence_date_exceptions"])
+        )
+    elif final_pattern == "none" and existing.recurrence_date_exceptions:
+        assignments.append(
+            sql.SQL("recurrence_date_exceptions = %(recurrence_date_exceptions)s")
+        )
+        params["recurrence_date_exceptions"] = Jsonb({})
 
     if "status" in params:
         if params["status"] == "done":
@@ -762,23 +855,17 @@ def get_agenda_dashboard_section(
             elif event.status == "scheduled" and start_local > reference_date:
                 upcoming_events.append(event)
         else:
-            if _recurrence_matches_date(
-                start_local,
-                event.recurrence_pattern,
-                reference_date,
-                event.recurrence_weekdays,
-            ):
-                today_events.append(_project_event_for_date(event, reference_date, tz))
-            elif event.status == "scheduled" and any(
-                _recurrence_matches_date(
-                    start_local,
-                    event.recurrence_pattern,
-                    reference_date + timedelta(days=offset),
-                    event.recurrence_weekdays,
-                )
-                for offset in range(1, 8)
-            ):
-                upcoming_events.append(event)
+            projected_today = _project_event_for_date(event, reference_date, tz)
+            if projected_today is not None:
+                today_events.append(projected_today)
+            elif event.status == "scheduled":
+                for offset in range(1, 8):
+                    projected_upcoming = _project_event_for_date(
+                        event, reference_date + timedelta(days=offset), tz
+                    )
+                    if projected_upcoming is not None:
+                        upcoming_events.append(projected_upcoming)
+                        break
 
     today_events.sort(key=lambda item: item.starts_at.astimezone(tz).time())
     upcoming_events = upcoming_events[:5]

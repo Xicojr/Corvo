@@ -304,6 +304,168 @@ export function getEffectiveTaskTimeForDay(
   return { dueTime: exc.due_time, isException: true };
 }
 
+export interface ResolvedEventOccurrence {
+  event: AgendaEvent;
+  originalDate: string;
+  startTime: string;
+  endTime: string;
+  isException: boolean;
+  rescheduledFrom: string | null;
+}
+
+export function resolveEventOccurrenceForDay(
+  event: AgendaEvent,
+  targetIsoDate: string,
+): ResolvedEventOccurrence | null {
+  const startIso = localIsoDateFromDateTime(event.starts_at);
+  const endIso = localIsoDateFromDateTime(event.ends_at);
+  const defaultStart = formatTimeBR(event.starts_at);
+  const defaultEnd = formatTimeBR(event.ends_at);
+
+  if (event.recurrence_pattern === "none") {
+    if (targetIsoDate >= startIso && targetIsoDate <= endIso) {
+      return {
+        event,
+        originalDate: startIso,
+        startTime: defaultStart,
+        endTime: defaultEnd,
+        isException: false,
+        rescheduledFrom: null,
+      };
+    }
+    return null;
+  }
+
+  const dateExceptions = event.recurrence_date_exceptions || {};
+
+  // 1. Check if another occurrence was rescheduled onto targetIsoDate
+  for (const [origDate, exc] of Object.entries(dateExceptions)) {
+    if (exc.action === "reschedule" && exc.target_date === targetIsoDate) {
+      const origWeekdayTimes = getEffectiveEventTimesForDay(event, origDate);
+      return {
+        event,
+        originalDate: origDate,
+        startTime: exc.start_time || origWeekdayTimes.startTime,
+        endTime: exc.end_time || origWeekdayTimes.endTime,
+        isException: true,
+        rescheduledFrom: origDate !== targetIsoDate ? origDate : null,
+      };
+    }
+  }
+
+  // 2. Check standard recurrence rule
+  if (
+    !doesItemOccurOnDate(
+      startIso,
+      event.recurrence_pattern,
+      targetIsoDate,
+      event.recurrence_weekdays,
+    )
+  ) {
+    return null;
+  }
+
+  // 3. Check if targetIsoDate itself was skipped or moved away
+  const ownExc = dateExceptions[targetIsoDate];
+  if (ownExc) {
+    if (ownExc.action === "skip") {
+      return null;
+    }
+    if (ownExc.action === "reschedule" && ownExc.target_date !== targetIsoDate) {
+      return null;
+    }
+  }
+
+  const effective = getEffectiveEventTimesForDay(event, targetIsoDate);
+  return {
+    event,
+    originalDate: targetIsoDate,
+    startTime: effective.startTime,
+    endTime: effective.endTime,
+    isException: effective.isException,
+    rescheduledFrom: null,
+  };
+}
+
+export interface ResolvedTaskOccurrence {
+  task: Task;
+  originalDate: string;
+  dueTime: string | null;
+  isException: boolean;
+  rescheduledFrom: string | null;
+}
+
+export function resolveTaskOccurrenceForDay(
+  task: Task,
+  targetIsoDate: string,
+): ResolvedTaskOccurrence | null {
+  if (!task.due_on) {
+    return null;
+  }
+  const defaultTime = task.due_time ? task.due_time.slice(0, 5) : null;
+
+  if (task.recurrence_pattern === "none") {
+    if (task.due_on === targetIsoDate) {
+      return {
+        task,
+        originalDate: task.due_on,
+        dueTime: defaultTime,
+        isException: false,
+        rescheduledFrom: null,
+      };
+    }
+    return null;
+  }
+
+  const dateExceptions = task.recurrence_date_exceptions || {};
+
+  // 1. Check if another occurrence was rescheduled onto targetIsoDate
+  for (const [origDate, exc] of Object.entries(dateExceptions)) {
+    if (exc.action === "reschedule" && exc.target_date === targetIsoDate) {
+      const origTime = getEffectiveTaskTimeForDay(task, origDate);
+      return {
+        task,
+        originalDate: origDate,
+        dueTime: exc.due_time ?? origTime.dueTime,
+        isException: true,
+        rescheduledFrom: origDate !== targetIsoDate ? origDate : null,
+      };
+    }
+  }
+
+  // 2. Check standard recurrence rule
+  if (
+    !doesItemOccurOnDate(
+      task.due_on,
+      task.recurrence_pattern,
+      targetIsoDate,
+      task.recurrence_weekdays,
+    )
+  ) {
+    return null;
+  }
+
+  // 3. Check if targetIsoDate itself was skipped or moved away
+  const ownExc = dateExceptions[targetIsoDate];
+  if (ownExc) {
+    if (ownExc.action === "skip") {
+      return null;
+    }
+    if (ownExc.action === "reschedule" && ownExc.target_date !== targetIsoDate) {
+      return null;
+    }
+  }
+
+  const effective = getEffectiveTaskTimeForDay(task, targetIsoDate);
+  return {
+    task,
+    originalDate: targetIsoDate,
+    dueTime: effective.dueTime,
+    isException: effective.isException,
+    rescheduledFrom: null,
+  };
+}
+
 export function diffMinutesHHMM(startHHMM: string, endHHMM: string): number {
   const [sh, sm] = startHHMM.split(":").map(Number);
   const [eh, em] = endHHMM.split(":").map(Number);

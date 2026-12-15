@@ -16,6 +16,8 @@ import type {
   AgendaEvent,
   AgendaEventCreate,
   AgendaEventUpdate,
+  DateExceptionAction,
+  EventDateException,
   EventRecurrenceException,
   EventStatus,
   RecurrencePattern,
@@ -78,6 +80,15 @@ export function EventModal({
   const [recurrenceExceptions, setRecurrenceExceptions] = useState<
     Partial<Record<WeekdayKey, EventRecurrenceException>>
   >({});
+  const [dateExceptions, setDateExceptions] = useState<
+    Array<{
+      origDate: string;
+      action: DateExceptionAction;
+      targetDate: string;
+      startTime: string;
+      endTime: string;
+    }>
+  >([]);
   const [status, setStatus] = useState<EventStatus>("scheduled");
   const [syncWithGoogle, setSyncWithGoogle] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -100,6 +111,17 @@ export function EventModal({
       setRecurrencePattern(event.recurrence_pattern);
       setRecurrenceWeekdays(event.recurrence_weekdays || []);
       setRecurrenceExceptions(event.recurrence_exceptions || {});
+      setDateExceptions(
+        Object.entries(event.recurrence_date_exceptions || {})
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([origDate, exc]) => ({
+            origDate,
+            action: exc.action,
+            targetDate: exc.target_date || origDate,
+            startTime: exc.start_time || formatTimeBR(event.starts_at),
+            endTime: exc.end_time || formatTimeBR(event.ends_at),
+          })),
+      );
       setStatus(event.status);
       setSyncWithGoogle(event.sync_status !== "local_only");
     } else {
@@ -115,6 +137,7 @@ export function EventModal({
       setRecurrencePattern("none");
       setRecurrenceWeekdays([]);
       setRecurrenceExceptions({});
+      setDateExceptions([]);
       setStatus("scheduled");
       setSyncWithGoogle(false);
     }
@@ -173,7 +196,41 @@ export function EventModal({
       setRecurrencePattern("none");
       setRecurrenceWeekdays([]);
       setRecurrenceExceptions({});
+      setDateExceptions([]);
     }
+  };
+
+  const handleAddDateException = () => {
+    const baseDate = todayIsoDate();
+    setDateExceptions((prev) => [
+      ...prev,
+      {
+        origDate: baseDate,
+        action: "skip",
+        targetDate: baseDate,
+        startTime,
+        endTime,
+      },
+    ]);
+  };
+
+  const handleUpdateDateException = (
+    idx: number,
+    patch: Partial<{
+      origDate: string;
+      action: DateExceptionAction;
+      targetDate: string;
+      startTime: string;
+      endTime: string;
+    }>,
+  ) => {
+    setDateExceptions((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, ...patch } : item)),
+    );
+  };
+
+  const handleRemoveDateException = (idx: number) => {
+    setDateExceptions((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleToggleWeekday = (day: WeekdayKey) => {
@@ -305,6 +362,33 @@ export function EventModal({
       }
     }
 
+    const effectiveDateExceptions: Record<string, EventDateException> = {};
+    if (effectivePattern !== "none") {
+      for (const item of dateExceptions) {
+        if (!item.origDate) {
+          continue;
+        }
+        if (item.action === "skip") {
+          effectiveDateExceptions[item.origDate] = { action: "skip" };
+        } else {
+          if (!item.targetDate) {
+            setError("Informe a nova data da exceção pontual.");
+            return;
+          }
+          if (!allDay && item.startTime && item.endTime && item.endTime < item.startTime) {
+            setError("Na exceção pontual, o término não pode ser anterior ao início.");
+            return;
+          }
+          effectiveDateExceptions[item.origDate] = {
+            action: "reschedule",
+            target_date: item.targetDate,
+            start_time: allDay ? null : item.startTime || null,
+            end_time: allDay ? null : item.endTime || null,
+          };
+        }
+      }
+    }
+
     setSubmitting(true);
     setError(null);
     try {
@@ -321,6 +405,7 @@ export function EventModal({
           recurrence_pattern: effectivePattern,
           recurrence_weekdays: effectiveWeekdays,
           recurrence_exceptions: effectiveExceptions,
+          recurrence_date_exceptions: effectiveDateExceptions,
         });
       } else {
         await onCreate({
@@ -334,6 +419,7 @@ export function EventModal({
           recurrence_pattern: effectivePattern,
           recurrence_weekdays: effectiveWeekdays,
           recurrence_exceptions: effectiveExceptions,
+          recurrence_date_exceptions: effectiveDateExceptions,
           sync_with_google: syncWithGoogle,
         });
       }
@@ -622,6 +708,124 @@ export function EventModal({
                             </div>
                           );
                         })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {recurrencePattern !== "none" && (
+                  <div className="space-y-2 border-t border-slate-800/80 pt-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-semibold text-slate-300">
+                          Exceções pontuais (1 data)
+                        </p>
+                        <p className="text-[10px] text-slate-500">
+                          Pule ou remarque apenas um dia específico sem mudar a
+                          rotina.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAddDateException}
+                        disabled={submitting}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Data
+                      </button>
+                    </div>
+
+                    {dateExceptions.length > 0 && (
+                      <div className="space-y-2">
+                        {dateExceptions.map((item, idx) => (
+                          <div
+                            key={`${item.origDate}-${idx}`}
+                            className="space-y-1.5 rounded-lg border border-slate-800 bg-slate-900/90 p-2"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="date"
+                                value={item.origDate}
+                                onChange={(e) =>
+                                  handleUpdateDateException(idx, {
+                                    origDate: e.target.value,
+                                  })
+                                }
+                                disabled={submitting}
+                                aria-label="Data original da ocorrência"
+                                className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                              />
+                              <select
+                                value={item.action}
+                                onChange={(e) =>
+                                  handleUpdateDateException(idx, {
+                                    action: e.target.value as DateExceptionAction,
+                                  })
+                                }
+                                disabled={submitting}
+                                className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                              >
+                                <option value="skip">Pular este dia</option>
+                                <option value="reschedule">Remarcar para</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveDateException(idx)}
+                                disabled={submitting}
+                                aria-label="Remover exceção pontual"
+                                className="rounded-lg p-1 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+
+                            {item.action === "reschedule" && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <input
+                                  type="date"
+                                  value={item.targetDate}
+                                  onChange={(e) =>
+                                    handleUpdateDateException(idx, {
+                                      targetDate: e.target.value,
+                                    })
+                                  }
+                                  disabled={submitting}
+                                  aria-label="Nova data"
+                                  className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                                />
+                                {!allDay && (
+                                  <>
+                                    <input
+                                      type="time"
+                                      value={item.startTime}
+                                      onChange={(e) =>
+                                        handleUpdateDateException(idx, {
+                                          startTime: e.target.value,
+                                        })
+                                      }
+                                      disabled={submitting}
+                                      aria-label="Novo início"
+                                      className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                                    />
+                                    <input
+                                      type="time"
+                                      value={item.endTime}
+                                      onChange={(e) =>
+                                        handleUpdateDateException(idx, {
+                                          endTime: e.target.value,
+                                        })
+                                      }
+                                      disabled={submitting}
+                                      aria-label="Novo término"
+                                      className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                                    />
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>

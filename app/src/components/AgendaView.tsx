@@ -26,16 +26,16 @@ import {
 
 import {
   addDaysIsoDate,
-  doesItemOccurOnDate,
   formatDateBR,
   formatKanbanDayHeader,
   formatRecurrenceSummary,
   formatWeekRangeLabel,
-  getEffectiveEventTimesForDay,
-  getEffectiveTaskTimeForDay,
   getWeekStartIso,
-  localIsoDateFromDateTime,
+  resolveEventOccurrenceForDay,
+  resolveTaskOccurrenceForDay,
   todayIsoDate,
+  type ResolvedEventOccurrence,
+  type ResolvedTaskOccurrence,
 } from "../lib/formatters";
 import type {
   AgendaEvent,
@@ -62,8 +62,16 @@ interface AgendaViewProps {
   onOpenNewTask: (defaultDate?: string) => void;
   onEditEvent: (event: AgendaEvent) => void;
   onEditTask: (task: Task) => void;
-  onMoveEventToDay: (event: AgendaEvent, targetDayIso: string) => void;
-  onMoveTaskToDay: (task: Task, targetDayIso: string) => void;
+  onMoveEventToDay: (
+    event: AgendaEvent,
+    targetDayIso: string,
+    sourceOriginalDate?: string,
+  ) => void;
+  onMoveTaskToDay: (
+    task: Task,
+    targetDayIso: string,
+    sourceOriginalDate?: string,
+  ) => void;
   onToggleEventDone: (event: AgendaEvent) => void;
   onToggleTaskDone: (task: Task) => void;
 }
@@ -105,8 +113,8 @@ function daysSinceCreated(isoTimestamp: string): number {
 }
 
 type DragPayload =
-  | { kind: "event"; id: string }
-  | { kind: "task"; id: string };
+  | { kind: "event"; id: string; originalDate?: string }
+  | { kind: "task"; id: string; originalDate?: string };
 
 export function AgendaView({
   events,
@@ -329,26 +337,19 @@ export function AgendaView({
   }, [backlogFilter, staleUnscheduledTasks, unscheduledTasks]);
 
   const dayColumnsData = useMemo(() => {
-    const map = new Map<string, { events: AgendaEvent[]; tasks: Task[] }>();
+    const map = new Map<
+      string,
+      { events: ResolvedEventOccurrence[]; tasks: ResolvedTaskOccurrence[] }
+    >();
     for (const day of days) {
       map.set(day, { events: [], tasks: [] });
     }
 
     for (const evt of filteredEvents) {
-      const startIso = localIsoDateFromDateTime(evt.starts_at);
-      const endIso = localIsoDateFromDateTime(evt.ends_at);
       for (const day of days) {
-        const matches =
-          evt.recurrence_pattern === "none"
-            ? day >= startIso && day <= endIso
-            : doesItemOccurOnDate(
-                startIso,
-                evt.recurrence_pattern,
-                day,
-                evt.recurrence_weekdays,
-              );
-        if (matches) {
-          map.get(day)?.events.push(evt);
+        const resolved = resolveEventOccurrenceForDay(evt, day);
+        if (resolved) {
+          map.get(day)?.events.push(resolved);
         }
       }
     }
@@ -358,33 +359,23 @@ export function AgendaView({
         continue;
       }
       for (const day of days) {
-        const matches =
-          task.recurrence_pattern === "none"
-            ? day === task.due_on
-            : doesItemOccurOnDate(
-                task.due_on,
-                task.recurrence_pattern,
-                day,
-                task.recurrence_weekdays,
-              );
-        if (matches) {
-          map.get(day)?.tasks.push(task);
+        const resolved = resolveTaskOccurrenceForDay(task, day);
+        if (resolved) {
+          map.get(day)?.tasks.push(resolved);
         }
       }
     }
 
-    for (const [day, bucket] of map.entries()) {
+    for (const bucket of map.values()) {
       bucket.events.sort((a, b) => {
-        if (a.all_day !== b.all_day) {
-          return a.all_day ? -1 : 1;
+        if (a.event.all_day !== b.event.all_day) {
+          return a.event.all_day ? -1 : 1;
         }
-        const ta = getEffectiveEventTimesForDay(a, day).startTime;
-        const tb = getEffectiveEventTimesForDay(b, day).startTime;
-        return ta.localeCompare(tb);
+        return a.startTime.localeCompare(b.startTime);
       });
       bucket.tasks.sort((a, b) => {
-        const ta = getEffectiveTaskTimeForDay(a, day).dueTime || "99:99";
-        const tb = getEffectiveTaskTimeForDay(b, day).dueTime || "99:99";
+        const ta = a.dueTime || "99:99";
+        const tb = b.dueTime || "99:99";
         return ta.localeCompare(tb);
       });
     }
@@ -426,12 +417,12 @@ export function AgendaView({
     if (payload.kind === "event") {
       const evt = events.find((item) => item.id === payload.id);
       if (evt) {
-        onMoveEventToDay(evt, targetDayIso);
+        onMoveEventToDay(evt, targetDayIso, payload.originalDate);
       }
     } else {
       const task = tasks.find((item) => item.id === payload.id);
       if (task) {
-        onMoveTaskToDay(task, targetDayIso);
+        onMoveTaskToDay(task, targetDayIso, payload.originalDate);
       }
     }
   };
@@ -682,18 +673,19 @@ export function AgendaView({
                     </div>
                   ) : (
                     <>
-                      {colData.events.map((evt) => {
+                      {colData.events.map((occ) => {
+                        const evt = occ.event;
                         const isDone = evt.status === "completed";
-                        const effectiveTimes = getEffectiveEventTimesForDay(
-                          evt,
-                          dayIso,
-                        );
                         return (
                           <div
-                            key={`${dayIso}-evt-${evt.id}`}
+                            key={`${dayIso}-evt-${evt.id}-${occ.originalDate}`}
                             draggable
                             onDragStart={(e) =>
-                              handleDragStart(e, { kind: "event", id: evt.id })
+                              handleDragStart(e, {
+                                kind: "event",
+                                id: evt.id,
+                                originalDate: occ.originalDate,
+                              })
                             }
                             onDragEnd={handleDragEnd}
                             onClick={() => onEditEvent(evt)}
@@ -738,12 +730,18 @@ export function AgendaView({
                                 <CalendarClock className="h-3 w-3" />
                                 {evt.all_day
                                   ? "Dia inteiro"
-                                  : `${effectiveTimes.startTime}–${effectiveTimes.endTime}`}
+                                  : `${occ.startTime}–${occ.endTime}`}
                               </span>
-                              {effectiveTimes.isException && (
+                              {occ.rescheduledFrom ? (
                                 <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
-                                  Horário ajustado
+                                  Remarcado de {formatDateBR(occ.rescheduledFrom).slice(0, 5)}
                                 </span>
+                              ) : (
+                                occ.isException && (
+                                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                    Horário ajustado
+                                  </span>
+                                )
                               )}
                               {evt.is_routine && (
                                 <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
@@ -766,22 +764,23 @@ export function AgendaView({
                         );
                       })}
 
-                      {colData.tasks.map((task) => {
+                      {colData.tasks.map((occ) => {
+                        const task = occ.task;
                         const isDone = task.status === "done";
                         const isOverdue =
                           !isDone && Boolean(task.due_on && task.due_on < today);
                         const badge = PRIORITY_STYLES[task.priority];
-                        const effectiveTaskTime = getEffectiveTaskTimeForDay(
-                          task,
-                          dayIso,
-                        );
 
                         return (
                           <div
-                            key={`${dayIso}-task-${task.id}`}
+                            key={`${dayIso}-task-${task.id}-${occ.originalDate}`}
                             draggable
                             onDragStart={(e) =>
-                              handleDragStart(e, { kind: "task", id: task.id })
+                              handleDragStart(e, {
+                                kind: "task",
+                                id: task.id,
+                                originalDate: occ.originalDate,
+                              })
                             }
                             onDragEnd={handleDragEnd}
                             onClick={() => onEditTask(task)}
@@ -827,6 +826,11 @@ export function AgendaView({
                               >
                                 {badge.label}
                               </span>
+                              {occ.rescheduledFrom && (
+                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                  De {formatDateBR(occ.rescheduledFrom).slice(0, 5)}
+                                </span>
+                              )}
                               {task.is_routine && (
                                 <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
                                   <Repeat className="h-2.5 w-2.5" />
@@ -841,16 +845,16 @@ export function AgendaView({
                                   Atrasada
                                 </span>
                               )}
-                              {effectiveTaskTime.dueTime && (
+                              {occ.dueTime && (
                                 <span
                                   className={`text-[10px] ${
-                                    effectiveTaskTime.isException
+                                    occ.isException
                                       ? "rounded bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-200"
                                       : "text-slate-400"
                                   }`}
                                 >
-                                  {effectiveTaskTime.dueTime}
-                                  {effectiveTaskTime.isException
+                                  {occ.dueTime}
+                                  {occ.isException && !occ.rescheduledFrom
                                     ? " (ajustado)"
                                     : ""}
                                 </span>

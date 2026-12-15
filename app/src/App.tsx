@@ -373,7 +373,42 @@ export function App() {
   const handleMoveEventToDay = async (
     evt: AgendaEvent,
     targetDayIso: string,
+    sourceOriginalDate?: string,
   ) => {
+    if (evt.recurrence_pattern !== "none" && sourceOriginalDate) {
+      const nextExceptions = { ...(evt.recurrence_date_exceptions || {}) };
+      if (targetDayIso === sourceOriginalDate) {
+        if (!nextExceptions[sourceOriginalDate]) {
+          return;
+        }
+        delete nextExceptions[sourceOriginalDate];
+      } else {
+        const existing = nextExceptions[sourceOriginalDate];
+        nextExceptions[sourceOriginalDate] = {
+          action: "reschedule",
+          target_date: targetDayIso,
+          start_time: existing?.start_time ?? null,
+          end_time: existing?.end_time ?? null,
+        };
+      }
+      try {
+        await agendaApi.updateEvent(evt.id, {
+          recurrence_date_exceptions: nextExceptions,
+        });
+        setToast(
+          targetDayIso === sourceOriginalDate
+            ? `"${evt.title}" restaurado para ${formatDateBR(targetDayIso)}.`
+            : `"${evt.title}" remarcado pontualmente para ${formatDateBR(targetDayIso)} (rotina mantida).`,
+        );
+        await refreshActiveTab(activeTab, true);
+      } catch (err) {
+        setToast(
+          err instanceof Error ? err.message : "Erro ao remarcar rotina.",
+        );
+      }
+      return;
+    }
+
     const currentDayIso = localIsoDateFromDateTime(evt.starts_at);
     if (currentDayIso === targetDayIso) {
       return;
@@ -424,7 +459,44 @@ export function App() {
     await refreshActiveTab(activeTab, true);
   };
 
-  const handleMoveTaskToDay = async (task: Task, targetDayIso: string) => {
+  const handleMoveTaskToDay = async (
+    task: Task,
+    targetDayIso: string,
+    sourceOriginalDate?: string,
+  ) => {
+    if (task.recurrence_pattern !== "none" && sourceOriginalDate) {
+      const nextExceptions = { ...(task.recurrence_date_exceptions || {}) };
+      if (targetDayIso === sourceOriginalDate) {
+        if (!nextExceptions[sourceOriginalDate]) {
+          return;
+        }
+        delete nextExceptions[sourceOriginalDate];
+      } else {
+        const existing = nextExceptions[sourceOriginalDate];
+        nextExceptions[sourceOriginalDate] = {
+          action: "reschedule",
+          target_date: targetDayIso,
+          due_time: existing?.due_time ?? null,
+        };
+      }
+      try {
+        await agendaApi.updateTask(task.id, {
+          recurrence_date_exceptions: nextExceptions,
+        });
+        setToast(
+          targetDayIso === sourceOriginalDate
+            ? `"${task.title}" restaurada para ${formatDateBR(targetDayIso)}.`
+            : `"${task.title}" remarcada pontualmente para ${formatDateBR(targetDayIso)} (rotina mantida).`,
+        );
+        await refreshActiveTab(activeTab, true);
+      } catch (err) {
+        setToast(
+          err instanceof Error ? err.message : "Erro ao remarcar tarefa.",
+        );
+      }
+      return;
+    }
+
     if (task.due_on === targetDayIso) {
       return;
     }

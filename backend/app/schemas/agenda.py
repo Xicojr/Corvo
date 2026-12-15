@@ -98,6 +98,116 @@ class EventRecurrenceException(BaseModel):
         return self
 
 
+DateExceptionAction = Literal["skip", "reschedule"]
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _validate_iso_date_str(value: str, label: str) -> str:
+    cleaned = value.strip()
+    if not _ISO_DATE_RE.match(cleaned):
+        raise ValueError(f"{label} deve estar no formato AAAA-MM-DD.")
+    try:
+        date.fromisoformat(cleaned)
+    except ValueError as exc:
+        raise ValueError(f"{label} não é uma data válida.") from exc
+    return cleaned
+
+
+def validate_date_exception_keys(
+    pattern: RecurrencePattern,
+    date_exceptions: dict[str, object],
+) -> dict[str, object]:
+    """Validate YYYY-MM-DD keys and ensure date exceptions are only set on recurring items."""
+    if not date_exceptions:
+        return {}
+    if pattern == "none":
+        raise ValueError(
+            "Exceções pontuais por data só podem ser configuradas em rotinas recorrentes."
+        )
+    for raw_key in date_exceptions:
+        _validate_iso_date_str(raw_key, "Data original da exceção")
+    return date_exceptions
+
+
+class EventDateException(BaseModel):
+    """Skip or reschedule a single occurrence of a recurring event."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: DateExceptionAction
+    target_date: str | None = None
+    start_time: str | None = None
+    end_time: str | None = None
+
+    @field_validator("target_date")
+    @classmethod
+    def validate_target_date(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _validate_iso_date_str(value, "Nova data da exceção")
+
+    @field_validator("start_time")
+    @classmethod
+    def validate_start_time(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        return _validate_hhmm(value, "Horário de início da exceção")
+
+    @field_validator("end_time")
+    @classmethod
+    def validate_end_time(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        return _validate_hhmm(value, "Horário de término da exceção")
+
+    @model_validator(mode="after")
+    def validate_action_fields(self) -> "EventDateException":
+        if self.action == "skip":
+            self.target_date = None
+            self.start_time = None
+            self.end_time = None
+            return self
+        if not self.target_date:
+            raise ValueError("Informe a nova data ao remarcar uma ocorrência.")
+        if self.start_time and self.end_time and self.end_time < self.start_time:
+            raise ValueError("O término da exceção não pode ser anterior ao início.")
+        return self
+
+
+class TaskDateException(BaseModel):
+    """Skip or reschedule a single occurrence of a recurring task."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: DateExceptionAction
+    target_date: str | None = None
+    due_time: str | None = None
+
+    @field_validator("target_date")
+    @classmethod
+    def validate_target_date(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _validate_iso_date_str(value, "Nova data da exceção")
+
+    @field_validator("due_time")
+    @classmethod
+    def validate_due_time(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        return _validate_hhmm(value, "Horário da exceção")
+
+    @model_validator(mode="after")
+    def validate_action_fields(self) -> "TaskDateException":
+        if self.action == "skip":
+            self.target_date = None
+            self.due_time = None
+            return self
+        if not self.target_date:
+            raise ValueError("Informe a nova data ao remarcar uma ocorrência.")
+        return self
+
+
 class TaskRecurrenceException(BaseModel):
     """Alternate due time for a specific weekday of a recurring task."""
 
@@ -126,6 +236,7 @@ class AgendaEventCreate(BaseModel):
     recurrence_pattern: RecurrencePattern = "none"
     recurrence_weekdays: list[WeekdayKey] = Field(default_factory=list)
     recurrence_exceptions: dict[WeekdayKey, EventRecurrenceException] = Field(default_factory=dict)
+    recurrence_date_exceptions: dict[str, EventDateException] = Field(default_factory=dict)
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_with_google: bool = False
 
@@ -151,6 +262,7 @@ class AgendaEventCreate(BaseModel):
             self.recurrence_exceptions,
         )
         self.recurrence_weekdays = normalized_days
+        validate_date_exception_keys(self.recurrence_pattern, self.recurrence_date_exceptions)
         return self
 
 
@@ -170,6 +282,7 @@ class AgendaEventUpdate(BaseModel):
     recurrence_pattern: RecurrencePattern | None = None
     recurrence_weekdays: list[WeekdayKey] | None = None
     recurrence_exceptions: dict[WeekdayKey, EventRecurrenceException] | None = None
+    recurrence_date_exceptions: dict[str, EventDateException] | None = None
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_status: GoogleSyncStatus | None = None
 
@@ -240,6 +353,17 @@ class AgendaEventUpdate(BaseModel):
             raise ValueError("Exceções de recorrência não podem ser nulas.")
         return value
 
+    @field_validator("recurrence_date_exceptions")
+    @classmethod
+    def validate_recurrence_date_exceptions(
+        cls, value: dict[str, EventDateException] | None
+    ) -> dict[str, EventDateException] | None:
+        if value is None:
+            raise ValueError("Exceções por data não podem ser nulas.")
+        for raw_key in value:
+            _validate_iso_date_str(raw_key, "Data original da exceção")
+        return value
+
 
 class AgendaEventRead(BaseModel):
     """Serialized agenda event returned by the API."""
@@ -257,6 +381,7 @@ class AgendaEventRead(BaseModel):
     recurrence_pattern: RecurrencePattern
     recurrence_weekdays: list[WeekdayKey] = Field(default_factory=list)
     recurrence_exceptions: dict[WeekdayKey, EventRecurrenceException] = Field(default_factory=dict)
+    recurrence_date_exceptions: dict[str, EventDateException] = Field(default_factory=dict)
     google_calendar_id: str | None
     google_event_id: str | None
     google_etag: str | None
@@ -279,6 +404,7 @@ class TaskCreate(BaseModel):
     recurrence_pattern: RecurrencePattern = "none"
     recurrence_weekdays: list[WeekdayKey] = Field(default_factory=list)
     recurrence_exceptions: dict[WeekdayKey, TaskRecurrenceException] = Field(default_factory=dict)
+    recurrence_date_exceptions: dict[str, TaskDateException] = Field(default_factory=dict)
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_with_google: bool = False
 
@@ -292,6 +418,7 @@ class TaskCreate(BaseModel):
             self.recurrence_exceptions,
         )
         self.recurrence_weekdays = normalized_days
+        validate_date_exception_keys(self.recurrence_pattern, self.recurrence_date_exceptions)
         return self
 
     @field_validator("title")
@@ -320,6 +447,7 @@ class TaskUpdate(BaseModel):
     recurrence_pattern: RecurrencePattern | None = None
     recurrence_weekdays: list[WeekdayKey] | None = None
     recurrence_exceptions: dict[WeekdayKey, TaskRecurrenceException] | None = None
+    recurrence_date_exceptions: dict[str, TaskDateException] | None = None
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_status: GoogleSyncStatus | None = None
 
@@ -383,6 +511,17 @@ class TaskUpdate(BaseModel):
             raise ValueError("Exceções de recorrência não podem ser nulas.")
         return value
 
+    @field_validator("recurrence_date_exceptions")
+    @classmethod
+    def validate_recurrence_date_exceptions(
+        cls, value: dict[str, TaskDateException] | None
+    ) -> dict[str, TaskDateException] | None:
+        if value is None:
+            raise ValueError("Exceções por data não podem ser nulas.")
+        for raw_key in value:
+            _validate_iso_date_str(raw_key, "Data original da exceção")
+        return value
+
 
 class TaskRead(BaseModel):
     """Serialized task returned by the API."""
@@ -400,6 +539,7 @@ class TaskRead(BaseModel):
     recurrence_pattern: RecurrencePattern
     recurrence_weekdays: list[WeekdayKey] = Field(default_factory=list)
     recurrence_exceptions: dict[WeekdayKey, TaskRecurrenceException] = Field(default_factory=dict)
+    recurrence_date_exceptions: dict[str, TaskDateException] = Field(default_factory=dict)
     google_calendar_id: str | None
     google_event_id: str | None
     sync_status: GoogleSyncStatus

@@ -363,3 +363,63 @@ def test_urgent_priority_and_unscheduled_task_creation(client: TestClient) -> No
     assert "stale_unscheduled_tasks" in overview.json()["agenda"]
 
     assert client.delete(f"/agenda/tasks/{data['id']}").status_code == 204
+
+
+def test_routine_date_exceptions_skip_and_reschedule(client: TestClient) -> None:
+    """Verify skipping and rescheduling a single date of a recurring routine."""
+    tz = ZoneInfo("America/Sao_Paulo")
+
+    # Create Mon/Wed/Fri routine at 16:00-17:00
+    created = client.post(
+        "/agenda/events",
+        json={
+            "title": "Rotina com Exceção Pontual",
+            "starts_at": "2026-12-07T16:00:00-03:00",
+            "ends_at": "2026-12-07T17:00:00-03:00",
+            "recurrence_pattern": "custom_weekly",
+            "recurrence_weekdays": ["mon", "wed", "fri"],
+            "recurrence_date_exceptions": {
+                "2026-12-16": {
+                    "action": "reschedule",
+                    "target_date": "2026-12-17",
+                    "start_time": "11:00",
+                    "end_time": "12:00",
+                },
+                "2026-12-18": {"action": "skip"},
+            },
+        },
+    )
+    assert created.status_code == 201
+    event_id = created.json()["id"]
+
+    # Wednesday 2026-12-16 was moved to Thursday -> must NOT appear on Dec 16
+    wed = client.get("/dashboard/overview", params={"reference_date": "2026-12-16"})
+    assert wed.status_code == 200
+    assert all(e["id"] != event_id for e in wed.json()["agenda"]["today_events"])
+
+    # Thursday 2026-12-17 receives the rescheduled occurrence at 11:00-12:00
+    thu = client.get("/dashboard/overview", params={"reference_date": "2026-12-17"})
+    assert thu.status_code == 200
+    thu_matches = [e for e in thu.json()["agenda"]["today_events"] if e["id"] == event_id]
+    assert len(thu_matches) == 1
+    assert (
+        datetime.fromisoformat(thu_matches[0]["starts_at"]).astimezone(tz).strftime("%H:%M")
+        == "11:00"
+    )
+
+    # Friday 2026-12-18 was skipped -> must NOT appear on Dec 18
+    fri = client.get("/dashboard/overview", params={"reference_date": "2026-12-18"})
+    assert fri.status_code == 200
+    assert all(e["id"] != event_id for e in fri.json()["agenda"]["today_events"])
+
+    # Next Monday 2026-12-21 still follows the recurring rule normally at 16:00
+    mon = client.get("/dashboard/overview", params={"reference_date": "2026-12-21"})
+    assert mon.status_code == 200
+    mon_matches = [e for e in mon.json()["agenda"]["today_events"] if e["id"] == event_id]
+    assert len(mon_matches) == 1
+    assert (
+        datetime.fromisoformat(mon_matches[0]["starts_at"]).astimezone(tz).strftime("%H:%M")
+        == "16:00"
+    )
+
+    assert client.delete(f"/agenda/events/{event_id}").status_code == 204
