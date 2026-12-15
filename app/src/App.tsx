@@ -32,6 +32,7 @@ import {
   todayIsoDate,
 } from "./lib/formatters";
 import { getQueuedMutationsCount } from "./lib/offlineStore";
+import type { SuggestedSlot } from "./lib/smartReschedule";
 import {
   agendaApi,
   authApi,
@@ -449,6 +450,36 @@ export function App() {
     await refreshActiveTab(activeTab, true);
   };
 
+  const handleSmartRescheduleEvent = async (
+    evt: AgendaEvent,
+    occurrenceDate: string,
+    slot: SuggestedSlot,
+  ) => {
+    const startsAt = new Date(
+      `${slot.dateIso}T${slot.startTime}:00`,
+    ).toISOString();
+    const endsAt = new Date(
+      `${slot.dateIso}T${slot.endTime}:00`,
+    ).toISOString();
+    if (evt.recurrence_pattern !== "none" || evt.parent_event_id) {
+      const masterId = evt.parent_event_id || evt.id;
+      await agendaApi.upsertEventOccurrence(masterId, occurrenceDate, {
+        starts_at: startsAt,
+        ends_at: endsAt,
+        is_skipped: false,
+      });
+    } else {
+      await agendaApi.updateEvent(evt.id, {
+        starts_at: startsAt,
+        ends_at: endsAt,
+      });
+    }
+    setToast(
+      `"${evt.title}" reagendado para ${formatDateBR(slot.dateIso)} às ${slot.startTime}.`,
+    );
+    await refreshActiveTab(activeTab, true);
+  };
+
   const handleMoveEventToDay = async (
     evt: AgendaEvent,
     targetDayIso: string,
@@ -821,6 +852,7 @@ export function App() {
             onMoveTaskToDay={handleMoveTaskToDay}
             onToggleEventDone={handleToggleEventDone}
             onToggleTaskDone={handleToggleTaskDone}
+            onSmartRescheduleEvent={handleSmartRescheduleEvent}
           />
         )}
       </main>
