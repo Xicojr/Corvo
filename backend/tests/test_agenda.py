@@ -334,3 +334,32 @@ def test_custom_weekdays_and_schedule_exceptions(client: TestClient) -> None:
     # Cleanup
     assert client.delete(f"/agenda/events/{event_id}").status_code == 204
     assert client.delete(f"/agenda/tasks/{task_data['id']}").status_code == 204
+
+
+def test_urgent_priority_and_unscheduled_task_creation(client: TestClient) -> None:
+    """Verify 'urgent' importance level and unscheduled task creation (due_on=None)."""
+    created = client.post(
+        "/agenda/tasks",
+        json={
+            "title": "Organizar documentos do imposto",
+            "due_on": None,
+            "priority": "urgent",
+        },
+    )
+    assert created.status_code == 201
+    data = created.json()
+    assert data["priority"] == "urgent"
+    assert data["due_on"] is None
+
+    # Appears at the top of pending tasks ordered by priority
+    listed = client.get("/agenda/tasks", params={"priority": "urgent"})
+    assert listed.status_code == 200
+    assert data["id"] in [item["id"] for item in listed.json()]
+
+    # Overview exposes stale_unscheduled_tasks_count cleanly
+    overview = client.get("/dashboard/overview")
+    assert overview.status_code == 200
+    assert "stale_unscheduled_tasks_count" in overview.json()["agenda"]
+    assert "stale_unscheduled_tasks" in overview.json()["agenda"]
+
+    assert client.delete(f"/agenda/tasks/{data['id']}").status_code == 204

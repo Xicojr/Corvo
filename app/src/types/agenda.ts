@@ -25,7 +25,7 @@ export interface TaskRecurrenceException {
   due_time: string;
 }
 
-export type TaskPriority = "low" | "medium" | "high";
+export type TaskPriority = "low" | "medium" | "high" | "urgent";
 export type TaskStatus = "pending" | "done";
 
 export interface AgendaEvent {
@@ -152,9 +152,11 @@ export interface DashboardOverview {
     today_events: AgendaEvent[];
     upcoming_events: AgendaEvent[];
     pending_tasks: Task[];
+    stale_unscheduled_tasks: Task[];
     events_today_count: number;
     pending_tasks_count: number;
     overdue_tasks_count: number;
+    stale_unscheduled_tasks_count: number;
     google_calendar: GoogleCalendarStatus;
   };
 }

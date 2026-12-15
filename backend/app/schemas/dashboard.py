@@ -23,9 +23,11 @@ class AgendaDashboardSection(BaseModel):
     today_events: list[AgendaEventRead]
     upcoming_events: list[AgendaEventRead]
     pending_tasks: list[TaskRead]
+    stale_unscheduled_tasks: list[TaskRead] = []
     events_today_count: int
     pending_tasks_count: int
     overdue_tasks_count: int
+    stale_unscheduled_tasks_count: int = 0
     google_calendar: GoogleCalendarStatus
 
 
