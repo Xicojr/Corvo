@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (ruff + pytest)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: corvo_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d corvo_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -e ".[dev]"
+
+      - name: Apply SQL migrations
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/corvo_ci
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import psycopg
+
+          migrations = sorted(Path("supabase/migrations").glob("*.sql"))
+          with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
+              with conn.cursor() as cur:
+                  for migration in migrations:
+                      print(f"Applying {migration.name}...")
+                      cur.execute(migration.read_text(encoding="utf-8"))
+          print(f"Applied {len(migrations)} migrations successfully.")
+          PY
+
+      - name: Lint with ruff
+        working-directory: backend
+        run: ruff check app tests
+
+      - name: Configure test .env
+        working-directory: backend
+        run: |
+          cat <<'EOF' > .env
+          APP_NAME="Corvo API"
+          APP_ENV=development
+          APP_VERSION=0.1.0
+          DATABASE_URL=postgresql://postgres:postgres@localhost:5432/corvo_ci
+          DEFAULT_TIMEZONE=America/Sao_Paulo
+          EOF
+
+      - name: Run pytest
+        working-directory: backend
+        run: pytest -v
+
+  frontend:
+    name: Frontend PWA (tsc + vite build)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Type-check and build PWA
+        working-directory: app
+        env:
+          VITE_API_BASE_URL: /api
+        run: npm run build
