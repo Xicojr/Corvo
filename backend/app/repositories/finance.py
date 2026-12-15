@@ -1,6 +1,8 @@
 """PostgreSQL repository for financial categories, transactions, and summaries."""
 
+from calendar import monthrange
 from datetime import date
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -11,11 +13,14 @@ from psycopg import sql
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
 from app.repositories.common import build_update_parts
 from app.schemas.finance import (
+    CategoryBreakdownItem,
     CategoryCreate,
     CategoryRead,
     CategoryUpdate,
+    FinanceAnalytics,
     FinancialKind,
     FinancialSummary,
+    MonthlyComparisonPoint,
     TransactionCreate,
     TransactionRead,
     TransactionUpdate,
@@ -386,4 +391,112 @@ def get_financial_summary(
         total_expense=total_expense,
         balance=total_income - total_expense,
         transaction_count=row["transaction_count"],
+    )
+
+
+def _shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
+    """Shift a (year, month) pair by delta months."""
+    total_months = year * 12 + (month - 1) + delta
+    return total_months // 12, (total_months % 12) + 1
+
+
+def get_financial_analytics(
+    conn: psycopg.Connection,
+    *,
+    months: int = 6,
+    reference_date: date | None = None,
+) -> FinanceAnalytics:
+    """Return category breakdown and monthly income/expense comparison."""
+    ref = reference_date or date.today()
+    start_year, start_month = _shift_month(ref.year, ref.month, -(months - 1))
+    start_date = date(start_year, start_month, 1)
+    end_day = monthrange(ref.year, ref.month)[1]
+    end_date = date(ref.year, ref.month, end_day)
+
+    month_keys: list[str] = []
+    for offset in range(months):
+        y, m = _shift_month(start_year, start_month, offset)
+        month_keys.append(f"{y:04d}-{m:02d}")
+
+    params = {"start_date": start_date, "end_date": end_date}
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT
+                to_char(t.occurred_on, 'YYYY-MM') AS month_key,
+                COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE 0 END), 0)::numeric(12, 2)
+                    AS total_income,
+                COALESCE(SUM(CASE WHEN t.kind = 'expense' THEN t.amount ELSE 0 END), 0)::numeric(12, 2)
+                    AS total_expense
+            FROM public.financial_transactions t
+            WHERE t.occurred_on >= %(start_date)s AND t.occurred_on <= %(end_date)s
+            GROUP BY month_key
+            ORDER BY month_key ASC
+            """,
+            params,
+        )
+        monthly_rows = cur.fetchall()
+
+        cur.execute(
+            """
+            SELECT
+                t.kind,
+                t.category_id,
+                COALESCE(c.name, 'Sem categoria') AS category_name,
+                c.color,
+                COALESCE(SUM(t.amount), 0)::numeric(12, 2) AS total,
+                COUNT(*)::int AS transaction_count
+            FROM public.financial_transactions t
+            LEFT JOIN public.financial_categories c ON c.id = t.category_id
+            WHERE t.occurred_on >= %(start_date)s AND t.occurred_on <= %(end_date)s
+            GROUP BY t.kind, t.category_id, c.name, c.color
+            ORDER BY t.kind ASC, total DESC, category_name ASC
+            """,
+            params,
+        )
+        category_rows = cur.fetchall()
+
+    monthly_map = {row["month_key"]: row for row in monthly_rows}
+    zero = Decimal("0.00")
+    monthly_trend: list[MonthlyComparisonPoint] = []
+    for key in month_keys:
+        row = monthly_map.get(key)
+        inc = row["total_income"] if row else zero
+        exp = row["total_expense"] if row else zero
+        monthly_trend.append(
+            MonthlyComparisonPoint(
+                month=key,
+                total_income=inc,
+                total_expense=exp,
+                balance=inc - exp,
+            )
+        )
+
+    def _build_breakdown(kind: FinancialKind) -> list[CategoryBreakdownItem]:
+        filtered = [r for r in category_rows if r["kind"] == kind]
+        grand_total = sum((r["total"] for r in filtered), zero)
+        items: list[CategoryBreakdownItem] = []
+        for r in filtered:
+            pct = float((r["total"] / grand_total) * 100) if grand_total > 0 else 0.0
+            items.append(
+                CategoryBreakdownItem(
+                    category_id=r["category_id"],
+                    category_name=r["category_name"],
+                    color=r["color"],
+                    kind=kind,
+                    total=r["total"],
+                    percentage=round(pct, 1),
+                    transaction_count=r["transaction_count"],
+                )
+            )
+        return items
+
+    return FinanceAnalytics(
+        months=months,
+        start_date=start_date,
+        end_date=end_date,
+        expenses_by_category=_build_breakdown("expense"),
+        income_by_category=_build_breakdown("income"),
+        monthly_trend=monthly_trend,
     )

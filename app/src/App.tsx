@@ -17,6 +17,7 @@ import { AgendaView, type AgendaItemFilter } from "./components/AgendaView";
 import { AuthGate } from "./components/AuthGate";
 import { CategoriesModal } from "./components/CategoriesModal";
 import { EventModal } from "./components/EventModal";
+import { FinanceCharts } from "./components/FinanceCharts";
 import { JobModal } from "./components/JobModal";
 import { JobsView } from "./components/JobsView";
 import { OfflineBanner } from "./components/OfflineBanner";
@@ -58,6 +59,7 @@ import type {
 import type {
   Category,
   CategoryCreate,
+  FinanceAnalytics,
   FinancialKind,
   FinancialSummary,
   Transaction,
@@ -122,6 +124,8 @@ export function App() {
 
   // Finance state
   const [summary, setSummary] = useState<FinancialSummary>(EMPTY_SUMMARY);
+  const [analytics, setAnalytics] = useState<FinanceAnalytics | null>(null);
+  const [analyticsMonths, setAnalyticsMonths] = useState<number>(6);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [txFilter, setTxFilter] = useState<FinancialKind | null>(null);
@@ -203,21 +207,28 @@ export function App() {
   }, []);
 
   const loadFinance = useCallback(
-    async (filter: FinancialKind | null, silent = false) => {
+    async (
+      filter: FinancialKind | null,
+      silent = false,
+      months = analyticsMonths,
+    ) => {
       if (!silent) {
         setFinanceLoading(true);
       }
-      const [summaryData, transactionsData, categoriesData] = await Promise.all([
-        financeApi.getSummary(),
-        financeApi.listTransactions(filter),
-        financeApi.listCategories(),
-      ]);
+      const [summaryData, analyticsData, transactionsData, categoriesData] =
+        await Promise.all([
+          financeApi.getSummary(),
+          financeApi.getAnalytics(months),
+          financeApi.listTransactions(filter),
+          financeApi.listCategories(),
+        ]);
       setSummary(summaryData);
+      setAnalytics(analyticsData);
       setTransactions(transactionsData);
       setCategories(categoriesData);
       setFinanceLoading(false);
     },
-    [],
+    [analyticsMonths],
   );
 
   const loadAgenda = useCallback(
@@ -925,6 +936,12 @@ export function App() {
         {activeTab === "finance" && (
           <div className="space-y-6">
             <SummaryCards summary={summary} />
+            <FinanceCharts
+              analytics={analytics}
+              loading={financeLoading}
+              months={analyticsMonths}
+              onMonthsChange={(nextMonths) => setAnalyticsMonths(nextMonths)}
+            />
             <TransactionList
               transactions={transactions}
               loading={financeLoading}

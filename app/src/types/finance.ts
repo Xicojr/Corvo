@@ -49,3 +49,29 @@ export interface FinancialSummary {
   balance: string | number;
   transaction_count: number;
 }
+
+export interface CategoryBreakdownItem {
+  category_id: string | null;
+  category_name: string;
+  color: string | null;
+  kind: FinancialKind;
+  total: string | number;
+  percentage: number;
+  transaction_count: number;
+}
+
+export interface MonthlyComparisonPoint {
+  month: string;
+  total_income: string | number;
+  total_expense: string | number;
+  balance: string | number;
+}
+
+export interface FinanceAnalytics {
+  months: number;
+  start_date: string;
+  end_date: string;
+  expenses_by_category: CategoryBreakdownItem[];
+  income_by_category: CategoryBreakdownItem[];
+  monthly_trend: MonthlyComparisonPoint[];
+}

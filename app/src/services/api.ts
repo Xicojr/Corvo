@@ -22,6 +22,7 @@ import type {
 import type {
   Category,
   CategoryCreate,
+  FinanceAnalytics,
   FinancialKind,
   FinancialSummary,
   Transaction,
@@ -164,6 +165,12 @@ function buildQuery(params: Record<string, string | null | undefined>): string {
 export const financeApi = {
   getSummary(): Promise<FinancialSummary> {
     return request<FinancialSummary>("/finance/summary");
+  },
+
+  getAnalytics(months = 6): Promise<FinanceAnalytics> {
+    return request<FinanceAnalytics>(
+      `/finance/analytics${buildQuery({ months: String(months) })}`,
+    );
   },
 
   listTransactions(kind?: FinancialKind | null): Promise<Transaction[]> {
