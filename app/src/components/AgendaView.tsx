@@ -7,14 +7,17 @@ import {
   type DragEvent,
 } from "react";
 import {
+  AlertTriangle,
   Calendar,
   CalendarClock,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Circle,
+  Clock,
   CloudCog,
   GripVertical,
+  Inbox,
   MapPin,
   Plus,
   Repeat,
@@ -65,11 +68,41 @@ interface AgendaViewProps {
   onToggleTaskDone: (task: Task) => void;
 }
 
-const PRIORITY_STYLES: Record<TaskPriority, { label: string; cls: string }> = {
-  high: { label: "Alta", cls: "bg-rose-500/15 text-rose-300" },
-  medium: { label: "Média", cls: "bg-amber-500/15 text-amber-300" },
-  low: { label: "Baixa", cls: "bg-slate-700/60 text-slate-300" },
+const PRIORITY_STYLES: Record<
+  TaskPriority,
+  { label: string; cls: string; rank: number }
+> = {
+  urgent: {
+    label: "Urgente",
+    cls: "bg-rose-500/20 text-rose-200 ring-1 ring-rose-500/40",
+    rank: 0,
+  },
+  high: {
+    label: "Alta",
+    cls: "bg-amber-500/15 text-amber-300",
+    rank: 1,
+  },
+  medium: {
+    label: "Média",
+    cls: "bg-sky-500/15 text-sky-300",
+    rank: 2,
+  },
+  low: {
+    label: "Baixa",
+    cls: "bg-slate-700/60 text-slate-300",
+    rank: 3,
+  },
 };
+
+type BacklogFilter = "all" | "stale" | TaskPriority;
+
+function daysSinceCreated(isoTimestamp: string): number {
+  const createdMs = new Date(isoTimestamp).getTime();
+  if (Number.isNaN(createdMs)) {
+    return 0;
+  }
+  return Math.max(0, Math.floor((Date.now() - createdMs) / 86_400_000));
+}
 
 type DragPayload =
   | { kind: "event"; id: string }
@@ -118,6 +151,7 @@ export function AgendaView({
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerValue, setPickerValue] = useState(initialScrollTarget);
+  const [backlogFilter, setBacklogFilter] = useState<BacklogFilter>("all");
   const [scrollRequestNonce, setScrollRequestNonce] = useState(0);
   const [dragging, setDragging] = useState<DragPayload | null>(null);
   const [dropDay, setDropDay] = useState<string | null>(null);
@@ -260,10 +294,39 @@ export function AgendaView({
     });
   }, [itemFilter, tasks]);
 
-  const unscheduledTasks = useMemo(
-    () => filteredTasks.filter((t) => !t.due_on),
-    [filteredTasks],
+  const unscheduledTasks = useMemo(() => {
+    return filteredTasks
+      .filter((t) => !t.due_on)
+      .sort((a, b) => {
+        if (a.status !== b.status) {
+          return a.status === "pending" ? -1 : 1;
+        }
+        const rankDiff =
+          PRIORITY_STYLES[a.priority].rank - PRIORITY_STYLES[b.priority].rank;
+        if (rankDiff !== 0) {
+          return rankDiff;
+        }
+        return a.created_at.localeCompare(b.created_at);
+      });
+  }, [filteredTasks]);
+
+  const staleUnscheduledTasks = useMemo(
+    () =>
+      unscheduledTasks.filter(
+        (t) => t.status === "pending" && daysSinceCreated(t.created_at) >= 7,
+      ),
+    [unscheduledTasks],
   );
+
+  const visibleBacklogTasks = useMemo(() => {
+    if (backlogFilter === "all") {
+      return unscheduledTasks;
+    }
+    if (backlogFilter === "stale") {
+      return staleUnscheduledTasks;
+    }
+    return unscheduledTasks.filter((t) => t.priority === backlogFilter);
+  }, [backlogFilter, staleUnscheduledTasks, unscheduledTasks]);
 
   const dayColumnsData = useMemo(() => {
     const map = new Map<string, { events: AgendaEvent[]; tasks: Task[] }>();
@@ -805,20 +868,100 @@ export function AgendaView({
         </div>
       )}
 
-      {/* Unscheduled Tasks Tray (also draggable into any day column) */}
-      {unscheduledTasks.length > 0 && (
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <div className="mb-2.5 flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-400">
-              Tarefas sem data ({unscheduledTasks.length})
+      {/* Dedicated Unscheduled Tasks & Backlog Space (with >7d stale alerts & importance filters) */}
+      <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Inbox className="h-4 w-4 text-amber-400" />
+            <h3 className="text-sm font-bold text-slate-100">
+              Atividades sem data ({unscheduledTasks.length})
             </h3>
-            <span className="text-[11px] text-slate-500">
-              Arraste para um dia acima ou clique para agendar
-            </span>
+            {staleUnscheduledTasks.length > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold text-rose-300">
+                <AlertTriangle className="h-3 w-3" />
+                {staleUnscheduledTasks.length} parada(s) há +7 dias
+              </span>
+            )}
           </div>
-          <div className="flex flex-wrap gap-2">
-            {unscheduledTasks.map((task) => {
+
+          <button
+            type="button"
+            onClick={() => onOpenNewTask("")}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-400/25"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Nova sem data
+          </button>
+        </div>
+
+        {staleUnscheduledTasks.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+              <span>
+                Você tem{" "}
+                <strong>{staleUnscheduledTasks.length} atividade(s)</strong>{" "}
+                criada(s) há mais de 7 dias sem horário alocado. Arraste para um
+                dia acima ou clique em <strong>Alocar hoje</strong>.
+              </span>
+            </div>
+            {backlogFilter !== "stale" && (
+              <button
+                type="button"
+                onClick={() => setBacklogFilter("stale")}
+                className="rounded-lg bg-rose-500/20 px-2.5 py-1 text-[11px] font-bold text-rose-200 hover:bg-rose-500/30"
+              >
+                Filtrar paradas
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: "all", label: "Todas" },
+                { id: "stale", label: `Paradas +7d (${staleUnscheduledTasks.length})` },
+                { id: "urgent", label: "Urgente" },
+                { id: "high", label: "Alta" },
+                { id: "medium", label: "Média" },
+                { id: "low", label: "Baixa" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setBacklogFilter(opt.id)}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                  backlogFilter === opt.id
+                    ? "bg-amber-400 text-slate-950"
+                    : "border border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <span className="text-[11px] text-slate-500">
+            Arraste para o Kanban acima ou clique para definir data/horário
+          </span>
+        </div>
+
+        {visibleBacklogTasks.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-800 py-6 text-center text-xs text-slate-500">
+            {unscheduledTasks.length === 0
+              ? "Nenhuma atividade sem data no momento. Use 'Nova sem data' para registrar ideias e pendências."
+              : "Nenhuma atividade sem data corresponde a este filtro."}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {visibleBacklogTasks.map((task) => {
               const isDone = task.status === "done";
+              const ageDays = daysSinceCreated(task.created_at);
+              const isStale = !isDone && ageDays >= 7;
+              const badge = PRIORITY_STYLES[task.priority];
+
               return (
                 <div
                   key={task.id}
@@ -828,38 +971,94 @@ export function AgendaView({
                   }
                   onDragEnd={handleDragEnd}
                   onClick={() => onEditTask(task)}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs hover:border-amber-400/60"
+                  className={`group flex cursor-pointer flex-col justify-between gap-2 rounded-xl border p-3 transition ${
+                    isDone
+                      ? "border-slate-800 bg-slate-950/40 opacity-65"
+                      : isStale
+                        ? "border-rose-500/40 bg-rose-500/5 hover:border-rose-400/70"
+                        : "border-slate-800 bg-slate-950/80 hover:border-amber-400/50"
+                  }`}
                 >
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggleTaskDone(task);
-                    }}
-                    className="text-amber-400"
-                  >
-                    {isDone ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                    ) : (
-                      <Circle className="h-4 w-4" />
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-start gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleTaskDone(task);
+                        }}
+                        aria-label={`Alternar status de ${task.title}`}
+                        className="mt-0.5 shrink-0 text-amber-400 hover:text-amber-300"
+                      >
+                        {isDone ? (
+                          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                        ) : (
+                          <Circle className="h-4 w-4" />
+                        )}
+                      </button>
+                      <div className="min-w-0">
+                        <p
+                          className={`text-xs font-semibold ${
+                            isDone
+                              ? "text-slate-500 line-through"
+                              : "text-slate-100"
+                          }`}
+                        >
+                          {task.title}
+                        </p>
+                        {task.notes && (
+                          <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-400">
+                            {task.notes}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <GripVertical className="h-3.5 w-3.5 shrink-0 text-slate-600 opacity-70 group-hover:opacity-100" />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.cls}`}
+                      >
+                        {badge.label}
+                      </span>
+                      {isStale ? (
+                        <span className="inline-flex items-center gap-1 rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
+                          <Clock className="h-2.5 w-2.5" />
+                          Há {ageDays}d sem horário
+                        </span>
+                      ) : (
+                        !isDone && (
+                          <span className="text-[10px] text-slate-500">
+                            {ageDays === 0 ? "Criada hoje" : `Há ${ageDays}d`}
+                          </span>
+                        )
+                      )}
+                      {task.is_routine && (
+                        <Repeat className="h-3 w-3 text-violet-400" />
+                      )}
+                    </div>
+
+                    {!isDone && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onMoveTaskToDay(task, today);
+                        }}
+                        className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300 hover:bg-sky-500/20"
+                      >
+                        Alocar hoje
+                      </button>
                     )}
-                  </button>
-                  <span
-                    className={
-                      isDone ? "text-slate-500 line-through" : "text-slate-100"
-                    }
-                  >
-                    {task.title}
-                  </span>
-                  {task.is_routine && (
-                    <Repeat className="h-3 w-3 text-violet-400" />
-                  )}
+                  </div>
                 </div>
               );
             })}
           </div>
-        </section>
-      )}
+        )}
+      </section>
     </div>
   );
 }

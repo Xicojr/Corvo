@@ -317,7 +317,7 @@ export function App() {
 
   const openCreateTask = (dateIso?: string) => {
     setEditingTask(null);
-    setDefaultTaskDate(dateIso || todayIsoDate());
+    setDefaultTaskDate(dateIso !== undefined ? dateIso : todayIsoDate());
     setTaskModalOpen(true);
   };
 

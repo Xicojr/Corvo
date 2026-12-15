@@ -14,7 +14,7 @@ AgendaSource = Literal["manual", "natural_language", "google_calendar"]
 GoogleSyncStatus = Literal["local_only", "pending_sync", "synced", "sync_error"]
 RecurrencePattern = Literal["none", "daily", "weekdays", "weekly", "custom_weekly", "monthly"]
 WeekdayKey = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-TaskPriority = Literal["low", "medium", "high"]
+TaskPriority = Literal["low", "medium", "high", "urgent"]
 TaskStatus = Literal["pending", "done"]
 
 WEEKDAY_ORDER: tuple[WeekdayKey, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")

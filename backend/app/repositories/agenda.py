@@ -508,7 +508,12 @@ def list_tasks(
                 CASE status WHEN 'pending' THEN 0 ELSE 1 END,
                 due_on ASC NULLS LAST,
                 due_time ASC NULLS LAST,
-                CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+                CASE priority
+                    WHEN 'urgent' THEN 0
+                    WHEN 'high' THEN 1
+                    WHEN 'medium' THEN 2
+                    ELSE 3
+                END,
                 created_at DESC
             LIMIT %(limit)s OFFSET %(offset)s
             """
@@ -695,7 +700,12 @@ def get_agenda_dashboard_section(
             ORDER BY
                 due_on ASC NULLS LAST,
                 due_time ASC NULLS LAST,
-                CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+                CASE priority
+                    WHEN 'urgent' THEN 0
+                    WHEN 'high' THEN 1
+                    WHEN 'medium' THEN 2
+                    ELSE 3
+                END,
                 created_at DESC
             LIMIT 8
             """
@@ -703,12 +713,37 @@ def get_agenda_dashboard_section(
         pending_task_rows = cur.fetchall()
 
         cur.execute(
+            f"""
+            SELECT {_TASK_COLUMNS}
+            FROM public.tasks
+            WHERE status = 'pending'
+              AND due_on IS NULL
+              AND created_at <= now() - interval '7 days'
+            ORDER BY
+                CASE priority
+                    WHEN 'urgent' THEN 0
+                    WHEN 'high' THEN 1
+                    WHEN 'medium' THEN 2
+                    ELSE 3
+                END,
+                created_at ASC
+            LIMIT 10
+            """
+        )
+        stale_unscheduled_rows = cur.fetchall()
+
+        cur.execute(
             """
             SELECT
                 COUNT(*) FILTER (WHERE status = 'pending') AS pending_tasks_count,
                 COUNT(*) FILTER (
                     WHERE status = 'pending' AND due_on IS NOT NULL AND due_on < %(ref_date)s
-                ) AS overdue_tasks_count
+                ) AS overdue_tasks_count,
+                COUNT(*) FILTER (
+                    WHERE status = 'pending'
+                      AND due_on IS NULL
+                      AND created_at <= now() - interval '7 days'
+                ) AS stale_unscheduled_tasks_count
             FROM public.tasks
             """,
             {"ref_date": reference_date},
@@ -748,6 +783,7 @@ def get_agenda_dashboard_section(
     today_events.sort(key=lambda item: item.starts_at.astimezone(tz).time())
     upcoming_events = upcoming_events[:5]
     pending_tasks = [TaskRead.model_validate(row) for row in pending_task_rows]
+    stale_unscheduled_tasks = [TaskRead.model_validate(row) for row in stale_unscheduled_rows]
     events_today_count = sum(1 for item in today_events if item.status == "scheduled")
     google_status = get_google_calendar_status(
         conn,
@@ -758,8 +794,10 @@ def get_agenda_dashboard_section(
         today_events=today_events,
         upcoming_events=upcoming_events,
         pending_tasks=pending_tasks,
+        stale_unscheduled_tasks=stale_unscheduled_tasks,
         events_today_count=events_today_count,
         pending_tasks_count=int(task_counts.get("pending_tasks_count") or 0),
         overdue_tasks_count=int(task_counts.get("overdue_tasks_count") or 0),
+        stale_unscheduled_tasks_count=int(task_counts.get("stale_unscheduled_tasks_count") or 0),
         google_calendar=google_status,
     )

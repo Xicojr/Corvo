@@ -87,7 +87,7 @@ export function TaskModal({
       setSyncWithGoogle(task.sync_status !== "local_only");
     } else {
       setTitle("");
-      setDueOn(defaultDate ?? todayIsoDate());
+      setDueOn(defaultDate !== undefined && defaultDate !== null ? defaultDate : todayIsoDate());
       setDueTime("");
       setPriority("medium");
       setStatus("pending");
@@ -369,14 +369,15 @@ export function TaskModal({
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-400">
-              Prioridade
+              Nível de importância
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-4 gap-2">
               {(
                 [
-                  { value: "low", label: "Baixa" },
-                  { value: "medium", label: "Média" },
-                  { value: "high", label: "Alta" },
+                  { value: "low", label: "Baixa", activeCls: "bg-slate-700/70 text-slate-100 ring-1 ring-slate-500/50" },
+                  { value: "medium", label: "Média", activeCls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40" },
+                  { value: "high", label: "Alta", activeCls: "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40" },
+                  { value: "urgent", label: "Urgente", activeCls: "bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/50" },
                 ] as const
               ).map((item) => (
                 <button
@@ -386,7 +387,7 @@ export function TaskModal({
                   onClick={() => setPriority(item.value)}
                   className={`rounded-xl py-2 text-xs font-semibold transition ${
                     priority === item.value
-                      ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40"
+                      ? item.activeCls
                       : "border border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
                   }`}
                 >
