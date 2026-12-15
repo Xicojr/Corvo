@@ -36,6 +36,7 @@ import type {
   AgendaEventCreate,
   AgendaEventUpdate,
   DashboardOverview,
+  EventOccurrenceUpsert,
   GoogleCalendarStatus,
   Task,
   TaskCreate,
@@ -121,6 +122,9 @@ export function App() {
   const [catModalOpen, setCatModalOpen] = useState(false);
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<AgendaEvent | null>(null);
+  const [editingEventOccDate, setEditingEventOccDate] = useState<string | null>(
+    null,
+  );
   const [defaultEventDate, setDefaultEventDate] = useState<string | null>(null);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -305,12 +309,16 @@ export function App() {
 
   const openCreateEvent = (dateIso?: string) => {
     setEditingEvent(null);
+    setEditingEventOccDate(null);
     setDefaultEventDate(dateIso || todayIsoDate());
     setEventModalOpen(true);
   };
 
-  const openEditEvent = (evt: AgendaEvent) => {
+  const openEditEvent = (evt: AgendaEvent, occDate?: string) => {
     setEditingEvent(evt);
+    setEditingEventOccDate(
+      occDate || evt.original_occurrence_date || localIsoDateFromDateTime(evt.starts_at),
+    );
     setDefaultEventDate(null);
     setEventModalOpen(true);
   };
@@ -370,10 +378,50 @@ export function App() {
     await refreshActiveTab(activeTab, true);
   };
 
+  const handleSaveEventOccurrence = async (
+    masterId: string,
+    occDate: string,
+    payload: EventOccurrenceUpsert,
+  ) => {
+    await agendaApi.upsertEventOccurrence(masterId, occDate, payload);
+    setToast(
+      payload.is_skipped
+        ? `Ocorrência de ${formatDateBR(occDate)} pulada (rotina mantida).`
+        : `Alteração salva apenas para ${formatDateBR(occDate)}.`,
+    );
+    await refreshActiveTab(activeTab, true);
+  };
+
   const handleMoveEventToDay = async (
     evt: AgendaEvent,
     targetDayIso: string,
+    occurrenceDate?: string,
   ) => {
+    const isRecurringOrInstance =
+      evt.recurrence_pattern !== "none" || Boolean(evt.parent_event_id);
+    if (isRecurringOrInstance && occurrenceDate) {
+      const masterId = evt.parent_event_id || evt.id;
+      const shifted = shiftEventRangeToTargetDay(
+        evt.starts_at,
+        evt.ends_at,
+        targetDayIso,
+      );
+      try {
+        await agendaApi.upsertEventOccurrence(masterId, occurrenceDate, {
+          starts_at: shifted.starts_at,
+          ends_at: shifted.ends_at,
+          is_skipped: false,
+        });
+        setToast(
+          `"${evt.title}" remarcado para ${formatDateBR(targetDayIso)} (rotina mantida).`,
+        );
+        await refreshActiveTab(activeTab, true);
+      } catch (err) {
+        setToast(err instanceof Error ? err.message : "Erro ao remarcar rotina.");
+      }
+      return;
+    }
+
     const currentDayIso = localIsoDateFromDateTime(evt.starts_at);
     if (currentDayIso === targetDayIso) {
       return;
@@ -394,10 +442,23 @@ export function App() {
     }
   };
 
-  const handleToggleEventDone = async (event: AgendaEvent) => {
+  const handleToggleEventDone = async (
+    event: AgendaEvent,
+    occurrenceDate?: string,
+  ) => {
     const nextStatus = event.status === "completed" ? "scheduled" : "completed";
     try {
-      await agendaApi.updateEvent(event.id, { status: nextStatus });
+      if (
+        (event.recurrence_pattern !== "none" || event.parent_event_id) &&
+        occurrenceDate
+      ) {
+        const masterId = event.parent_event_id || event.id;
+        await agendaApi.upsertEventOccurrence(masterId, occurrenceDate, {
+          status: nextStatus,
+        });
+      } else {
+        await agendaApi.updateEvent(event.id, { status: nextStatus });
+      }
       await refreshActiveTab(activeTab, true);
     } catch (err) {
       setToast(
@@ -424,7 +485,31 @@ export function App() {
     await refreshActiveTab(activeTab, true);
   };
 
-  const handleMoveTaskToDay = async (task: Task, targetDayIso: string) => {
+  const handleMoveTaskToDay = async (
+    task: Task,
+    targetDayIso: string,
+    occurrenceDate?: string,
+  ) => {
+    if (
+      (task.recurrence_pattern !== "none" || task.parent_task_id) &&
+      occurrenceDate
+    ) {
+      const masterId = task.parent_task_id || task.id;
+      try {
+        await agendaApi.upsertTaskOccurrence(masterId, occurrenceDate, {
+          due_on: targetDayIso,
+          is_skipped: false,
+        });
+        setToast(
+          `"${task.title}" remarcada para ${formatDateBR(targetDayIso)} (rotina mantida).`,
+        );
+        await refreshActiveTab(activeTab, true);
+      } catch (err) {
+        setToast(err instanceof Error ? err.message : "Erro ao remarcar tarefa.");
+      }
+      return;
+    }
+
     if (task.due_on === targetDayIso) {
       return;
     }
@@ -439,10 +524,23 @@ export function App() {
     }
   };
 
-  const handleToggleTaskDone = async (task: Task) => {
+  const handleToggleTaskDone = async (
+    task: Task,
+    occurrenceDate?: string,
+  ) => {
     const nextStatus = task.status === "done" ? "pending" : "done";
     try {
-      await agendaApi.updateTask(task.id, { status: nextStatus });
+      if (
+        (task.recurrence_pattern !== "none" || task.parent_task_id) &&
+        occurrenceDate
+      ) {
+        const masterId = task.parent_task_id || task.id;
+        await agendaApi.upsertTaskOccurrence(masterId, occurrenceDate, {
+          status: nextStatus,
+        });
+      } else {
+        await agendaApi.updateTask(task.id, { status: nextStatus });
+      }
       if (nextStatus === "done") {
         setToast(`Tarefa "${task.title}" concluída.`);
       }
@@ -727,10 +825,17 @@ export function App() {
       <EventModal
         open={eventModalOpen}
         event={editingEvent}
+        masterEvent={
+          editingEvent?.parent_event_id
+            ? events.find((e) => e.id === editingEvent.parent_event_id) || null
+            : editingEvent
+        }
+        occurrenceDate={editingEventOccDate}
         defaultDate={defaultEventDate}
         onClose={() => setEventModalOpen(false)}
         onCreate={handleCreateEvent}
         onUpdate={handleUpdateEvent}
+        onSaveOccurrence={handleSaveEventOccurrence}
         onDelete={handleDeleteEvent}
       />
 

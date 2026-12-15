@@ -14,9 +14,11 @@ from app.schemas.agenda import (
     AgendaEventCreate,
     AgendaEventRead,
     AgendaEventUpdate,
+    EventOccurrenceUpsert,
     EventStatus,
     GoogleCalendarStatus,
     TaskCreate,
+    TaskOccurrenceUpsert,
     TaskPriority,
     TaskRead,
     TaskStatus,
@@ -92,6 +94,28 @@ def update_event(
     return agenda_repo.update_event(conn, event_id, payload)
 
 
+@router.put(
+    "/events/{event_id}/occurrences/{occurrence_date}",
+    response_model=AgendaEventRead,
+    summary="Materializa ou atualiza uma ocorrência pontual de uma rotina",
+)
+def upsert_event_occurrence(
+    event_id: UUID,
+    occurrence_date: date,
+    payload: EventOccurrenceUpsert,
+    conn: DbConn,
+    settings: AppSettings,
+) -> AgendaEventRead:
+    """Create or update a single dated occurrence of a recurring event."""
+    return agenda_repo.upsert_event_occurrence(
+        conn,
+        parent_event_id=event_id,
+        occurrence_date=occurrence_date,
+        payload=payload,
+        timezone_name=settings.default_timezone,
+    )
+
+
 @router.delete(
     "/events/{event_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -162,6 +186,26 @@ def update_task(
 ) -> TaskRead:
     """Partially update a task."""
     return agenda_repo.update_task(conn, task_id, payload)
+
+
+@router.put(
+    "/tasks/{task_id}/occurrences/{occurrence_date}",
+    response_model=TaskRead,
+    summary="Materializa ou atualiza uma ocorrência pontual de uma tarefa recorrente",
+)
+def upsert_task_occurrence(
+    task_id: UUID,
+    occurrence_date: date,
+    payload: TaskOccurrenceUpsert,
+    conn: DbConn,
+) -> TaskRead:
+    """Create or update a single dated occurrence of a recurring task."""
+    return agenda_repo.upsert_task_occurrence(
+        conn,
+        parent_task_id=task_id,
+        occurrence_date=occurrence_date,
+        payload=payload,
+    )
 
 
 @router.delete(

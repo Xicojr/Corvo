@@ -30,6 +30,9 @@ export type TaskStatus = "pending" | "done";
 
 export interface AgendaEvent {
   id: string;
+  parent_event_id: string | null;
+  original_occurrence_date: string | null;
+  is_skipped: boolean;
   title: string;
   description: string | null;
   location: string | null;
@@ -82,8 +85,32 @@ export interface AgendaEventUpdate {
   recurrence_exceptions?: Partial<Record<WeekdayKey, EventRecurrenceException>>;
 }
 
+export interface EventOccurrenceUpsert {
+  title?: string;
+  description?: string | null;
+  location?: string | null;
+  starts_at?: string;
+  ends_at?: string;
+  all_day?: boolean;
+  status?: EventStatus;
+  is_skipped?: boolean;
+}
+
+export interface TaskOccurrenceUpsert {
+  title?: string;
+  notes?: string | null;
+  due_on?: string | null;
+  due_time?: string | null;
+  priority?: TaskPriority;
+  status?: TaskStatus;
+  is_skipped?: boolean;
+}
+
 export interface Task {
   id: string;
+  parent_task_id: string | null;
+  original_occurrence_date: string | null;
+  is_skipped: boolean;
   title: string;
   notes: string | null;
   due_on: string | null;

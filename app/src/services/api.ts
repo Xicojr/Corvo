@@ -3,10 +3,12 @@ import type {
   AgendaEventCreate,
   AgendaEventUpdate,
   DashboardOverview,
+  EventOccurrenceUpsert,
   EventStatus,
   GoogleCalendarStatus,
   Task,
   TaskCreate,
+  TaskOccurrenceUpsert,
   TaskStatus,
   TaskUpdate,
 } from "../types/agenda";
@@ -165,6 +167,20 @@ export const agendaApi = {
     });
   },
 
+  upsertEventOccurrence(
+    eventId: string,
+    occurrenceDate: string,
+    payload: EventOccurrenceUpsert,
+  ): Promise<AgendaEvent> {
+    return request<AgendaEvent>(
+      `/agenda/events/${encodeURIComponent(eventId)}/occurrences/${encodeURIComponent(occurrenceDate)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
   listTasks(filters?: {
     status?: TaskStatus | null;
     is_routine?: boolean | null;
@@ -203,6 +219,20 @@ export const agendaApi = {
     return request<void>(`/agenda/tasks/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
+  },
+
+  upsertTaskOccurrence(
+    taskId: string,
+    occurrenceDate: string,
+    payload: TaskOccurrenceUpsert,
+  ): Promise<Task> {
+    return request<Task>(
+      `/agenda/tasks/${encodeURIComponent(taskId)}/occurrences/${encodeURIComponent(occurrenceDate)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      },
+    );
   },
 
   getGoogleCalendarStatus(): Promise<GoogleCalendarStatus> {
