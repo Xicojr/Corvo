@@ -66,12 +66,19 @@ jobs:
         working-directory: backend
         run: ruff check app tests
 
+      - name: Configure test .env
+        working-directory: backend
+        run: |
+          cat <<'EOF' > .env
+          APP_NAME="Corvo API"
+          APP_ENV=development
+          APP_VERSION=0.1.0
+          DATABASE_URL=postgresql://postgres:postgres@localhost:5432/corvo_ci
+          DEFAULT_TIMEZONE=America/Sao_Paulo
+          EOF
+
       - name: Run pytest
         working-directory: backend
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/corvo_ci
-          APP_ENV: test
-          DEFAULT_TIMEZONE: America/Sao_Paulo
         run: pytest -v
 
   frontend:
