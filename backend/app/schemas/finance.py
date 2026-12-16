@@ -198,3 +198,35 @@ class FinancialSummary(BaseModel):
     total_expense: Decimal
     balance: Decimal
     transaction_count: int
+
+
+class CategoryBreakdownItem(BaseModel):
+    """Aggregated spending or income for a single category."""
+
+    category_id: UUID | None
+    category_name: str
+    color: str | None
+    kind: FinancialKind
+    total: Decimal
+    percentage: float
+    transaction_count: int
+
+
+class MonthlyComparisonPoint(BaseModel):
+    """Monthly totals for income, expense, and net balance."""
+
+    month: str
+    total_income: Decimal
+    total_expense: Decimal
+    balance: Decimal
+
+
+class FinanceAnalytics(BaseModel):
+    """Category breakdown and monthly comparison for charts."""
+
+    months: int
+    start_date: date
+    end_date: date
+    expenses_by_category: list[CategoryBreakdownItem]
+    income_by_category: list[CategoryBreakdownItem]
+    monthly_trend: list[MonthlyComparisonPoint]

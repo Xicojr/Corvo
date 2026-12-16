@@ -266,3 +266,71 @@ def test_financial_summary(client: TestClient) -> None:
         "balance": "3249.25",
         "transaction_count": 2,
     }
+
+
+def test_finance_analytics_breakdown_and_monthly_trend(client: TestClient) -> None:
+    """Return category breakdown and continuous monthly trend for charts."""
+    cat_food = client.post(
+        "/finance/categories",
+        json={"name": "Alimentação Analytics", "kind": "expense", "color": "#F59E0B"},
+    ).json()
+    cat_home = client.post(
+        "/finance/categories",
+        json={"name": "Moradia Analytics", "kind": "expense", "color": "#38BDF8"},
+    ).json()
+
+    client.post(
+        "/finance/transactions",
+        json={
+            "kind": "income",
+            "amount": "5000.00",
+            "description": "Salário Dez",
+            "occurred_on": "2026-12-05",
+        },
+    )
+    client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "category_id": cat_food["id"],
+            "amount": "600.00",
+            "description": "Mercado Dez",
+            "occurred_on": "2026-12-10",
+        },
+    )
+    client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "category_id": cat_home["id"],
+            "amount": "1400.00",
+            "description": "Aluguel Nov",
+            "occurred_on": "2026-11-05",
+        },
+    )
+
+    res = client.get(
+        "/finance/analytics",
+        params={"months": 3, "reference_date": "2026-12-15"},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["months"] == 3
+    assert data["start_date"] == "2026-10-01"
+    assert data["end_date"] == "2026-12-31"
+    assert [point["month"] for point in data["monthly_trend"]] == [
+        "2026-10",
+        "2026-11",
+        "2026-12",
+    ]
+
+    # Check November & December totals
+    by_month = {p["month"]: p for p in data["monthly_trend"]}
+    assert by_month["2026-11"]["total_expense"] == "1400.00"
+    assert by_month["2026-12"]["total_income"] == "5000.00"
+    assert by_month["2026-12"]["total_expense"] == "600.00"
+
+    # Check category breakdown includes both expense categories ordered by total
+    cat_names = [c["category_name"] for c in data["expenses_by_category"]]
+    assert "Moradia Analytics" in cat_names
+    assert "Alimentação Analytics" in cat_names

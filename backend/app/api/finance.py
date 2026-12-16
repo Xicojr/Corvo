@@ -13,6 +13,7 @@ from app.schemas.finance import (
     CategoryCreate,
     CategoryRead,
     CategoryUpdate,
+    FinanceAnalytics,
     FinancialKind,
     FinancialSummary,
     TransactionCreate,
@@ -171,4 +172,22 @@ def get_summary(
         conn,
         start_date=start_date,
         end_date=end_date,
+    )
+
+
+@router.get(
+    "/analytics",
+    response_model=FinanceAnalytics,
+    summary="Análise financeira por categoria e comparativo mensal",
+)
+def get_analytics(
+    conn: DbConn,
+    months: int = Query(default=6, ge=1, le=24),
+    reference_date: date | None = None,
+) -> FinanceAnalytics:
+    """Return category breakdowns and monthly income/expense trends."""
+    return finance_repo.get_financial_analytics(
+        conn,
+        months=months,
+        reference_date=reference_date,
     )
