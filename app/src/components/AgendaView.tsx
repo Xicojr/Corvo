@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type DragEvent,
+  type TouchEvent,
 } from "react";
 import {
   AlertTriangle,
@@ -22,6 +23,7 @@ import {
   Plus,
   Repeat,
   RotateCcw,
+  Sparkles,
 } from "lucide-react";
 
 import {
@@ -37,12 +39,14 @@ import {
   localIsoDateFromDateTime,
   todayIsoDate,
 } from "../lib/formatters";
+import type { SuggestedSlot } from "../lib/smartReschedule";
 import type {
   AgendaEvent,
   GoogleCalendarStatus,
   Task,
   TaskPriority,
 } from "../types/agenda";
+import { SmartRescheduleModal } from "./SmartRescheduleModal";
 
 export type AgendaItemFilter = "all" | "routines" | "pending";
 
@@ -74,6 +78,11 @@ interface AgendaViewProps {
   ) => void;
   onToggleEventDone: (event: AgendaEvent, occurrenceDate?: string) => void;
   onToggleTaskDone: (task: Task, occurrenceDate?: string) => void;
+  onSmartRescheduleEvent: (
+    event: AgendaEvent,
+    occurrenceDate: string,
+    slot: SuggestedSlot,
+  ) => Promise<void>;
 }
 
 const PRIORITY_STYLES: Record<
@@ -136,6 +145,7 @@ export function AgendaView({
   onMoveTaskToDay,
   onToggleEventDone,
   onToggleTaskDone,
+  onSmartRescheduleEvent,
 }: AgendaViewProps) {
   const today = todayIsoDate();
   const currentWeekStart = getWeekStartIso(today);
@@ -163,6 +173,19 @@ export function AgendaView({
   const [scrollRequestNonce, setScrollRequestNonce] = useState(0);
   const [dragging, setDragging] = useState<DragPayload | null>(null);
   const [dropDay, setDropDay] = useState<string | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState<{
+    event: AgendaEvent;
+    occurrenceDate: string;
+  } | null>(null);
+  const swipeStartRef = useRef<{
+    x: number;
+    y: number;
+    cardKey: string;
+  } | null>(null);
+  const [swipeState, setSwipeState] = useState<{
+    cardKey: string;
+    dx: number;
+  } | null>(null);
   const [visibleRange, setVisibleRange] = useState<{
     start: string;
     end: string;
@@ -471,6 +494,51 @@ export function AgendaView({
     }
   };
 
+  const handleEventTouchStart = (
+    e: TouchEvent<HTMLDivElement>,
+    cardKey: string,
+  ) => {
+    const touch = e.touches[0];
+    if (!touch) {
+      return;
+    }
+    swipeStartRef.current = { x: touch.clientX, y: touch.clientY, cardKey };
+  };
+
+  const handleEventTouchMove = (
+    e: TouchEvent<HTMLDivElement>,
+    cardKey: string,
+  ) => {
+    const start = swipeStartRef.current;
+    const touch = e.touches[0];
+    if (!start || !touch || start.cardKey !== cardKey) {
+      return;
+    }
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      const clamped = Math.max(-110, Math.min(110, dx));
+      setSwipeState({ cardKey, dx: clamped });
+    }
+  };
+
+  const handleEventTouchEnd = (
+    evt: AgendaEvent,
+    occDate: string,
+    cardKey: string,
+  ) => {
+    const activeSwipe =
+      swipeState && swipeState.cardKey === cardKey ? swipeState.dx : 0;
+    swipeStartRef.current = null;
+    setSwipeState(null);
+
+    if (activeSwipe >= 68) {
+      onToggleEventDone(evt, occDate);
+    } else if (activeSwipe <= -68) {
+      setRescheduleTarget({ event: evt, occurrenceDate: occDate });
+    }
+  };
+
   const isViewingCurrentWeek = visibleRange.start === currentWeekScrollStart;
 
   return (
@@ -724,6 +792,9 @@ export function AgendaView({
                           dayIso,
                         );
                         const occDate = evt.original_occurrence_date || dayIso;
+                        const cardKey = `${dayIso}-evt-${evt.id}`;
+                        const activeDx =
+                          swipeState?.cardKey === cardKey ? swipeState.dx : 0;
                         const wasRescheduled = Boolean(
                           evt.parent_event_id &&
                             evt.original_occurrence_date &&
@@ -731,95 +802,145 @@ export function AgendaView({
                         );
                         return (
                           <div
-                            key={`${dayIso}-evt-${evt.id}`}
-                            draggable
-                            onDragStart={(e) =>
-                              handleDragStart(e, {
-                                kind: "event",
-                                id: evt.id,
-                                occurrenceDate: occDate,
-                              })
-                            }
-                            onDragEnd={handleDragEnd}
-                            onClick={() => onEditEvent(evt, occDate)}
-                            className={`group cursor-pointer rounded-xl border p-2.5 transition ${
-                              isDone
-                                ? "border-slate-800 bg-slate-950/50 opacity-70"
-                                : "border-sky-500/30 bg-sky-500/10 hover:border-sky-400/60"
-                            }`}
+                            key={cardKey}
+                            className="relative overflow-hidden rounded-xl"
                           >
-                            <div className="flex items-start justify-between gap-1.5">
-                              <div className="flex min-w-0 items-start gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onToggleEventDone(evt, occDate);
-                                  }}
-                                  aria-label={`Alternar status de ${evt.title}`}
-                                  className="mt-0.5 shrink-0 text-sky-400 hover:text-sky-300"
-                                >
-                                  {isDone ? (
-                                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                                  ) : (
-                                    <Circle className="h-4 w-4" />
-                                  )}
-                                </button>
-                                <p
-                                  className={`line-clamp-2 text-xs font-semibold ${
-                                    isDone
-                                      ? "text-slate-400 line-through"
-                                      : "text-slate-100"
-                                  }`}
-                                >
-                                  {evt.title}
-                                </p>
+                            {activeDx !== 0 && (
+                              <div
+                                className={`pointer-events-none absolute inset-0 flex items-center px-3 text-[11px] font-bold ${
+                                  activeDx > 0
+                                    ? "justify-start bg-emerald-500/25 text-emerald-200"
+                                    : "justify-end bg-amber-500/25 text-amber-200"
+                                }`}
+                              >
+                                {activeDx > 0 ? "✓ Concluir" : "↻ Reagendar"}
                               </div>
-                              <GripVertical className="h-3.5 w-3.5 shrink-0 text-slate-500 opacity-60 group-hover:opacity-100" />
-                            </div>
-
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-sky-200/80">
-                              <span className="inline-flex items-center gap-1">
-                                <CalendarClock className="h-3 w-3" />
-                                {evt.all_day
-                                  ? "Dia inteiro"
-                                  : `${effectiveTimes.startTime}–${effectiveTimes.endTime}`}
-                              </span>
-                              {wasRescheduled && evt.original_occurrence_date && (
-                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
-                                  De {formatDateBR(evt.original_occurrence_date).slice(0, 5)}
-                                </span>
-                              )}
-                              {!wasRescheduled && effectiveTimes.isException && (
-                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
-                                  Horário ajustado
-                                </span>
-                              )}
-                              {evt.is_routine && (
-                                <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
-                                  <Repeat className="h-2.5 w-2.5" />
-                                  {evt.parent_event_id
-                                    ? "Instância"
-                                    : formatRecurrenceSummary(
-                                        evt.recurrence_pattern,
-                                        evt.recurrence_weekdays,
-                                      )}
-                                </span>
-                              )}
-                            </div>
-
-                            {evt.description && (
-                              <p className="mt-1 line-clamp-2 text-[10px] text-slate-300/90">
-                                {evt.description}
-                              </p>
                             )}
+                            <div
+                              draggable
+                              onDragStart={(e) =>
+                                handleDragStart(e, {
+                                  kind: "event",
+                                  id: evt.id,
+                                  occurrenceDate: occDate,
+                                })
+                              }
+                              onDragEnd={handleDragEnd}
+                              onTouchStart={(e) =>
+                                handleEventTouchStart(e, cardKey)
+                              }
+                              onTouchMove={(e) =>
+                                handleEventTouchMove(e, cardKey)
+                              }
+                              onTouchEnd={() =>
+                                handleEventTouchEnd(evt, occDate, cardKey)
+                              }
+                              onClick={() => onEditEvent(evt, occDate)}
+                              style={
+                                activeDx !== 0
+                                  ? {
+                                      transform: `translateX(${activeDx}px)`,
+                                    }
+                                  : undefined
+                              }
+                              className={`group relative cursor-pointer rounded-xl border p-2.5 transition ${
+                                isDone
+                                  ? "border-slate-800 bg-slate-950/90 opacity-70"
+                                  : "border-sky-500/30 bg-slate-900/95 hover:border-sky-400/60"
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-1.5">
+                                <div className="flex min-w-0 items-start gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onToggleEventDone(evt, occDate);
+                                    }}
+                                    aria-label={`Alternar status de ${evt.title}`}
+                                    className="mt-0.5 shrink-0 text-sky-400 hover:text-sky-300"
+                                  >
+                                    {isDone ? (
+                                      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                                    ) : (
+                                      <Circle className="h-4 w-4" />
+                                    )}
+                                  </button>
+                                  <p
+                                    className={`line-clamp-2 text-xs font-semibold ${
+                                      isDone
+                                        ? "text-slate-400 line-through"
+                                        : "text-slate-100"
+                                    }`}
+                                  >
+                                    {evt.title}
+                                  </p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-0.5">
+                                  {!isDone && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setRescheduleTarget({
+                                          event: evt,
+                                          occurrenceDate: occDate,
+                                        });
+                                      }}
+                                      title="Reagendamento inteligente"
+                                      aria-label={`Reagendar ${evt.title}`}
+                                      className="rounded p-0.5 text-amber-400/80 opacity-80 hover:bg-amber-500/15 hover:text-amber-300 group-hover:opacity-100"
+                                    >
+                                      <Sparkles className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                  <GripVertical className="h-3.5 w-3.5 text-slate-500 opacity-60 group-hover:opacity-100" />
+                                </div>
+                              </div>
 
-                            {evt.location && (
-                              <p className="mt-1 flex items-center gap-1 truncate text-[10px] text-slate-400">
-                                <MapPin className="h-3 w-3 shrink-0" />
-                                <span className="truncate">{evt.location}</span>
-                              </p>
-                            )}
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-sky-200/80">
+                                <span className="inline-flex items-center gap-1">
+                                  <CalendarClock className="h-3 w-3" />
+                                  {evt.all_day
+                                    ? "Dia inteiro"
+                                    : `${effectiveTimes.startTime}–${effectiveTimes.endTime}`}
+                                </span>
+                                {wasRescheduled && evt.original_occurrence_date && (
+                                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                    De {formatDateBR(evt.original_occurrence_date).slice(0, 5)}
+                                  </span>
+                                )}
+                                {!wasRescheduled && effectiveTimes.isException && (
+                                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                    Horário ajustado
+                                  </span>
+                                )}
+                                {evt.is_routine && (
+                                  <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
+                                    <Repeat className="h-2.5 w-2.5" />
+                                    {evt.parent_event_id
+                                      ? "Instância"
+                                      : formatRecurrenceSummary(
+                                          evt.recurrence_pattern,
+                                          evt.recurrence_weekdays,
+                                        )}
+                                  </span>
+                                )}
+                              </div>
+
+                              {evt.description && (
+                                <p className="mt-1 line-clamp-2 text-[10px] text-slate-300/90">
+                                  {evt.description}
+                                </p>
+                              )}
+
+                              {evt.location && (
+                                <p className="mt-1 flex items-center gap-1 truncate text-[10px] text-slate-400">
+                                  <MapPin className="h-3 w-3 shrink-0" />
+                                  <span className="truncate">{evt.location}</span>
+                                </p>
+                              )}
+                            </div>
                           </div>
                         );
                       })}
@@ -1130,6 +1251,14 @@ export function AgendaView({
           </div>
         )}
       </section>
+      <SmartRescheduleModal
+        open={Boolean(rescheduleTarget)}
+        event={rescheduleTarget?.event ?? null}
+        occurrenceDate={rescheduleTarget?.occurrenceDate ?? null}
+        allEvents={events}
+        onClose={() => setRescheduleTarget(null)}
+        onSelectSlot={onSmartRescheduleEvent}
+      />
     </div>
   );
 }
