@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
+  Briefcase,
   CalendarDays,
   Download,
   Fingerprint,
@@ -16,6 +17,8 @@ import { AgendaView, type AgendaItemFilter } from "./components/AgendaView";
 import { AuthGate } from "./components/AuthGate";
 import { CategoriesModal } from "./components/CategoriesModal";
 import { EventModal } from "./components/EventModal";
+import { JobModal } from "./components/JobModal";
+import { JobsView } from "./components/JobsView";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { OverviewView } from "./components/OverviewView";
 import { SecurityModal } from "./components/SecurityModal";
@@ -38,6 +41,7 @@ import {
   authApi,
   dashboardApi,
   financeApi,
+  jobsApi,
   syncOfflineQueue,
 } from "./services/api";
 import type {
@@ -59,13 +63,20 @@ import type {
   Transaction,
   TransactionCreate,
 } from "./types/finance";
+import type {
+  JobApplication,
+  JobApplicationCreate,
+  JobApplicationUpdate,
+  JobFunnelSummary,
+  JobStatus,
+} from "./types/jobs";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-type AppTab = "overview" | "finance" | "agenda";
+type AppTab = "overview" | "finance" | "agenda" | "jobs";
 
 const TABS: Array<{
   id: AppTab;
@@ -76,7 +87,19 @@ const TABS: Array<{
   { id: "overview", label: "Geral", title: "Painel Geral", icon: LayoutDashboard },
   { id: "finance", label: "Financeiro", title: "Controle Financeiro", icon: Wallet },
   { id: "agenda", label: "Agenda", title: "Agenda & Rotinas", icon: CalendarDays },
+  { id: "jobs", label: "Vagas", title: "Tracker de Vagas", icon: Briefcase },
 ];
+
+const EMPTY_JOB_SUMMARY: JobFunnelSummary = {
+  total: 0,
+  saved: 0,
+  applied: 0,
+  interviewing: 0,
+  offer: 0,
+  rejected: 0,
+  withdrawn: 0,
+  upcoming_followups: 0,
+};
 
 const EMPTY_SUMMARY: FinancialSummary = {
   total_income: 0,
@@ -118,6 +141,15 @@ export function App() {
   const [agendaItemFilter, setAgendaItemFilter] =
     useState<AgendaItemFilter>("all");
   const [agendaLoading, setAgendaLoading] = useState(false);
+
+  // Jobs tracker state
+  const [jobs, setJobs] = useState<JobApplication[]>([]);
+  const [jobSummary, setJobSummary] =
+    useState<JobFunnelSummary>(EMPTY_JOB_SUMMARY);
+  const [jobStatusFilter, setJobStatusFilter] = useState<JobStatus | null>(null);
+  const [jobsLoading, setJobsLoading] = useState(false);
+  const [jobModalOpen, setJobModalOpen] = useState(false);
+  const [editingJob, setEditingJob] = useState<JobApplication | null>(null);
 
   // Shared UI state
   const [refreshing, setRefreshing] = useState(false);
@@ -212,6 +244,22 @@ export function App() {
     [],
   );
 
+  const loadJobs = useCallback(
+    async (statusFilter: JobStatus | null, silent = false) => {
+      if (!silent) {
+        setJobsLoading(true);
+      }
+      const [jobsData, summaryData] = await Promise.all([
+        jobsApi.listJobs(statusFilter),
+        jobsApi.getSummary(),
+      ]);
+      setJobs(jobsData);
+      setJobSummary(summaryData);
+      setJobsLoading(false);
+    },
+    [],
+  );
+
   const refreshActiveTab = useCallback(
     async (tab: AppTab, isManualRefresh = false) => {
       if (isManualRefresh) {
@@ -226,8 +274,10 @@ export function App() {
           ]);
         } else if (tab === "finance") {
           await loadFinance(txFilter, isManualRefresh);
-        } else {
+        } else if (tab === "agenda") {
           await loadAgenda(anchorWeekStart, isManualRefresh);
+        } else {
+          await loadJobs(jobStatusFilter, isManualRefresh);
         }
       } catch (err) {
         setError(
@@ -238,11 +288,20 @@ export function App() {
         setOverviewLoading(false);
         setFinanceLoading(false);
         setAgendaLoading(false);
+        setJobsLoading(false);
       } finally {
         setRefreshing(false);
       }
     },
-    [anchorWeekStart, loadAgenda, loadFinance, loadOverview, txFilter],
+    [
+      anchorWeekStart,
+      jobStatusFilter,
+      loadAgenda,
+      loadFinance,
+      loadJobs,
+      loadOverview,
+      txFilter,
+    ],
   );
 
   useEffect(() => {
@@ -338,6 +397,8 @@ export function App() {
       setEvents([]);
       setTasks([]);
       setTransactions([]);
+      setJobs([]);
+      setJobSummary(EMPTY_JOB_SUMMARY);
     }
   };
 
@@ -351,6 +412,8 @@ export function App() {
       setEvents([]);
       setTasks([]);
       setTransactions([]);
+      setJobs([]);
+      setJobSummary(EMPTY_JOB_SUMMARY);
     }
   };
 
@@ -391,6 +454,48 @@ export function App() {
     setEditingTask(task);
     setDefaultTaskDate(null);
     setTaskModalOpen(true);
+  };
+
+  const openCreateJob = () => {
+    setEditingJob(null);
+    setJobModalOpen(true);
+  };
+
+  const openEditJob = (job: JobApplication) => {
+    setEditingJob(job);
+    setJobModalOpen(true);
+  };
+
+  const handleCreateJob = async (payload: JobApplicationCreate) => {
+    await jobsApi.createJob(payload);
+    setToast(`Vaga "${payload.role_title}" na ${payload.company} adicionada.`);
+    await loadJobs(jobStatusFilter, true);
+  };
+
+  const handleUpdateJob = async (id: string, payload: JobApplicationUpdate) => {
+    await jobsApi.updateJob(id, payload);
+    setToast("Vaga atualizada.");
+    await loadJobs(jobStatusFilter, true);
+  };
+
+  const handleDeleteJob = async (id: string) => {
+    await jobsApi.deleteJob(id);
+    setToast("Vaga removida.");
+    await loadJobs(jobStatusFilter, true);
+  };
+
+  const handleQuickJobStatusChange = async (
+    job: JobApplication,
+    status: JobStatus,
+  ) => {
+    const appliedOn =
+      status === "applied" && !job.applied_on ? todayIsoDate() : undefined;
+    await jobsApi.updateJob(job.id, {
+      status,
+      ...(appliedOn ? { applied_on: appliedOn } : {}),
+    });
+    setToast(`Etapa de "${job.company}" atualizada.`);
+    await loadJobs(jobStatusFilter, true);
   };
 
   const handleCreateTransaction = async (payload: TransactionCreate) => {
@@ -855,6 +960,19 @@ export function App() {
             onSmartRescheduleEvent={handleSmartRescheduleEvent}
           />
         )}
+
+        {activeTab === "jobs" && (
+          <JobsView
+            jobs={jobs}
+            summary={jobSummary}
+            loading={jobsLoading}
+            activeStatus={jobStatusFilter}
+            onStatusFilterChange={setJobStatusFilter}
+            onOpenNewJob={openCreateJob}
+            onEditJob={openEditJob}
+            onQuickStatusChange={handleQuickJobStatusChange}
+          />
+        )}
       </main>
 
       {activeTab === "finance" && (
@@ -870,9 +988,22 @@ export function App() {
         </div>
       )}
 
+      {activeTab === "jobs" && (
+        <div className="fixed right-4 bottom-20 z-40 sm:right-6 sm:bottom-6">
+          <button
+            type="button"
+            onClick={openCreateJob}
+            className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-950/50 transition hover:bg-emerald-400 active:scale-95"
+          >
+            <Plus className="h-5 w-5" />
+            Nova vaga
+          </button>
+        </div>
+      )}
+
       <nav
         aria-label="Navegação mobile"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-slate-800 bg-slate-950/95 backdrop-blur sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-800 bg-slate-950/95 backdrop-blur sm:hidden"
       >
         {TABS.map((tab) => {
           const Icon = tab.icon;
@@ -950,6 +1081,15 @@ export function App() {
         onClose={() => setSecurityModalOpen(false)}
         onLogoutAll={handleLogoutAll}
         onPasskeysChanged={setPasskeysCount}
+      />
+
+      <JobModal
+        open={jobModalOpen}
+        job={editingJob}
+        onClose={() => setJobModalOpen(false)}
+        onCreate={handleCreateJob}
+        onUpdate={handleUpdateJob}
+        onDelete={handleDeleteJob}
       />
     </div>
   );

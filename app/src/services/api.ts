@@ -27,6 +27,13 @@ import type {
   Transaction,
   TransactionCreate,
 } from "../types/finance";
+import type {
+  JobApplication,
+  JobApplicationCreate,
+  JobApplicationUpdate,
+  JobFunnelSummary,
+  JobStatus,
+} from "../types/jobs";
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000"
@@ -406,6 +413,36 @@ export const authApi = {
     return request<AuthLoginResponse>("/auth/passkeys/login/verify", {
       method: "POST",
       body: JSON.stringify({ credential }),
+    });
+  },
+};
+
+export const jobsApi = {
+  getSummary(): Promise<JobFunnelSummary> {
+    return request<JobFunnelSummary>("/jobs/summary");
+  },
+
+  listJobs(status?: JobStatus | null): Promise<JobApplication[]> {
+    return request<JobApplication[]>(`/jobs${buildQuery({ status })}`);
+  },
+
+  createJob(payload: JobApplicationCreate): Promise<JobApplication> {
+    return request<JobApplication>("/jobs", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateJob(id: string, payload: JobApplicationUpdate): Promise<JobApplication> {
+    return request<JobApplication>(`/jobs/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteJob(id: string): Promise<void> {
+    return request<void>(`/jobs/${encodeURIComponent(id)}`, {
+      method: "DELETE",
     });
   },
 };

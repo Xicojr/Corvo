@@ -9,6 +9,7 @@ from app.api.auth import router as auth_router
 from app.api.dashboard import router as dashboard_router
 from app.api.finance import router as finance_router
 from app.api.health import router as health_router
+from app.api.jobs import router as jobs_router
 from app.core.auth import require_authenticated
 from app.core.config import get_settings
 from app.core.errors import DomainError, http_exception_from_domain
@@ -44,6 +45,7 @@ def create_app() -> FastAPI:
     app.include_router(finance_router, dependencies=auth_deps)
     app.include_router(agenda_router, dependencies=auth_deps)
     app.include_router(dashboard_router, dependencies=auth_deps)
+    app.include_router(jobs_router, dependencies=auth_deps)
     return app
 
 
