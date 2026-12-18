@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
   type DragEvent,
-  type TouchEvent,
+  type PointerEvent,
 } from "react";
 import {
   AlertTriangle,
@@ -177,11 +177,22 @@ export function AgendaView({
     event: AgendaEvent;
     occurrenceDate: string;
   } | null>(null);
+  const [isTouchDevice] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches,
+  );
   const swipeStartRef = useRef<{
     x: number;
     y: number;
     cardKey: string;
+    pointerId: number;
+    locked: boolean | null;
   } | null>(null);
+  const swipeDxRef = useRef(0);
+  const suppressClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<number | null>(null);
   const [swipeState, setSwipeState] = useState<{
     cardKey: string;
     dx: number;
@@ -494,49 +505,126 @@ export function AgendaView({
     }
   };
 
-  const handleEventTouchStart = (
-    e: TouchEvent<HTMLDivElement>,
-    cardKey: string,
-  ) => {
-    const touch = e.touches[0];
-    if (!touch) {
-      return;
-    }
-    swipeStartRef.current = { x: touch.clientX, y: touch.clientY, cardKey };
+  const resetSwipe = () => {
+    swipeStartRef.current = null;
+    swipeDxRef.current = 0;
+    setSwipeState(null);
   };
 
-  const handleEventTouchMove = (
-    e: TouchEvent<HTMLDivElement>,
+  const markClickSuppressed = () => {
+    suppressClickRef.current = true;
+    if (suppressClickTimerRef.current !== null) {
+      window.clearTimeout(suppressClickTimerRef.current);
+    }
+    suppressClickTimerRef.current = window.setTimeout(() => {
+      suppressClickRef.current = false;
+      suppressClickTimerRef.current = null;
+    }, 350);
+  };
+
+  const consumeSuppressedClick = (): boolean => {
+    if (!suppressClickRef.current) {
+      return false;
+    }
+    suppressClickRef.current = false;
+    if (suppressClickTimerRef.current !== null) {
+      window.clearTimeout(suppressClickTimerRef.current);
+      suppressClickTimerRef.current = null;
+    }
+    return true;
+  };
+
+  const handleCardPointerDown = (
+    e: PointerEvent<HTMLDivElement>,
     cardKey: string,
   ) => {
-    const start = swipeStartRef.current;
-    const touch = e.touches[0];
-    if (!start || !touch || start.cardKey !== cardKey) {
+    if (e.pointerType === "mouse") {
       return;
     }
-    const dx = touch.clientX - start.x;
-    const dy = touch.clientY - start.y;
-    if (Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-      const clamped = Math.max(-110, Math.min(110, dx));
+    swipeStartRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      cardKey,
+      pointerId: e.pointerId,
+      locked: null,
+    };
+    swipeDxRef.current = 0;
+  };
+
+  const handleCardPointerMove = (
+    e: PointerEvent<HTMLDivElement>,
+    cardKey: string,
+    allowLeft = true,
+  ) => {
+    const start = swipeStartRef.current;
+    if (!start || start.cardKey !== cardKey || start.pointerId !== e.pointerId) {
+      return;
+    }
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+
+    if (start.locked === null && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+      const isHorizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
+      start.locked = isHorizontal;
+      if (isHorizontal) {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore if capture is unavailable on this element/pointer.
+        }
+      } else {
+        resetSwipe();
+        return;
+      }
+    }
+
+    if (start.locked) {
+      const minDx = allowLeft ? -110 : 0;
+      const clamped = Math.max(minDx, Math.min(110, dx));
+      swipeDxRef.current = clamped;
       setSwipeState({ cardKey, dx: clamped });
     }
   };
 
-  const handleEventTouchEnd = (
-    evt: AgendaEvent,
-    occDate: string,
+  const handleCardPointerUp = (
+    e: PointerEvent<HTMLDivElement>,
+    cardKey: string,
+    onSwipeRight: () => void,
+    onSwipeLeft?: () => void,
+  ) => {
+    const start = swipeStartRef.current;
+    if (!start || start.cardKey !== cardKey || start.pointerId !== e.pointerId) {
+      return;
+    }
+    const activeDx = swipeDxRef.current;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors if capture was already lost.
+    }
+    resetSwipe();
+
+    if (Math.abs(activeDx) > 10) {
+      markClickSuppressed();
+    }
+    if (activeDx >= 68) {
+      onSwipeRight();
+    } else if (activeDx <= -68 && onSwipeLeft) {
+      onSwipeLeft();
+    }
+  };
+
+  const handleCardPointerCancel = (
+    e: PointerEvent<HTMLDivElement>,
     cardKey: string,
   ) => {
-    const activeSwipe =
-      swipeState && swipeState.cardKey === cardKey ? swipeState.dx : 0;
-    swipeStartRef.current = null;
-    setSwipeState(null);
-
-    if (activeSwipe >= 68) {
-      onToggleEventDone(evt, occDate);
-    } else if (activeSwipe <= -68) {
-      setRescheduleTarget({ event: evt, occurrenceDate: occDate });
+    const start = swipeStartRef.current;
+    if (!start || start.cardKey !== cardKey || start.pointerId !== e.pointerId) {
+      return;
     }
+    resetSwipe();
   };
 
   const isViewingCurrentWeek = visibleRange.start === currentWeekScrollStart;
@@ -817,7 +905,7 @@ export function AgendaView({
                               </div>
                             )}
                             <div
-                              draggable
+                              draggable={!isTouchDevice}
                               onDragStart={(e) =>
                                 handleDragStart(e, {
                                   kind: "event",
@@ -826,24 +914,47 @@ export function AgendaView({
                                 })
                               }
                               onDragEnd={handleDragEnd}
-                              onTouchStart={(e) =>
-                                handleEventTouchStart(e, cardKey)
+                              onPointerDown={(e) =>
+                                handleCardPointerDown(e, cardKey)
                               }
-                              onTouchMove={(e) =>
-                                handleEventTouchMove(e, cardKey)
+                              onPointerMove={(e) =>
+                                handleCardPointerMove(e, cardKey, true)
                               }
-                              onTouchEnd={() =>
-                                handleEventTouchEnd(evt, occDate, cardKey)
+                              onPointerUp={(e) =>
+                                handleCardPointerUp(
+                                  e,
+                                  cardKey,
+                                  () => onToggleEventDone(evt, occDate),
+                                  () =>
+                                    setRescheduleTarget({
+                                      event: evt,
+                                      occurrenceDate: occDate,
+                                    }),
+                                )
                               }
-                              onClick={() => onEditEvent(evt, occDate)}
-                              style={
-                                activeDx !== 0
+                              onPointerCancel={(e) =>
+                                handleCardPointerCancel(e, cardKey)
+                              }
+                              onLostPointerCapture={(e) =>
+                                handleCardPointerCancel(e, cardKey)
+                              }
+                              onClick={() => {
+                                if (consumeSuppressedClick()) {
+                                  return;
+                                }
+                                onEditEvent(evt, occDate);
+                              }}
+                              style={{
+                                touchAction: "pan-y",
+                                ...(activeDx !== 0
                                   ? {
                                       transform: `translateX(${activeDx}px)`,
                                     }
-                                  : undefined
-                              }
-                              className={`group relative cursor-pointer rounded-xl border p-2.5 transition ${
+                                  : {}),
+                              }}
+                              className={`group relative cursor-pointer rounded-xl border p-2.5 ${
+                                activeDx === 0 ? "transition" : "transition-colors"
+                              } ${
                                 isDone
                                   ? "border-slate-800 bg-slate-950/90 opacity-70"
                                   : "border-sky-500/30 bg-slate-900/95 hover:border-sky-400/60"
@@ -955,26 +1066,69 @@ export function AgendaView({
                           dayIso,
                         );
                         const occDate = task.original_occurrence_date || dayIso;
+                        const cardKey = `${dayIso}-task-${task.id}`;
+                        const activeDx =
+                          swipeState?.cardKey === cardKey ? swipeState.dx : 0;
 
                         return (
                           <div
-                            key={`${dayIso}-task-${task.id}`}
-                            draggable
-                            onDragStart={(e) =>
-                              handleDragStart(e, {
-                                kind: "task",
-                                id: task.id,
-                                occurrenceDate: occDate,
-                              })
-                            }
-                            onDragEnd={handleDragEnd}
-                            onClick={() => onEditTask(task, occDate)}
-                            className={`group cursor-pointer rounded-xl border p-2.5 transition ${
-                              isDone
-                                ? "border-slate-800 bg-slate-950/50 opacity-70"
-                                : "border-slate-700/80 bg-slate-950/80 hover:border-amber-400/50"
-                            }`}
+                            key={cardKey}
+                            className="relative overflow-hidden rounded-xl"
                           >
+                            {activeDx > 0 && (
+                              <div className="pointer-events-none absolute inset-0 flex items-center justify-start bg-emerald-500/25 px-3 text-[11px] font-bold text-emerald-200">
+                                ✓ Concluir
+                              </div>
+                            )}
+                            <div
+                              draggable={!isTouchDevice}
+                              onDragStart={(e) =>
+                                handleDragStart(e, {
+                                  kind: "task",
+                                  id: task.id,
+                                  occurrenceDate: occDate,
+                                })
+                              }
+                              onDragEnd={handleDragEnd}
+                              onPointerDown={(e) =>
+                                handleCardPointerDown(e, cardKey)
+                              }
+                              onPointerMove={(e) =>
+                                handleCardPointerMove(e, cardKey, false)
+                              }
+                              onPointerUp={(e) =>
+                                handleCardPointerUp(e, cardKey, () =>
+                                  onToggleTaskDone(task, occDate),
+                                )
+                              }
+                              onPointerCancel={(e) =>
+                                handleCardPointerCancel(e, cardKey)
+                              }
+                              onLostPointerCapture={(e) =>
+                                handleCardPointerCancel(e, cardKey)
+                              }
+                              onClick={() => {
+                                if (consumeSuppressedClick()) {
+                                  return;
+                                }
+                                onEditTask(task, occDate);
+                              }}
+                              style={{
+                                touchAction: "pan-y",
+                                ...(activeDx !== 0
+                                  ? {
+                                      transform: `translateX(${activeDx}px)`,
+                                    }
+                                  : {}),
+                              }}
+                              className={`group relative cursor-pointer rounded-xl border p-2.5 ${
+                                activeDx === 0 ? "transition" : "transition-colors"
+                              } ${
+                                isDone
+                                  ? "border-slate-800 bg-slate-950/50 opacity-70"
+                                  : "border-slate-700/80 bg-slate-950/80 hover:border-amber-400/50"
+                              }`}
+                            >
                             <div className="flex items-start justify-between gap-1.5">
                               <div className="flex min-w-0 items-start gap-1.5">
                                 <button
@@ -1047,6 +1201,7 @@ export function AgendaView({
                                     : ""}
                                 </span>
                               )}
+                            </div>
                             </div>
                           </div>
                         );
