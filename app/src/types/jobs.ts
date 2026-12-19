@@ -62,32 +62,32 @@ export const JOB_STATUS_META: Record<
 > = {
   saved: {
     label: "Salva",
-    badgeClass: "border-slate-700 bg-slate-800/80 text-slate-300",
+    badgeClass: "border-[#273830] bg-[#18221E] text-[#A4BDB2]",
     dotClass: "bg-slate-400",
   },
   applied: {
     label: "Aplicada",
-    badgeClass: "border-sky-500/30 bg-sky-500/15 text-sky-300",
+    badgeClass: "border-[#2A423E] bg-[#162624] text-[#9AC2BC]",
     dotClass: "bg-sky-400",
   },
   interviewing: {
     label: "Entrevistando",
-    badgeClass: "border-amber-500/30 bg-amber-500/15 text-amber-300",
+    badgeClass: "border-[#4A3E28] bg-[#241F16] text-[#DBC191]",
     dotClass: "bg-amber-400",
   },
   offer: {
     label: "Proposta",
-    badgeClass: "border-emerald-500/30 bg-emerald-500/15 text-emerald-300",
+    badgeClass: "border-[#254A39] bg-[#152A21] text-[#9CD3B3]",
     dotClass: "bg-emerald-400",
   },
   rejected: {
     label: "Recusada",
-    badgeClass: "border-rose-500/30 bg-rose-500/15 text-rose-300",
+    badgeClass: "border-[#4A2B29] bg-[#241716] text-[#E09B95]",
     dotClass: "bg-rose-400",
   },
   withdrawn: {
     label: "Desisti",
-    badgeClass: "border-slate-700 bg-slate-900 text-slate-500",
+    badgeClass: "border-slate-800 bg-slate-900 text-slate-500",
     dotClass: "bg-slate-600",
   },
 };

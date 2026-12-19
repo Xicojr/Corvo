@@ -173,7 +173,7 @@ export function SecurityModal({
                   type="button"
                   onClick={() => void handleRegisterPasskey()}
                   disabled={registering}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 py-2.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                  className="bg-pine-500 hover:bg-pine-400 flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-semibold text-[#F4F8F6] transition-colors disabled:opacity-50"
                 >
                   <Fingerprint className="h-4 w-4" />
                   {registering
