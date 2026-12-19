@@ -1,5 +1,6 @@
 """PostgreSQL repository for job application tracking."""
 
+from datetime import date, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -173,27 +174,53 @@ def delete_job(conn: psycopg.Connection, job_id: UUID) -> None:
         raise NotFoundError("Vaga não encontrada.")
 
 
-def get_job_summary(conn: psycopg.Connection) -> JobFunnelSummary:
+def get_job_summary(
+    conn: psycopg.Connection,
+    *,
+    reference_date: date | None = None,
+) -> JobFunnelSummary:
     """Return aggregated funnel counts for job applications."""
+    cutoff = (reference_date + timedelta(days=7)) if reference_date else None
     with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT
-                COUNT(*) AS total,
-                COUNT(*) FILTER (WHERE status = 'saved') AS saved,
-                COUNT(*) FILTER (WHERE status = 'applied') AS applied,
-                COUNT(*) FILTER (WHERE status = 'interviewing') AS interviewing,
-                COUNT(*) FILTER (WHERE status = 'offer') AS offer,
-                COUNT(*) FILTER (WHERE status = 'rejected') AS rejected,
-                COUNT(*) FILTER (WHERE status = 'withdrawn') AS withdrawn,
-                COUNT(*) FILTER (
-                    WHERE status IN ('saved', 'applied', 'interviewing', 'offer')
-                      AND next_step_on IS NOT NULL
-                      AND next_step_on <= CURRENT_DATE + 7
-                ) AS upcoming_followups
-            FROM public.job_applications
-            """
-        )
+        if cutoff is not None:
+            cur.execute(
+                """
+                SELECT
+                    COUNT(*) AS total,
+                    COUNT(*) FILTER (WHERE status = 'saved') AS saved,
+                    COUNT(*) FILTER (WHERE status = 'applied') AS applied,
+                    COUNT(*) FILTER (WHERE status = 'interviewing') AS interviewing,
+                    COUNT(*) FILTER (WHERE status = 'offer') AS offer,
+                    COUNT(*) FILTER (WHERE status = 'rejected') AS rejected,
+                    COUNT(*) FILTER (WHERE status = 'withdrawn') AS withdrawn,
+                    COUNT(*) FILTER (
+                        WHERE status IN ('saved', 'applied', 'interviewing', 'offer')
+                          AND next_step_on IS NOT NULL
+                          AND next_step_on <= %(cutoff)s
+                    ) AS upcoming_followups
+                FROM public.job_applications
+                """,
+                {"cutoff": cutoff},
+            )
+        else:
+            cur.execute(
+                """
+                SELECT
+                    COUNT(*) AS total,
+                    COUNT(*) FILTER (WHERE status = 'saved') AS saved,
+                    COUNT(*) FILTER (WHERE status = 'applied') AS applied,
+                    COUNT(*) FILTER (WHERE status = 'interviewing') AS interviewing,
+                    COUNT(*) FILTER (WHERE status = 'offer') AS offer,
+                    COUNT(*) FILTER (WHERE status = 'rejected') AS rejected,
+                    COUNT(*) FILTER (WHERE status = 'withdrawn') AS withdrawn,
+                    COUNT(*) FILTER (
+                        WHERE status IN ('saved', 'applied', 'interviewing', 'offer')
+                          AND next_step_on IS NOT NULL
+                          AND next_step_on <= CURRENT_DATE + 7
+                    ) AS upcoming_followups
+                FROM public.job_applications
+                """
+            )
         row = cur.fetchone() or {}
     return JobFunnelSummary(
         total=int(row.get("total") or 0),
@@ -204,4 +231,50 @@ def get_job_summary(conn: psycopg.Connection) -> JobFunnelSummary:
         rejected=int(row.get("rejected") or 0),
         withdrawn=int(row.get("withdrawn") or 0),
         upcoming_followups=int(row.get("upcoming_followups") or 0),
+    )
+
+
+def get_jobs_dashboard_lists(
+    conn: psycopg.Connection,
+    *,
+    reference_date: date,
+) -> tuple[list[JobApplicationRead], list[JobApplicationRead]]:
+    """Return upcoming follow-up jobs (<= ref + 7d) and top active jobs."""
+    cutoff = reference_date + timedelta(days=7)
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT {_JOB_COLUMNS}
+            FROM public.job_applications
+            WHERE status IN ('saved', 'applied', 'interviewing', 'offer')
+              AND next_step_on IS NOT NULL
+              AND next_step_on <= %(cutoff)s
+            ORDER BY next_step_on ASC, updated_at DESC
+            LIMIT 6
+            """,
+            {"cutoff": cutoff},
+        )
+        followup_rows = cur.fetchall()
+
+        cur.execute(
+            f"""
+            SELECT {_JOB_COLUMNS}
+            FROM public.job_applications
+            WHERE status IN ('saved', 'applied', 'interviewing', 'offer')
+            ORDER BY
+                CASE status
+                    WHEN 'offer' THEN 0
+                    WHEN 'interviewing' THEN 1
+                    WHEN 'applied' THEN 2
+                    ELSE 3
+                END,
+                updated_at DESC
+            LIMIT 4
+            """
+        )
+        active_rows = cur.fetchall()
+
+    return (
+        [JobApplicationRead.model_validate(r) for r in followup_rows],
+        [JobApplicationRead.model_validate(r) for r in active_rows],
     )

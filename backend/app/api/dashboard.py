@@ -12,7 +12,12 @@ from app.core.config import Settings, get_settings
 from app.core.db import get_db
 from app.repositories import agenda as agenda_repo
 from app.repositories import finance as finance_repo
-from app.schemas.dashboard import DashboardOverview, FinanceDashboardSection
+from app.repositories import jobs as jobs_repo
+from app.schemas.dashboard import (
+    DashboardOverview,
+    FinanceDashboardSection,
+    JobsDashboardSection,
+)
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -57,6 +62,11 @@ def get_dashboard_overview(
         timezone_name=settings.default_timezone,
         google_calendar_enabled=settings.google_calendar_enabled,
     )
+    job_summary = jobs_repo.get_job_summary(conn, reference_date=ref_date)
+    followups, recent_active = jobs_repo.get_jobs_dashboard_lists(
+        conn,
+        reference_date=ref_date,
+    )
 
     return DashboardOverview(
         reference_date=ref_date,
@@ -67,4 +77,9 @@ def get_dashboard_overview(
             recent_transactions=recent_transactions,
         ),
         agenda=agenda_section,
+        jobs=JobsDashboardSection(
+            summary=job_summary,
+            upcoming_followups=followups,
+            recent_active=recent_active,
+        ),
     )
