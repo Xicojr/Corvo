@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Briefcase,
   CalendarDays,
+  Command,
   Download,
   Fingerprint,
   FolderKanban,
@@ -10,12 +11,15 @@ import {
   LogOut,
   Plus,
   RefreshCw,
+  Search,
   Wallet,
 } from "lucide-react";
 
 import { AgendaView, type AgendaItemFilter } from "./components/AgendaView";
 import { AuthGate } from "./components/AuthGate";
 import { CategoriesModal } from "./components/CategoriesModal";
+import { CommandPalette } from "./components/CommandPalette";
+import { CorvoMark } from "./components/CorvoMark";
 import { EventModal } from "./components/EventModal";
 import { FinanceCharts } from "./components/FinanceCharts";
 import { JobModal } from "./components/JobModal";
@@ -82,18 +86,43 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-type AppTab = "overview" | "finance" | "agenda" | "jobs";
+type AppTab = "overview" | "agenda" | "finance" | "jobs";
 
 const TABS: Array<{
   id: AppTab;
   label: string;
   title: string;
+  shortcut: string;
   icon: typeof LayoutDashboard;
 }> = [
-  { id: "overview", label: "Hoje", title: "Hoje", icon: LayoutDashboard },
-  { id: "agenda", label: "Agenda", title: "Agenda & Rotinas", icon: CalendarDays },
-  { id: "finance", label: "Finanças", title: "Finanças", icon: Wallet },
-  { id: "jobs", label: "Vagas", title: "Vagas", icon: Briefcase },
+  {
+    id: "overview",
+    label: "Hoje",
+    title: "Hoje",
+    shortcut: "1",
+    icon: LayoutDashboard,
+  },
+  {
+    id: "agenda",
+    label: "Agenda",
+    title: "Agenda & Rotinas",
+    shortcut: "2",
+    icon: CalendarDays,
+  },
+  {
+    id: "finance",
+    label: "Finanças",
+    title: "Finanças",
+    shortcut: "3",
+    icon: Wallet,
+  },
+  {
+    id: "jobs",
+    label: "Vagas",
+    title: "Carreira & Vagas",
+    shortcut: "4",
+    icon: Briefcase,
+  },
 ];
 
 const EMPTY_JOB_SUMMARY: JobFunnelSummary = {
@@ -121,6 +150,7 @@ export function App() {
   const [passkeysCount, setPasskeysCount] = useState(0);
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<AppTab>("overview");
+  const [commandOpen, setCommandOpen] = useState(false);
 
   // Overview state
   const [overview, setOverview] = useState<DashboardOverview | null>(null);
@@ -295,10 +325,14 @@ export function App() {
           await loadJobs(jobStatusFilter, isManualRefresh);
         }
       } catch (err) {
-        setError(
+        const rawMsg =
           err instanceof Error
             ? err.message
-            : "Não foi possível carregar os dados.",
+            : "Não foi possível carregar os dados.";
+        setError(
+          /failed to fetch|networkerror|load failed/i.test(rawMsg)
+            ? "Não foi possível conectar à API do Corvo. Verifique se o servidor está ativo."
+            : rawMsg,
         );
         setOverviewLoading(false);
         setFinanceLoading(false);
@@ -358,6 +392,65 @@ export function App() {
     void refreshActiveTab(activeTab);
   }, [activeTab, authChecked, authenticated, refreshActiveTab]);
 
+  const anyModalOpen =
+    commandOpen ||
+    txModalOpen ||
+    catModalOpen ||
+    eventModalOpen ||
+    taskModalOpen ||
+    jobModalOpen ||
+    securityModalOpen;
+
+  useEffect(() => {
+    if (!authChecked || !authenticated) {
+      return;
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+        return;
+      }
+
+      if (anyModalOpen || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === "/") {
+        e.preventDefault();
+        setCommandOpen(true);
+        return;
+      }
+
+      if (e.key === "1") {
+        setActiveTab("overview");
+      } else if (e.key === "2") {
+        setActiveTab("agenda");
+      } else if (e.key === "3") {
+        setActiveTab("finance");
+      } else if (e.key === "4") {
+        setActiveTab("jobs");
+      } else if (e.key.toLowerCase() === "r") {
+        void refreshActiveTab(activeTab, true);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeTab, anyModalOpen, authChecked, authenticated, refreshActiveTab]);
+
   const handleSyncOfflineNow = useCallback(async () => {
     if (syncingOffline) {
       return;
@@ -408,6 +501,7 @@ export function App() {
     } finally {
       setAuthenticated(false);
       setSecurityModalOpen(false);
+      setCommandOpen(false);
       setOverview(null);
       setEvents([]);
       setTasks([]);
@@ -423,6 +517,7 @@ export function App() {
     } finally {
       setAuthenticated(false);
       setSecurityModalOpen(false);
+      setCommandOpen(false);
       setOverview(null);
       setEvents([]);
       setTasks([]);
@@ -453,7 +548,9 @@ export function App() {
   const openEditEvent = (evt: AgendaEvent, occDate?: string) => {
     setEditingEvent(evt);
     setEditingEventOccDate(
-      occDate || evt.original_occurrence_date || localIsoDateFromDateTime(evt.starts_at),
+      occDate ||
+        evt.original_occurrence_date ||
+        localIsoDateFromDateTime(evt.starts_at),
     );
     setDefaultEventDate(null);
     setEventModalOpen(true);
@@ -682,9 +779,7 @@ export function App() {
     );
     try {
       await agendaApi.updateEvent(evt.id, shifted);
-      setToast(
-        `"${evt.title}" movido para ${formatDateBR(targetDayIso)}.`,
-      );
+      setToast(`"${evt.title}" movido para ${formatDateBR(targetDayIso)}.`);
       await refreshActiveTab(activeTab, true);
     } catch (err) {
       setToast(err instanceof Error ? err.message : "Erro ao mover evento.");
@@ -764,9 +859,7 @@ export function App() {
     }
     try {
       await agendaApi.updateTask(task.id, { due_on: targetDayIso });
-      setToast(
-        `"${task.title}" movida para ${formatDateBR(targetDayIso)}.`,
-      );
+      setToast(`"${task.title}" movida para ${formatDateBR(targetDayIso)}.`);
       await refreshActiveTab(activeTab, true);
     } catch (err) {
       setToast(err instanceof Error ? err.message : "Erro ao mover tarefa.");
@@ -844,18 +937,24 @@ export function App() {
     );
   }
 
-  const sidebarMonthLabel = overview
+  const headerMonthLabel = overview
     ? formatMonthYearBR(overview.finance.month_start).slice(0, 3)
     : null;
-  const sidebarBalance = overview
-    ? toNumericAmount(overview.finance.month_summary.balance)
-    : null;
+  const headerBalance =
+    activeTab === "finance"
+      ? toNumericAmount(summary.balance)
+      : overview
+        ? toNumericAmount(overview.finance.month_summary.balance)
+        : null;
   const activeJobsCount =
     (overview?.jobs?.summary.interviewing ?? jobSummary.interviewing) +
     (overview?.jobs?.summary.applied ?? jobSummary.applied);
 
+  const mainContainerWidth =
+    activeTab === "agenda" ? "max-w-[1380px]" : "max-w-6xl";
+
   return (
-    <div className="bg-sheet flex min-h-screen flex-col text-slate-100 md:flex-row">
+    <div className="bg-sheet flex min-h-screen flex-col text-slate-100">
       <a
         href="#main-content"
         className="bg-pine-500 sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:px-3.5 focus:py-2 focus:text-xs focus:font-bold focus:text-slate-50"
@@ -863,354 +962,341 @@ export function App() {
         Pular para o conteúdo
       </a>
 
-      {/* Desktop Dual-Tone Darker Cover Sidebar (#0A100E) */}
-      <aside
-        aria-label="Barra lateral"
-        className="bg-cover sticky top-0 hidden h-screen w-56 shrink-0 flex-col justify-between border-r border-[#1C2823] p-4 md:flex"
-      >
-        <div className="space-y-6">
-          <div className="flex items-center justify-between px-1.5 pt-1">
-            <div className="flex items-center gap-2.5">
-              <span
-                aria-hidden="true"
-                className="bg-sage-400 h-2.5 w-2.5 rounded-full"
-              />
+      {/* Unified Horizontal Command Rail (Replaces the 224px Legacy Left Sidebar) */}
+      <header className="bg-cover sticky top-0 z-30 border-b border-[#1D2923]">
+        <div className="mx-auto flex h-13 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+          {/* Left: Authored Corvo Mark + Horizontal Workspace Tabs */}
+          <div className="flex min-w-0 items-center gap-3 lg:gap-5">
+            <button
+              type="button"
+              onClick={() => setActiveTab("overview")}
+              className="group flex shrink-0 items-center gap-2.5 rounded-lg py-1 pr-1 text-left transition-colors"
+              title="Corvo — Ir para Hoje (1)"
+            >
+              <CorvoMark className="h-5 w-5 transition-transform duration-150 group-hover:scale-105" />
               <span
                 translate="no"
-                className="text-sm font-bold tracking-tight text-slate-50"
+                className="text-sm font-bold tracking-[-0.02em] text-slate-50"
               >
                 Corvo
               </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => refreshActiveTab(activeTab, true)}
-              disabled={refreshing}
-              aria-label="Atualizar dados"
-              title="Atualizar dados"
-              className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-[#131D19] hover:text-slate-100 disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
-              />
             </button>
+
+            <span
+              aria-hidden="true"
+              className="hidden h-4 w-px bg-[#202E27] md:block"
+            />
+
+            {/* Mobile Current Surface Title */}
+            <span className="truncate text-xs font-medium text-slate-400 md:hidden">
+              {activeTabMeta.title}
+            </span>
+
+            {/* Desktop Horizontal Workspace Rail */}
+            <nav
+              aria-label="Navegação principal"
+              className="hidden h-13 items-center gap-1 md:flex"
+            >
+              {TABS.map((tab) => {
+                const Icon = tab.icon;
+                const selected = activeTab === tab.id;
+                const badgeCount =
+                  tab.id === "jobs" && activeJobsCount > 0
+                    ? activeJobsCount
+                    : null;
+
+                return (
+                  <div
+                    key={tab.id}
+                    className="relative flex h-full items-center"
+                  >
+                    <button
+                      type="button"
+                      aria-current={selected ? "page" : undefined}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-150 ${
+                        selected
+                          ? "bg-[#16221D] text-slate-50 shadow-[inset_0_0_0_1px_#293D34]"
+                          : "text-slate-400 hover:bg-[#111A16] hover:text-slate-200"
+                      }`}
+                    >
+                      <Icon
+                        className={`h-3.5 w-3.5 ${
+                          selected ? "text-sage-300" : "opacity-80"
+                        }`}
+                      />
+                      <span>{tab.label}</span>
+                      {badgeCount !== null && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums ${
+                            selected
+                              ? "bg-pine-600/80 text-[#E6F4ED]"
+                              : "bg-[#15201B] text-slate-400"
+                          }`}
+                        >
+                          {badgeCount}
+                        </span>
+                      )}
+                    </button>
+                    {selected && (
+                      <span
+                        aria-hidden="true"
+                        className="bg-sage-300 absolute inset-x-2.5 bottom-0 h-[2px] rounded-t-full"
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </nav>
           </div>
 
-          <nav aria-label="Navegação principal" className="space-y-1">
-            {TABS.map((tab) => {
-              const Icon = tab.icon;
-              const selected = activeTab === tab.id;
-              const badgeCount =
-                tab.id === "jobs" && activeJobsCount > 0
-                  ? activeJobsCount
-                  : null;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
-                    selected
-                      ? "bg-pine-600 text-[#F2F7F4]"
-                      : "text-slate-400 hover:bg-[#121B17] hover:text-slate-100"
+          {/* Right: Global Capture Launcher (Ctrl+K), Live Balance & System Controls */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              aria-label="Abrir captura rápida e comandos (Ctrl+K)"
+              className="hover:border-sage-400/50 inline-flex items-center gap-2.5 rounded-lg border border-[#24332C] bg-[#101815] px-2.5 py-1.5 text-xs text-slate-300 transition-colors hover:bg-[#141F1B] hover:text-slate-100 sm:px-3"
+            >
+              <Search className="text-sage-300 h-3.5 w-3.5 shrink-0" />
+              <span className="hidden text-slate-400 sm:inline">
+                Capturar ou ir para…
+              </span>
+              <span className="text-xs font-medium sm:hidden">Capturar</span>
+              <kbd className="hidden items-center gap-0.5 rounded border border-[#273830] bg-[#0A100E] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 lg:inline-flex">
+                <Command className="h-2.5 w-2.5" />K
+              </kbd>
+            </button>
+
+            {headerBalance !== null && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("finance")}
+                title="Abrir Finanças"
+                className="hidden items-baseline gap-1.5 rounded-lg border border-transparent px-2.5 py-1.5 text-xs transition-colors hover:border-[#24332C] hover:bg-[#121B17] xl:inline-flex"
+              >
+                <span className="text-slate-500 capitalize">
+                  {headerMonthLabel ?? "Saldo"}
+                </span>
+                <span
+                  className={`font-mono font-semibold tabular-nums ${
+                    headerBalance >= 0 ? "text-emerald-400" : "text-rose-400"
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="h-4 w-4 opacity-85" />
-                    {tab.label}
-                  </span>
-                  {badgeCount !== null && (
-                    <span className="font-mono text-[11px] opacity-80 tabular-nums">
-                      ({badgeCount})
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+                  {headerBalance >= 0 ? "+" : ""}
+                  {formatCurrencyBRL(headerBalance)}
+                </span>
+              </button>
+            )}
 
-        <div className="space-y-3 border-t border-[#1C2823] pt-3.5">
-          {sidebarBalance !== null && (
-            <div className="flex items-baseline justify-between px-1.5 text-xs">
-              <span className="text-slate-400 capitalize">
-                {sidebarMonthLabel ?? "Saldo"}
-              </span>
-              <span
-                className={`font-mono font-semibold tabular-nums ${
-                  sidebarBalance >= 0 ? "text-emerald-400" : "text-rose-400"
-                }`}
-              >
-                {sidebarBalance >= 0 ? "+" : ""}
-                {formatCurrencyBRL(sidebarBalance)}
-              </span>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between gap-1 px-0.5">
-            <div className="flex items-center gap-1">
-              {activeTab === "finance" && (
-                <button
-                  type="button"
-                  onClick={() => setCatModalOpen(true)}
-                  aria-label="Gerenciar categorias"
-                  title="Categorias financeiras"
-                  className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-[#131D19] hover:text-slate-100"
-                >
-                  <FolderKanban className="h-4 w-4" />
-                </button>
-              )}
+            <div className="flex items-center gap-0.5">
               {installPrompt && (
                 <button
                   type="button"
                   onClick={handleInstallPwa}
+                  aria-label="Instalar aplicativo"
                   title="Instalar aplicativo"
-                  className="text-sage-300 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors hover:bg-[#131D19]"
+                  className="text-sage-300 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors hover:bg-[#141E1A]"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  App
+                  <span className="hidden lg:inline">App</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => refreshActiveTab(activeTab, true)}
+                disabled={refreshing}
+                aria-label="Atualizar dados (R)"
+                title="Atualizar dados (R)"
+                className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-[#141E1A] hover:text-slate-100 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+                />
+              </button>
+
+              {authEnabled && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setSecurityModalOpen(true)}
+                    aria-label="Segurança e Biometria"
+                    title="Segurança e Biometria"
+                    className="text-sage-300 rounded-lg p-1.5 transition-colors hover:bg-[#141E1A]"
+                  >
+                    <Fingerprint className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleLogout()}
+                    aria-label="Sair"
+                    title="Sair"
+                    className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-[#141E1A] hover:text-rose-300"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
             </div>
-
-            {authEnabled && (
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setSecurityModalOpen(true)}
-                  aria-label="Segurança e Biometria"
-                  title="Segurança e Biometria"
-                  className="text-sage-300 rounded-md p-1.5 transition-colors hover:bg-[#131D19]"
-                >
-                  <Fingerprint className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleLogout()}
-                  aria-label="Sair"
-                  title="Sair"
-                  className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-[#131D19] hover:text-rose-300"
-                >
-                  <LogOut className="h-4 w-4" />
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </aside>
-
-      {/* Mobile Compact Cover Header (< md) */}
-      <header className="bg-cover/95 sticky top-0 z-30 border-b border-[#1C2823] backdrop-blur md:hidden">
-        <div className="flex items-center justify-between gap-3 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="bg-sage-400 h-2 w-2 shrink-0 rounded-full"
-            />
-            <h1 className="truncate text-sm font-bold tracking-tight text-slate-50">
-              {activeTabMeta.title}
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-1">
-            {installPrompt && (
-              <button
-                type="button"
-                onClick={handleInstallPwa}
-                aria-label="Instalar aplicativo"
-                className="text-sage-300 rounded-lg p-2 hover:bg-[#141E1A]"
-              >
-                <Download className="h-4 w-4" />
-              </button>
-            )}
-            {activeTab === "finance" && (
-              <button
-                type="button"
-                onClick={() => setCatModalOpen(true)}
-                aria-label="Categorias"
-                className="rounded-lg p-2 text-slate-300 hover:bg-[#141E1A]"
-              >
-                <FolderKanban className="h-4 w-4" />
-              </button>
-            )}
-            {authEnabled && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setSecurityModalOpen(true)}
-                  aria-label="Segurança e Biometria"
-                  className="text-sage-300 rounded-lg p-2 hover:bg-[#141E1A]"
-                >
-                  <Fingerprint className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleLogout()}
-                  aria-label="Sair"
-                  className="rounded-lg p-2 text-slate-400 hover:bg-[#141E1A] hover:text-rose-300"
-                >
-                  <LogOut className="h-4 w-4" />
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => refreshActiveTab(activeTab, true)}
-              disabled={refreshing}
-              aria-label="Atualizar"
-              className="rounded-lg p-2 text-slate-300 hover:bg-[#141E1A] disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`}
-              />
-            </button>
           </div>
         </div>
       </header>
 
-      {/* Matte Moss-Slate Workspace Sheet (#131A17) */}
-      <div className="min-w-0 flex-1 pb-24 md:pb-12">
+      {/* Full-Width Matte Moss Workspace Sheet (#131A17) */}
+      <div className="min-w-0 flex-1 pb-24 md:pb-14">
         <main
           id="main-content"
-          className="mx-auto max-w-5xl space-y-6 px-4 pt-5 sm:px-7 md:pt-7"
+          className={`mx-auto ${mainContainerWidth} space-y-6 px-4 pt-6 sm:px-6 md:pt-8 lg:px-8`}
         >
-        <OfflineBanner
-          isOnline={isOnline}
-          pendingCount={pendingSyncCount}
-          syncing={syncingOffline}
-          onSyncNow={() => void handleSyncOfflineNow()}
-        />
+          <OfflineBanner
+            isOnline={isOnline}
+            pendingCount={pendingSyncCount}
+            syncing={syncingOffline}
+            onSyncNow={() => void handleSyncOfflineNow()}
+          />
 
-        {error && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
-            <div className="flex items-center gap-2.5">
-              <AlertCircle className="h-5 w-5 shrink-0 text-rose-400" />
-              <span>{error}</span>
+          {error && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+              <div className="flex items-center gap-2.5">
+                <AlertCircle className="h-5 w-5 shrink-0 text-rose-400" />
+                <span>{error}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => refreshActiveTab(activeTab)}
+                className="rounded-lg bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-100 hover:bg-rose-500/30"
+              >
+                Tentar novamente
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => refreshActiveTab(activeTab)}
-              className="rounded-xl bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-100 hover:bg-rose-500/30"
-            >
-              Tentar novamente
-            </button>
-          </div>
-        )}
+          )}
 
-        {activeTab === "overview" && (
-          <OverviewView
-            overview={overview}
-            loading={overviewLoading}
-            onOpenNewTransaction={() => setTxModalOpen(true)}
-            onOpenNewEvent={() => openCreateEvent()}
-            onOpenNewTask={() => openCreateTask()}
-            onOpenNewJob={openCreateJob}
-            onQuickCreateTransaction={handleCreateTransaction}
-            onQuickCreateTask={handleQuickCreateTask}
-            onImportJobFromUrl={handleImportJobFromUrl}
-            onEditEvent={openEditEvent}
-            onEditTask={openEditTask}
-            onEditJob={openEditJob}
-            onToggleEventDone={handleToggleEventDone}
-            onToggleTaskDone={handleToggleTaskDone}
-            onScheduleTaskToday={handleScheduleTaskToday}
-            onSmartRescheduleEvent={handleSmartRescheduleEvent}
-            onNavigateFinance={() => setActiveTab("finance")}
-            onNavigateAgenda={() => setActiveTab("agenda")}
-            onNavigateJobs={() => setActiveTab("jobs")}
-          />
-        )}
+          {activeTab === "overview" && (
+            <div key="tab-overview" className="corvo-surface-enter">
+              <OverviewView
+                overview={overview}
+                loading={overviewLoading}
+                onOpenNewTransaction={() => setTxModalOpen(true)}
+                onOpenNewEvent={() => openCreateEvent()}
+                onOpenNewTask={() => openCreateTask()}
+                onOpenNewJob={openCreateJob}
+                onQuickCreateTransaction={handleCreateTransaction}
+                onQuickCreateTask={handleQuickCreateTask}
+                onImportJobFromUrl={handleImportJobFromUrl}
+                onEditEvent={openEditEvent}
+                onEditTask={openEditTask}
+                onEditJob={openEditJob}
+                onToggleEventDone={handleToggleEventDone}
+                onToggleTaskDone={handleToggleTaskDone}
+                onScheduleTaskToday={handleScheduleTaskToday}
+                onSmartRescheduleEvent={handleSmartRescheduleEvent}
+                onNavigateFinance={() => setActiveTab("finance")}
+                onNavigateAgenda={() => setActiveTab("agenda")}
+                onNavigateJobs={() => setActiveTab("jobs")}
+              />
+            </div>
+          )}
 
-        {activeTab === "finance" && (
-          <div className="space-y-6">
-            <SummaryCards summary={summary} />
-            <FinanceCharts
-              analytics={analytics}
-              loading={financeLoading}
-              months={analyticsMonths}
-              onMonthsChange={(nextMonths) => setAnalyticsMonths(nextMonths)}
-            />
-            <TransactionList
-              transactions={transactions}
-              loading={financeLoading}
-              activeFilter={txFilter}
-              deletingId={deletingTxId}
-              onFilterChange={setTxFilter}
-              onDelete={handleDeleteTransaction}
-            />
-          </div>
-        )}
+          {activeTab === "finance" && (
+            <div key="tab-finance" className="corvo-surface-enter space-y-7">
+              <header className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <h1 className="text-2xl font-bold tracking-[-0.025em] text-slate-50">
+                    Finanças
+                  </h1>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Fluxo de caixa, evolução mensal e lançamentos categorizados
+                  </p>
+                </div>
 
-        {activeTab === "agenda" && (
-          <AgendaView
-            events={events}
-            tasks={tasks}
-            googleStatus={googleStatus}
-            loading={agendaLoading}
-            anchorWeekStart={anchorWeekStart}
-            highlightedDate={highlightedDate}
-            itemFilter={agendaItemFilter}
-            onItemFilterChange={setAgendaItemFilter}
-            onSelectDateWeek={handleSelectDateWeek}
-            onShiftWeek={handleShiftWeek}
-            onResetCurrentWeek={handleResetCurrentWeek}
-            onOpenNewEvent={openCreateEvent}
-            onOpenNewTask={openCreateTask}
-            onEditEvent={openEditEvent}
-            onEditTask={openEditTask}
-            onMoveEventToDay={handleMoveEventToDay}
-            onMoveTaskToDay={handleMoveTaskToDay}
-            onToggleEventDone={handleToggleEventDone}
-            onToggleTaskDone={handleToggleTaskDone}
-            onSmartRescheduleEvent={handleSmartRescheduleEvent}
-          />
-        )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCatModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#273830] bg-[#16201C] px-3 py-2 text-xs font-semibold text-slate-200 transition-colors hover:border-[#354C41] hover:bg-[#1B2822]"
+                  >
+                    <FolderKanban className="text-sage-300 h-3.5 w-3.5" />
+                    Categorias
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTxModalOpen(true)}
+                    className="bg-pine-500 hover:bg-pine-400 inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-[#F4F8F6] transition-colors"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Novo lançamento
+                  </button>
+                </div>
+              </header>
 
-        {activeTab === "jobs" && (
-          <JobsView
-            jobs={jobs}
-            summary={jobSummary}
-            loading={jobsLoading}
-            activeStatus={jobStatusFilter}
-            onStatusFilterChange={setJobStatusFilter}
-            onOpenNewJob={openCreateJob}
-            onEditJob={openEditJob}
-            onQuickStatusChange={handleQuickJobStatusChange}
-            onImportFromUrl={handleImportJobFromUrl}
-          />
-        )}
+              <SummaryCards summary={summary} />
+              <FinanceCharts
+                analytics={analytics}
+                loading={financeLoading}
+                months={analyticsMonths}
+                onMonthsChange={(nextMonths) => setAnalyticsMonths(nextMonths)}
+              />
+              <TransactionList
+                transactions={transactions}
+                loading={financeLoading}
+                activeFilter={txFilter}
+                deletingId={deletingTxId}
+                onFilterChange={setTxFilter}
+                onDelete={handleDeleteTransaction}
+              />
+            </div>
+          )}
+
+          {activeTab === "agenda" && (
+            <div key="tab-agenda" className="corvo-surface-enter">
+              <AgendaView
+                events={events}
+                tasks={tasks}
+                googleStatus={googleStatus}
+                loading={agendaLoading}
+                anchorWeekStart={anchorWeekStart}
+                highlightedDate={highlightedDate}
+                itemFilter={agendaItemFilter}
+                onItemFilterChange={setAgendaItemFilter}
+                onSelectDateWeek={handleSelectDateWeek}
+                onShiftWeek={handleShiftWeek}
+                onResetCurrentWeek={handleResetCurrentWeek}
+                onOpenNewEvent={openCreateEvent}
+                onOpenNewTask={openCreateTask}
+                onEditEvent={openEditEvent}
+                onEditTask={openEditTask}
+                onMoveEventToDay={handleMoveEventToDay}
+                onMoveTaskToDay={handleMoveTaskToDay}
+                onToggleEventDone={handleToggleEventDone}
+                onToggleTaskDone={handleToggleTaskDone}
+                onSmartRescheduleEvent={handleSmartRescheduleEvent}
+              />
+            </div>
+          )}
+
+          {activeTab === "jobs" && (
+            <div key="tab-jobs" className="corvo-surface-enter">
+              <JobsView
+                jobs={jobs}
+                summary={jobSummary}
+                loading={jobsLoading}
+                activeStatus={jobStatusFilter}
+                onStatusFilterChange={setJobStatusFilter}
+                onOpenNewJob={openCreateJob}
+                onEditJob={openEditJob}
+                onQuickStatusChange={handleQuickJobStatusChange}
+                onImportFromUrl={handleImportJobFromUrl}
+              />
+            </div>
+          )}
         </main>
       </div>
 
-      {activeTab === "finance" && (
-        <div className="fixed right-4 bottom-20 z-40 md:right-6 md:bottom-6">
-          <button
-            type="button"
-            onClick={() => setTxModalOpen(true)}
-            className="bg-pine-500 hover:bg-pine-400 inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold text-[#F4F8F6] shadow-lg shadow-black/40 transition-colors"
-          >
-            <Plus className="h-4 w-4" />
-            Novo lançamento
-          </button>
-        </div>
-      )}
-
-      {activeTab === "jobs" && (
-        <div className="fixed right-4 bottom-20 z-40 md:right-6 md:bottom-6">
-          <button
-            type="button"
-            onClick={openCreateJob}
-            className="bg-pine-500 hover:bg-pine-400 inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold text-[#F4F8F6] shadow-lg shadow-black/40 transition-colors"
-          >
-            <Plus className="h-4 w-4" />
-            Nova vaga
-          </button>
-        </div>
-      )}
-
+      {/* Mobile Bottom Dock (< md) */}
       <nav
         aria-label="Navegação mobile"
-        className="bg-cover/95 fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[#1C2823] pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        className="bg-cover fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[#1C2823] pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         {TABS.map((tab) => {
           const Icon = tab.icon;
@@ -1219,12 +1305,19 @@ export function App() {
             <button
               key={tab.id}
               type="button"
+              aria-current={selected ? "page" : undefined}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-semibold transition-colors ${
+              className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-semibold transition-colors ${
                 selected ? "text-sage-300" : "text-slate-400"
               }`}
             >
-              <Icon className="h-5 w-5" />
+              {selected && (
+                <span
+                  aria-hidden="true"
+                  className="bg-sage-300 absolute top-0 h-0.5 w-8 rounded-full"
+                />
+              )}
+              <Icon className="h-4.5 w-4.5" />
               <span>{tab.label}</span>
             </button>
           );
@@ -1235,11 +1328,30 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-medium text-slate-100 shadow-xl shadow-black/50 sm:bottom-8"
+          className="corvo-surface-enter fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-[#2B3E35] bg-[#0F1714] px-4 py-2.5 text-xs font-medium text-slate-100 shadow-[0_14px_34px_rgba(0,0,0,0.55)] md:bottom-7"
         >
           {toast}
         </div>
       )}
+
+      <CommandPalette
+        open={commandOpen}
+        activeTab={activeTab}
+        authEnabled={authEnabled}
+        onClose={() => setCommandOpen(false)}
+        onSelectTab={setActiveTab}
+        onOpenNewEvent={() => openCreateEvent()}
+        onOpenNewTask={() => openCreateTask()}
+        onOpenNewTransaction={() => setTxModalOpen(true)}
+        onOpenNewJob={openCreateJob}
+        onOpenCategories={() => setCatModalOpen(true)}
+        onOpenSecurity={() => setSecurityModalOpen(true)}
+        onRefresh={() => void refreshActiveTab(activeTab, true)}
+        onLogout={() => void handleLogout()}
+        onQuickCreateTransaction={handleCreateTransaction}
+        onQuickCreateTask={handleQuickCreateTask}
+        onImportJobFromUrl={handleImportJobFromUrl}
+      />
 
       <TransactionModal
         open={txModalOpen}

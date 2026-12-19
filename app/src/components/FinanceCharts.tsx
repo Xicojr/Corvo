@@ -71,11 +71,11 @@ export function FinanceCharts({
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold text-slate-400">
+        <h2 className="text-sm font-semibold text-slate-200">
           Evolução & distribuição ({months} meses)
         </h2>
 
-        <div className="bg-cover inline-flex items-center gap-0.5 rounded-lg border border-slate-800 p-0.5">
+        <div className="bg-cover inline-flex items-center gap-0.5 rounded-lg border border-[#23322B] p-0.5">
           {[3, 6, 12].map((option) => (
             <button
               key={option}

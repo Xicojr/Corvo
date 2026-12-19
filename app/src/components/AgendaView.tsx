@@ -667,99 +667,112 @@ export function AgendaView({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Top toolbar: view mode toggle, filters, actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="Modo de visualização da agenda"
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900 p-1"
-          >
-            <button
-              type="button"
-              onClick={() => setViewMode("day")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                viewMode === "day"
-                  ? "bg-slate-800 text-slate-50"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <ListTodo className="h-3.5 w-3.5" />
-              Dia
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("week")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                viewMode === "week"
-                  ? "bg-slate-800 text-slate-50"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Columns3 className="h-3.5 w-3.5" />
-              Semana
-            </button>
+    <div className="space-y-6">
+      {/* Integrated Page Header & Toolbar */}
+      <header className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-[-0.025em] text-slate-50">
+              Agenda & Rotinas
+            </h1>
+            <p className="mt-1 text-xs text-slate-400">
+              Compromissos com horário, rotinas recorrentes e alocação semanal
+            </p>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                { id: "all", label: "Todos" },
-                { id: "pending", label: "Pendentes" },
-                { id: "routines", label: "Rotinas" },
-              ] as const
-            ).map((f) => (
+          <div className="flex flex-wrap items-center gap-2">
+            {googleStatus && (
+              <span className="hidden items-center gap-1.5 rounded-lg border border-[#23322B] bg-[#0F1613] px-2.5 py-1.5 text-xs text-slate-400 md:inline-flex">
+                <CloudCog className="text-sage-300 h-3.5 w-3.5" />
+                Google Calendar:{" "}
+                {googleStatus.configured ? "Conectado" : "Pronto"}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                onOpenNewTask(
+                  viewMode === "day" ? selectedDay : highlightedDate || today,
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#273830] bg-[#16201C] px-3.5 py-2 text-xs font-semibold text-slate-200 transition-colors hover:border-[#364D42] hover:bg-[#1C2823]"
+            >
+              <Plus className="text-sage-300 h-4 w-4" />
+              Nova tarefa
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onOpenNewEvent(
+                  viewMode === "day" ? selectedDay : highlightedDate || today,
+                )
+              }
+              className="bg-pine-500 hover:bg-pine-400 inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-[#F4F8F6] transition-colors"
+            >
+              <Plus className="h-4 w-4" />
+              Novo compromisso
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Modo de visualização da agenda"
+              className="bg-cover inline-flex items-center gap-0.5 rounded-lg border border-[#23322B] p-0.5"
+            >
               <button
-                key={f.id}
                 type="button"
-                onClick={() => onItemFilterChange(f.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  itemFilter === f.id
+                onClick={() => setViewMode("day")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  viewMode === "day"
                     ? "bg-pine-600 text-[#F2F7F4]"
-                    : "text-slate-400 hover:bg-[#18221E] hover:text-slate-200"
+                    : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                {f.label}
+                <ListTodo className="h-3.5 w-3.5" />
+                Dia
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => setViewMode("week")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  viewMode === "week"
+                    ? "bg-pine-600 text-[#F2F7F4]"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Columns3 className="h-3.5 w-3.5" />
+                Semana
+              </button>
+            </div>
+
+            <div className="bg-cover inline-flex items-center gap-0.5 rounded-lg border border-[#23322B] p-0.5">
+              {(
+                [
+                  { id: "all", label: "Todos" },
+                  { id: "pending", label: "Pendentes" },
+                  { id: "routines", label: "Rotinas" },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => onItemFilterChange(f.id)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    itemFilter === f.id
+                      ? "bg-[#18251F] text-slate-50 shadow-[inset_0_0_0_1px_#2A3E35]"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {googleStatus && (
-            <span className="hidden items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/70 px-3 py-1.5 text-[11px] text-slate-400 md:inline-flex">
-              <CloudCog className="h-3.5 w-3.5 text-sky-400" />
-              Google Calendar:{" "}
-              {googleStatus.configured ? "Conectado" : "Pronto"}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() =>
-              onOpenNewEvent(
-                viewMode === "day" ? selectedDay : highlightedDate || today,
-              )
-            }
-            className="bg-pine-500 hover:bg-pine-400 inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-[#F4F8F6] transition-colors"
-          >
-            <Plus className="h-4 w-4" />
-            Evento
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              onOpenNewTask(
-                viewMode === "day" ? selectedDay : highlightedDate || today,
-              )
-            }
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#273830] bg-[#16201C] px-3.5 py-2 text-xs font-semibold text-slate-200 transition-colors hover:bg-[#1C2823]"
-          >
-            <Plus className="h-4 w-4" />
-            Tarefa
-          </button>
-        </div>
-      </div>
+      </header>
 
       {/* Range / Day Header & Controls */}
       <div className="relative flex flex-wrap items-center justify-between gap-3 border-y border-[#212E28] py-2.5">
@@ -771,7 +784,7 @@ export function AgendaView({
                 onClick={() => navigateSelectedDay(addDaysIsoDate(selectedDay, -1))}
                 aria-label="Dia anterior"
                 title="Dia anterior"
-                className="rounded-xl border border-slate-800 bg-slate-950 p-2 text-slate-300 hover:border-slate-700 hover:text-white"
+                className="rounded-lg border border-[#24332C] bg-[#0D1411] p-2 text-slate-300 transition-colors hover:border-[#344A40] hover:text-slate-50"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -783,13 +796,13 @@ export function AgendaView({
                   setPickerOpen((prev) => !prev);
                   window.setTimeout(() => datePickerRef.current?.focus(), 40);
                 }}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-bold text-slate-100 transition-colors hover:border-sky-500/60 hover:text-sky-300"
+                className="hover:border-sage-400/55 inline-flex items-center gap-2 rounded-lg border border-[#24332C] bg-[#0D1411] px-3.5 py-2 font-mono text-xs font-semibold text-slate-100 transition-colors sm:text-sm"
                 title="Selecionar uma data"
               >
-                <Calendar className="h-4 w-4 text-sky-400" />
+                <Calendar className="text-sage-300 h-4 w-4" />
                 <span className="tabular-nums">{formatDateBR(selectedDay)}</span>
                 {selectedDay === today && (
-                  <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                  <span className="rounded border border-[#2A4236] bg-[#17261F] px-1.5 py-0.5 font-sans text-[10px] font-semibold text-emerald-300">
                     Hoje
                   </span>
                 )}
@@ -800,7 +813,7 @@ export function AgendaView({
                 onClick={() => navigateSelectedDay(addDaysIsoDate(selectedDay, 1))}
                 aria-label="Próximo dia"
                 title="Próximo dia"
-                className="rounded-xl border border-slate-800 bg-slate-950 p-2 text-slate-300 hover:border-slate-700 hover:text-white"
+                className="rounded-lg border border-[#24332C] bg-[#0D1411] p-2 text-slate-300 transition-colors hover:border-[#344A40] hover:text-slate-50"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -817,8 +830,8 @@ export function AgendaView({
               )}
             </div>
 
-            <p className="text-[11px] text-slate-400">
-              Arraste o card p/ direita (concluir) ou p/ esquerda (reagendar)
+            <p className="text-xs text-slate-500">
+              Arraste p/ direita (concluir) ou p/ esquerda (reagendar)
             </p>
           </>
         ) : (
@@ -829,7 +842,7 @@ export function AgendaView({
                 onClick={() => onShiftWeek(-7)}
                 aria-label="Semana anterior"
                 title="Semana anterior"
-                className="rounded-xl border border-slate-800 bg-slate-950 p-2 text-slate-300 hover:border-slate-700 hover:text-white"
+                className="rounded-lg border border-[#24332C] bg-[#0D1411] p-2 text-slate-300 transition-colors hover:border-[#344A40] hover:text-slate-50"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -840,10 +853,10 @@ export function AgendaView({
                   setPickerOpen((prev) => !prev);
                   window.setTimeout(() => datePickerRef.current?.focus(), 40);
                 }}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-bold text-slate-100 transition-colors hover:border-sky-500/60 hover:text-sky-300"
+                className="hover:border-sage-400/55 inline-flex items-center gap-2 rounded-lg border border-[#24332C] bg-[#0D1411] px-3.5 py-2 text-xs font-semibold text-slate-100 transition-colors sm:text-sm"
                 title="Clique para selecionar uma data e exibir a semana"
               >
-                <Calendar className="h-4 w-4 text-sky-400" />
+                <Calendar className="text-sage-300 h-4 w-4" />
                 <span>
                   {formatWeekRangeLabel(visibleRange.start, visibleRange.end)}
                 </span>
@@ -854,7 +867,7 @@ export function AgendaView({
                 onClick={() => onShiftWeek(7)}
                 aria-label="Próxima semana"
                 title="Próxima semana"
-                className="rounded-xl border border-slate-800 bg-slate-950 p-2 text-slate-300 hover:border-slate-700 hover:text-white"
+                className="rounded-lg border border-[#24332C] bg-[#0D1411] p-2 text-slate-300 transition-colors hover:border-[#344A40] hover:text-slate-50"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -862,9 +875,9 @@ export function AgendaView({
               <button
                 type="button"
                 onClick={handleResetCurrentWeekClick}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
                   isViewingCurrentWeek
-                    ? "border border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
+                    ? "border border-[#24332C] bg-[#0D1411] text-slate-400 hover:text-slate-200"
                     : "bg-pine-500 hover:bg-pine-400 text-[#F4F8F6]"
                 }`}
               >
@@ -873,16 +886,16 @@ export function AgendaView({
               </button>
             </div>
 
-            <p className="text-[11px] text-slate-400">
-              Arraste entre colunas para mudar de dia • Ações rápidas em 1 clique no card
+            <p className="text-xs text-slate-500">
+              Arraste entre colunas para mudar de dia · Ações rápidas em 1 clique
             </p>
           </>
         )}
 
         {pickerOpen && (
-          <div className="absolute top-full left-3 z-40 mt-2 w-72 rounded-2xl border border-slate-700 bg-slate-900 p-3.5 shadow-2xl">
+          <div className="corvo-surface-enter absolute top-full left-0 z-40 mt-2 w-72 rounded-xl border border-[#293D34] bg-[#0D1411] p-3.5 shadow-[0_18px_40px_rgba(0,0,0,0.6)]">
             <label className="mb-1.5 block text-xs font-semibold text-slate-200">
-              Selecionar data:
+              Ir para data:
             </label>
             <div className="flex gap-2">
               <input
@@ -898,12 +911,12 @@ export function AgendaView({
                     setPickerOpen(false);
                   }
                 }}
-                className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+                className="focus:border-sage-400 flex-1 rounded-lg border border-[#273830] bg-[#131C18] px-3 py-2 font-mono text-xs text-slate-100 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setPickerOpen(false)}
-                className="rounded-xl border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+                className="rounded-lg border border-[#273830] px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-[#17221D]"
               >
                 Fechar
               </button>
@@ -1369,31 +1382,31 @@ export function AgendaView({
                   }
                 }}
                 onDrop={(e) => handleDropOnDay(e, dayIso)}
-                className={`flex min-h-[340px] w-[240px] shrink-0 snap-start flex-col rounded-2xl border transition ${
+                className={`flex min-h-[340px] w-[250px] shrink-0 snap-start flex-col rounded-xl border transition-colors ${
                   isDropTarget
-                    ? "border-sky-400 bg-sky-500/10 ring-2 ring-sky-400/40"
+                    ? "border-sage-300 bg-[#17261F] ring-1 ring-sage-300/40"
                     : isToday
-                      ? "border-emerald-500/50 bg-slate-900/90"
+                      ? "border-[#2D473B] bg-[#15201B]"
                       : isSelected
-                        ? "border-sky-500/60 bg-slate-900/90"
-                        : "border-slate-800 bg-slate-900/70"
+                        ? "border-sage-400/55 bg-[#131D18]"
+                        : "border-[#1F2C26] bg-[#0F1613]"
                 }`}
               >
                 {/* Day Column Header */}
-                <div className="flex items-center justify-between border-b border-slate-800/80 px-3 py-2.5">
+                <div className="flex items-center justify-between border-b border-[#1D2A24] px-3 py-2.5">
                   <div className="flex items-center gap-2">
                     <span
                       className={`text-xs font-bold uppercase ${
-                        isToday ? "text-emerald-400" : "text-slate-300"
+                        isToday ? "text-emerald-400" : "text-slate-200"
                       }`}
                     >
                       {weekdayShort}
                     </span>
-                    <span className="text-xs font-semibold text-slate-400">
+                    <span className="font-mono text-xs text-slate-400 tabular-nums">
                       {dayMonth}
                     </span>
                     {isToday && (
-                      <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                      <span className="rounded border border-[#2B4338] bg-[#182921] px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
                         Hoje
                       </span>
                     )}
@@ -1401,7 +1414,7 @@ export function AgendaView({
 
                   <div className="flex items-center gap-1">
                     {totalItems > 0 && (
-                      <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+                      <span className="rounded bg-[#18241E] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-400 tabular-nums">
                         {totalItems}
                       </span>
                     )}
@@ -1410,7 +1423,7 @@ export function AgendaView({
                       onClick={() => onOpenNewEvent(dayIso)}
                       title={`Novo evento em ${formatDateBR(dayIso)}`}
                       aria-label={`Novo evento em ${formatDateBR(dayIso)}`}
-                      className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-sky-300"
+                      className="hover:text-sage-300 rounded-md p-1 text-slate-400 transition-colors hover:bg-[#192620]"
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </button>
@@ -1670,16 +1683,16 @@ export function AgendaView({
         </div>
       )}
 
-      {/* Dedicated Unscheduled Tasks & Backlog Space (with >7d stale alerts & importance filters) */}
-      <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
+      {/* Open Unscheduled Tasks & Backlog Section (No Outer Nested Card Box) */}
+      <section className="space-y-3.5 border-t border-[#212E28] pt-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <Inbox className="h-4 w-4 text-amber-400" />
-            <h3 className="text-sm font-bold text-slate-100">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Inbox className="text-sage-300 h-4 w-4" />
+            <h2 className="text-sm font-semibold text-slate-200">
               Atividades sem data ({unscheduledTasks.length})
-            </h3>
+            </h2>
             {staleUnscheduledTasks.length > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold text-rose-300">
+              <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/12 px-2 py-0.5 text-[11px] font-semibold text-rose-300">
                 <AlertTriangle className="h-3 w-3" />
                 {staleUnscheduledTasks.length} parada(s) há +7 dias
               </span>
@@ -1689,9 +1702,9 @@ export function AgendaView({
           <button
             type="button"
             onClick={() => onOpenNewTask("")}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-400/25"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#273830] bg-[#16201C] px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:border-[#364E43] hover:bg-[#1B2822]"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="text-sage-300 h-3.5 w-3.5" />
             Nova sem data
           </button>
         </div>
@@ -1711,7 +1724,7 @@ export function AgendaView({
               <button
                 type="button"
                 onClick={() => setBacklogFilter("stale")}
-                className="rounded-lg bg-rose-500/20 px-2.5 py-1 text-[11px] font-bold text-rose-200 hover:bg-rose-500/30"
+                className="rounded-lg bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30"
               >
                 Filtrar paradas
               </button>
@@ -1735,29 +1748,29 @@ export function AgendaView({
                 key={opt.id}
                 type="button"
                 onClick={() => setBacklogFilter(opt.id)}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
                   backlogFilter === opt.id
-                    ? "bg-amber-400 text-slate-950"
-                    : "border border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
+                    ? "bg-pine-600 text-[#F2F7F4]"
+                    : "text-slate-400 hover:bg-[#17221D] hover:text-slate-200"
                 }`}
               >
                 {opt.label}
               </button>
             ))}
           </div>
-          <span className="text-[11px] text-slate-500">
-            Arraste para o Kanban acima ou clique para definir data/horário
+          <span className="text-xs text-slate-500">
+            Arraste para o Kanban acima ou clique para definir data
           </span>
         </div>
 
         {visibleBacklogTasks.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-800 py-6 text-center text-xs text-slate-500">
+          <div className="py-8 text-center text-xs text-slate-500">
             {unscheduledTasks.length === 0
-              ? "Nenhuma atividade sem data no momento. Use 'Nova sem data' para registrar ideias e pendências."
+              ? "Nenhuma atividade sem data no momento. Use 'Nova sem data' para registrar pendências."
               : "Nenhuma atividade sem data corresponde a este filtro."}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {visibleBacklogTasks.map((task) => {
               const isDone = task.status === "done";
               const ageDays = daysSinceCreated(task.created_at);
@@ -1773,12 +1786,12 @@ export function AgendaView({
                   }
                   onDragEnd={handleDragEnd}
                   onClick={() => onEditTask(task)}
-                  className={`group flex cursor-pointer flex-col justify-between gap-2 rounded-xl border p-3 transition ${
+                  className={`group flex cursor-pointer flex-col justify-between gap-2.5 rounded-xl border p-3 transition-colors ${
                     isDone
-                      ? "border-slate-800 bg-slate-950/40 opacity-65"
+                      ? "border-[#1E2B25] bg-[#0E1512] opacity-65"
                       : isStale
-                        ? "border-rose-500/40 bg-rose-500/5 hover:border-rose-400/70"
-                        : "border-slate-800 bg-slate-950/80 hover:border-amber-400/50"
+                        ? "border-rose-500/35 bg-rose-500/5 hover:border-rose-400/60"
+                        : "border-[#23322B] bg-[#0F1613] hover:border-sage-400/50"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -1790,7 +1803,7 @@ export function AgendaView({
                           onToggleTaskDone(task);
                         }}
                         aria-label={`Alternar status de ${task.title}`}
-                        className="mt-0.5 shrink-0 text-amber-400 hover:text-amber-300"
+                        className="hover:text-sage-300 mt-0.5 shrink-0 text-slate-400"
                       >
                         {isDone ? (
                           <CheckCircle2 className="h-4 w-4 text-emerald-400" />
@@ -1826,19 +1839,19 @@ export function AgendaView({
                         {badge.label}
                       </span>
                       {isStale ? (
-                        <span className="inline-flex items-center gap-1 rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
+                        <span className="inline-flex items-center gap-1 rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-300 tabular-nums">
                           <Clock className="h-2.5 w-2.5" />
-                          Há {ageDays}d sem horário
+                          Há {ageDays}d
                         </span>
                       ) : (
                         !isDone && (
-                          <span className="text-[10px] text-slate-500">
-                            {ageDays === 0 ? "Criada hoje" : `Há ${ageDays}d`}
+                          <span className="font-mono text-[10px] text-slate-500 tabular-nums">
+                            {ageDays === 0 ? "Hoje" : `Há ${ageDays}d`}
                           </span>
                         )
                       )}
                       {task.is_routine && (
-                        <Repeat className="h-3 w-3 text-violet-400" />
+                        <Repeat className="text-sage-300 h-3 w-3" />
                       )}
                     </div>
 
@@ -1849,7 +1862,7 @@ export function AgendaView({
                           e.stopPropagation();
                           onMoveTaskToDay(task, today);
                         }}
-                        className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300 hover:bg-sky-500/20"
+                        className="rounded-md border border-[#273830] bg-[#17231E] px-2 py-0.5 text-[10px] font-semibold text-[#A4BDB2] transition-colors hover:border-sage-400/50 hover:text-slate-100"
                       >
                         Alocar hoje
                       </button>
