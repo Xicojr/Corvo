@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Search, Trash2 } from "lucide-react";
 
 import { formatCurrencyBRL, formatDateBR } from "../lib/formatters";
 import type { FinancialKind, Transaction } from "../types/finance";
@@ -28,31 +28,60 @@ export function TransactionList({
   onDelete,
 }: TransactionListProps) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const visibleTransactions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) {
+      return transactions;
+    }
+    return transactions.filter(
+      (tx) =>
+        tx.description.toLowerCase().includes(q) ||
+        (tx.category_name ?? "").toLowerCase().includes(q) ||
+        (tx.notes ?? "").toLowerCase().includes(q),
+    );
+  }, [searchQuery, transactions]);
 
   return (
-    <section aria-label="Lançamentos" className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#212E28] pb-2.5">
-        <h2 className="text-xs font-semibold text-slate-400">
+    <section aria-label="Lançamentos" className="space-y-3">
+      <div className="flex flex-col gap-3 border-b border-[#212E28] pb-3 sm:flex-row sm:items-center sm:justify-between">
+        <h2 className="text-sm font-semibold text-slate-200">
           Histórico de lançamentos
         </h2>
-        <div className="bg-cover inline-flex items-center gap-0.5 rounded-lg border border-slate-800 p-0.5">
-          {FILTERS.map((item) => {
-            const selected = activeFilter === item.value;
-            return (
-              <button
-                key={item.label}
-                type="button"
-                onClick={() => onFilterChange(item.value)}
-                className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                  selected
-                    ? "bg-pine-600 text-[#F2F7F4]"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative min-w-[200px] flex-1 sm:w-56 sm:flex-initial">
+            <span className="sr-only">Buscar lançamento</span>
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filtrar descrição ou categoria…"
+              className="focus:border-sage-400 w-full rounded-lg border border-[#24332C] bg-[#0D1411] py-1.5 pr-3 pl-8 text-xs text-slate-100 placeholder:text-[#647A70] focus:outline-none"
+            />
+          </label>
+
+          <div className="bg-cover inline-flex items-center gap-0.5 rounded-lg border border-[#23322B] p-0.5">
+            {FILTERS.map((item) => {
+              const selected = activeFilter === item.value;
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => onFilterChange(item.value)}
+                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                    selected
+                      ? "bg-pine-600 text-[#F2F7F4]"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -61,17 +90,19 @@ export function TransactionList({
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
-              className="h-11 animate-pulse rounded-lg bg-slate-900/60"
+              className="h-12 animate-pulse rounded-lg bg-slate-900/60"
             />
           ))}
         </div>
-      ) : transactions.length === 0 ? (
+      ) : visibleTransactions.length === 0 ? (
         <p className="py-10 text-center text-xs text-slate-500">
-          Nenhum lançamento encontrado neste filtro.
+          {transactions.length === 0
+            ? "Nenhum lançamento encontrado neste filtro."
+            : "Nenhum lançamento corresponde à busca."}
         </p>
       ) : (
         <ul className="divide-y divide-[#1D2823]">
-          {transactions.map((tx) => {
+          {visibleTransactions.map((tx) => {
             const isIncome = tx.kind === "income";
             const amountPrefix = isIncome ? "+" : "-";
             const isConfirming = confirmingId === tx.id;
@@ -79,10 +110,10 @@ export function TransactionList({
             return (
               <li
                 key={tx.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-3 transition-colors hover:bg-[#18221E]/60"
+                className="-mx-2 flex flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-3 transition-colors hover:bg-[#17221D]"
               >
                 <div className="flex min-w-0 flex-1 items-baseline gap-3">
-                  <span className="shrink-0 font-mono text-xs text-slate-500 tabular-nums">
+                  <span className="w-11 shrink-0 font-mono text-xs text-slate-500 tabular-nums">
                     {formatDateBR(tx.occurred_on).slice(0, 5)}
                   </span>
                   <div className="min-w-0 flex-1">
@@ -138,10 +169,11 @@ export function TransactionList({
                   ) : (
                     <button
                       type="button"
-                      aria-label={`Remover ${tx.description}`}
                       disabled={deletingId === tx.id}
                       onClick={() => setConfirmingId(tx.id)}
-                      className="rounded-md p-1.5 text-slate-500 transition-colors hover:bg-[#1D2823] hover:text-rose-400 disabled:opacity-40"
+                      aria-label={`Remover lançamento ${tx.description}`}
+                      title="Remover lançamento"
+                      className="rounded-md p-1.5 text-slate-500 transition-colors hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-40"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
