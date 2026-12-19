@@ -313,7 +313,7 @@ export function JobModal({
               <button
                 type="submit"
                 disabled={submitting}
-                className="bg-pine-500 hover:bg-pine-400 rounded-lg px-4 py-2.5 text-xs font-semibold text-[#F4F8F6] transition-colors disabled:opacity-50"
+                className="bg-brand hover:bg-brand-hover text-brand-fg rounded-lg px-4 py-2.5 text-xs font-bold transition-colors disabled:opacity-50"
               >
                 {submitting
                   ? "Salvando..."

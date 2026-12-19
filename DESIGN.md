@@ -1,55 +1,51 @@
-# Corvo — Design System (`Pinho Noturno & Sálvia · Command Rail`)
+# Corvo — Design System (`4C · Petróleo & Papel · Dual-Theme`)
 
-Referência estrutural, cromática, tipográfica e de interação do **Corvo** (modo *Operate* — mesa de comando pessoal rápida para agenda, rotinas, finanças e carreira).
-
----
-
-## 1. Arquitetura Estrutural (Precisão Rápida, Zero "Cara de IA")
-
-1. **Barra Superior Horizontal + Folha de Largura Total (`Command Rail & Moss Sheet`):**
-   - **Trilho Superior (`#0A100E` — `--color-cover`):** cabeçalho horizontal enxuto (`52px`) com emblema geométrico do Corvo, alternador horizontal das 4 áreas (`Hoje`, `Agenda`, `Finanças`, `Vagas`) com sublinhado vivo em sálvia (`#8ABFA8`), lançador global `Ctrl+K` / `⌘K`, leitura discreta do saldo mensal e utilitários de sessão. Elimina a barra lateral larga de painel administrativo antigo e libera 100% da largura horizontal para o conteúdo (`max-w-6xl` nas visões editoriais e `max-w-[1380px]` no Kanban da Agenda).
-   - **Folha de Trabalho (`#131A17` — `--color-sheet`):** superfície principal fosca, um tom acima da capa, com microtransição curta (`170ms cubic-bezier(0.16, 1, 0.3, 1)`) na entrada de superfícies e diálogos.
-   - **Mobile (`< md`):** cabeçalho compacto com acesso direto ao `Capturar` + dock inferior de 4 abas com traço indicador superior em sálvia.
-2. **Ações Integradas & Fim dos Botões Flutuantes de Canto (FABs):**
-   - Botões primários (`Novo compromisso`, `Novo lançamento`, `Nova vaga manual`) vivem no cabeçalho contextual de cada tela e na paleta global `Ctrl+K`, nunca como botões flutuantes soltos sobre o conteúdo.
-   - Barras de captura (`Hoje` e `Vagas`) usam trilho único (`#0D1411` com borda `#23322B` e foco sálvia) com pré-visualização instantânea do valor/intenção antes do `Enter`.
-3. **Hierarquia por Proximidade e Fios de `1px` (Zero Caixas Aninhadas):**
-   - Listas, resumos financeiros, funil de vagas, roteiro do dia e backlog sem data **não** usam cards aninhados (`rounded-2xl` envolvendo outros cards).
-   - A leitura é guiada por títulos expressivos (`tracking-[-0.025em]`), espaço generoso entre colunas, fios horizontais de `1px` (`#1D2823` / `#212E28`) e linhas táteis com realce sutil ao passar o cursor (`hover:bg-[#17221D]`).
-4. **Tons Botânicos Fechados (Zero Neon):**
-   - Botões primários e seleções ativas usam **Verde-Pinho fechado (`#245E4A` / `#1F5442`)** com texto claro (`#F4F8F6`).
-   - Tags usam superfícies foscas (`#18221E` com borda `#273830` e texto `#A4BDB2`).
+Referência estrutural, cromática, tipográfica e de interação do **Corvo** (modo *Operate* — mesa de comando pessoal rápida para agenda, rotinas, finanças e carreira, com suporte dedicado a **Tema Escuro**, **Tema Claro** e **Automático do Sistema**).
 
 ---
 
-## 2. Tokens de Cor (`app/src/index.css`)
+## 1. Arquitetura Estrutural & Identidade Cromática
 
-| Papel | Token CSS | Hex | Uso |
-|---|---|---|---|
-| Capa / Command Bar & Inputs | `--color-cover` | `#0A100E` | Barra superior, dock mobile e trilhos de captura |
-| Folha / Área de Trabalho | `--color-sheet` | `#131A17` | Superfície principal de leitura e operação |
-| Superfície de Comando | — | `#0D1411` | Command Palette (`Ctrl+K`), trilhos de input e colunas base |
-| Realce de Linha / Hover | — | `#17221D` | Estado hover/selecionado de linhas e abas ativas |
-| Fio Divisório (`1px`) | `--color-slate-800` | `#202D27` | Linhas horizontais entre itens e cabeçalhos de seção |
-| Borda de Controle | `--color-slate-700` | `#2A3B33` | Inputs, selects e botões secundários |
-| Ação Primária (Pinho) | `--color-pine-500` | `#245E4A` | Botões primários (`Registrar`, `Concluir`, `Novo…`) |
-| Seleção Ativa | `--color-pine-600` | `#1F5442` | Filtros segmentados ativos |
-| Destaque & Indicador (Sálvia) | `--color-sage-300` | `#8ABFA8` | Sublinhado da aba ativa, horários, links de seção e foco |
-| Receita / Positivo | `--color-emerald-400` | `#7BC49A` | Valores `+R$` e itens concluídos |
-| Despesa / Alerta | `--color-rose-400` | `#D97B73` | Valores `-R$`, atrasos e confirmação de exclusão |
+1. **Contraste Complementar Azul-Petróleo × Âmbar/Cobre (`4C`):**
+   - **Tema Escuro (`Petróleo & Cobre`):** trilho superior em azul-petróleo abissal (`#070C12`), folha principal em petróleo-noturno fosco (`#0E1620`), tinta marfim quente de altíssimo contraste (`#F6F5F0` — AAA) e ações primárias em **Âmbar/Cobre vivo (`#EE9B1B` com texto escuro `#081018`)**.
+   - **Tema Claro (`Papel Quente & Petróleo`):** composto separadamente (sem inversão mecânica), combinando trilho em pedra quente (`#EAE8E1`), folha de papel editorial marfim (`#FAF8F3`), tinta azul-petróleo profunda (`#0A1624` — AAA) e ações primárias em **Âmbar queimado (`#BC5904` com texto branco `#FFFFFF`)**.
+2. **Barra Superior Horizontal (`Command Rail`) & Largura Total:**
+   - Cabeçalho enxuto (`52px`) com emblema geométrico do Corvo adaptável ao tema, abas com indicador ativo em âmbar, lançador global `Ctrl+K` / `⌘K`, alternador de tema em 1 clique (`T`) e leitura do saldo mensal.
+   - Largura aproveitada (`max-w-6xl` nas visões editoriais e `max-w-[1380px]` no Kanban da Agenda).
+3. **Ações Integradas & Hierarquia por Fios de `1px`:**
+   - Fim dos botões flutuantes de canto (FABs) e de caixas aninhadas (`rounded-2xl` dentro de `rounded-2xl`).
+   - Ações principais integradas ao cabeçalho contextual de cada tela e à paleta `Ctrl+K`.
+
+---
+
+## 2. Tokens Semânticos (`app/src/index.css`)
+
+| Papel | Token Tailwind / CSS | Escuro (`Petróleo`) | Claro (`Papel`) | Uso |
+|---|---|---|---|---|
+| Trilho Superior / Dock | `bg-cover` (`--t-cover`) | `#070C12` | `#EAE8E1` | Barra superior, dock mobile e trilhos segmentados |
+| Folha de Trabalho | `bg-sheet` (`--t-sheet`) | `#0E1620` | `#FAF8F3` | Superfície principal de leitura e operação |
+| Poço / Input Rail | `bg-well` (`--t-well`) | `#0A1018` | `#F1EFE8` | Trilhos de captura, busca e colunas Kanban base |
+| Painel / Elevação | `bg-panel` (`--t-panel`) | `#131E2B` | `#FFFFFF` | Modais, Command Palette, aba ativa e spotlight |
+| Realce de Linha | `bg-hover` (`--t-hover`) | `#172535` | `#EEEBE2` | Hover tátil de linhas e controles |
+| Fio Divisório (`1px`) | `border-hairline` (`--t-hairline`) | `#1E2D3E` | `#DAD6CB` | Divisores horizontais e cabeçalhos |
+| Borda de Controle | `border-edge` (`--t-edge`) | `#283C52` | `#C4BFB2` | Inputs, selects e botões secundários |
+| Texto Principal | `text-slate-50` / `100` | `#F6F5F0` | `#0A1624` | Títulos e conteúdo principal (contraste AAA) |
+| Ação Primária (Âmbar) | `bg-brand` / `text-brand-fg` | `#EE9B1B` / `#081018` | `#BC5904` / `#FFFFFF` | Botões primários (`Registrar`, `Concluir`, `Novo…`) |
+| Destaque & Foco | `text-accent` (`--t-accent`) | `#F6B443` | `#B45309` | Sublinhado da aba ativa, horários (`18:00`) e links |
+| Receita / Positivo | `text-emerald-400` | `#34D399` | `#0C6B47` | Valores `+R$` e checkmarks concluídos |
+| Despesa / Alerta | `text-rose-400` | `#FB7185` | `#B91C1C` | Valores `-R$`, atrasos e confirmação de exclusão |
 
 ---
 
 ## 3. Tipografia & Números
 
 - **Interface (`--font-sans`):** `Plus Jakarta Sans` (400, 500, 600, 700), títulos de página em `24px–26px` (`font-bold`, `tracking-[-0.025em]`).
-- **Dados, Horários, Atalhos e Moeda (`--font-mono` + `tabular-nums`):** `JetBrains Mono` aplicado estritamente a horários (`09:30`), datas curtas (`19/12`), teclas de atalho (`⌘K`, `1`–`4`), contadores e valores monetários (`+R$ 3.249,25`).
+- **Dados, Horários, Atalhos e Moeda (`--font-mono` + `tabular-nums`):** `JetBrains Mono` aplicado estritamente a horários, datas curtas, teclas de atalho (`⌘K`, `1`–`4`, `T`), contadores e valores monetários.
 
 ---
 
 ## 4. Regras de Interação & Teclado
 
-- **Paleta Global (`Ctrl+K` / `⌘K` ou `/`):** acessível de qualquer tela para registrar despesas/receitas em linguagem natural, criar tarefas, importar vaga por URL ou saltar entre áreas.
-- **Atalhos Diretos:** teclas `1` (`Hoje`), `2` (`Agenda`), `3` (`Finanças`), `4` (`Vagas`) e `R` (`Atualizar`) quando fora de campos de texto.
-- **Gestos e Ação em 1 Clique:** swipe horizontal apenas na lista vertical do **Modo Dia** da Agenda; arraste entre colunas + botões diretos no **Modo Semana (Kanban)**.
-- **Acessibilidade:** confirmação inline em 2 passos para exclusão, `color-scheme: dark`, anel `:focus-visible` em sálvia e respeito a `prefers-reduced-motion`.
+- **Paleta Global (`Ctrl+K` / `⌘K` ou `/`):** captura instantânea de gastos/receitas, tarefas, URLs de vagas, troca de tela e seleção de tema.
+- **Atalhos Diretos:** `1` (`Hoje`), `2` (`Agenda`), `3` (`Finanças`), `4` (`Vagas`), `T` (alternar tema Escuro / Claro / Sistema) e `R` (`Atualizar`).
+- **Acessibilidade e Persistência:** tema salvo em `localStorage` (`corvo:theme`) com script síncrono no `<head>` sem flash inicial (FOUC), atualização dinâmica de `theme-color` no PWA, anel `:focus-visible` em âmbar e suporte a `prefers-reduced-motion`.

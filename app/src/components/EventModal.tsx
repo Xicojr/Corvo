@@ -527,8 +527,8 @@ export function EventModal({
                   onClick={() => handleScopeChange("occurrence")}
                   className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                     editScope === "occurrence"
-                      ? "bg-amber-500 text-slate-950"
-                      : "border border-slate-700 bg-slate-950/70 text-slate-300 hover:text-white"
+                      ? "bg-brand text-brand-fg"
+                      : "border border-slate-700 bg-slate-950/70 text-slate-300 hover:text-slate-50"
                   }`}
                 >
                   Apenas este dia ({formatDateBR(resolvedOccDate).slice(0, 5)})
@@ -539,8 +539,8 @@ export function EventModal({
                   onClick={() => handleScopeChange("series")}
                   className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                     editScope === "series"
-                      ? "bg-amber-500 text-slate-950"
-                      : "border border-slate-700 bg-slate-950/70 text-slate-300 hover:text-white"
+                      ? "bg-brand text-brand-fg"
+                      : "border border-slate-700 bg-slate-950/70 text-slate-300 hover:text-slate-50"
                   }`}
                 >
                   Toda a rotina
@@ -896,7 +896,7 @@ export function EventModal({
               <button
                 type="submit"
                 disabled={submitting}
-                className="bg-pine-500 hover:bg-pine-400 rounded-lg px-5 py-2.5 text-sm font-semibold text-[#F4F8F6] transition-colors disabled:opacity-50"
+                className="bg-brand hover:bg-brand-hover text-brand-fg rounded-lg px-5 py-2.5 text-sm font-bold transition-colors disabled:opacity-50"
               >
                 {submitting
                   ? "Salvando..."

@@ -126,7 +126,7 @@ export function SmartRescheduleModal({
                 onClick={() => setSelectedDay(group.dateIso)}
                 className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                   active
-                    ? "bg-amber-400 text-slate-950"
+                    ? "bg-brand text-brand-fg"
                     : "border border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
                 }`}
               >

@@ -16,7 +16,7 @@ export function SummaryCards({ summary }: SummaryCardsProps) {
   return (
     <section
       aria-label="Resumo financeiro"
-      className="grid grid-cols-1 divide-y divide-[#212E28] border-y border-[#212E28] sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+      className="divide-hairline border-hairline grid grid-cols-1 divide-y border-y sm:grid-cols-3 sm:divide-x sm:divide-y-0"
     >
       <div className="py-4 sm:pr-6">
         <p className="text-xs font-medium text-slate-400">Receitas</p>
