@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -11,19 +12,22 @@ import {
   AlertTriangle,
   Calendar,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Circle,
   Clock,
   CloudCog,
+  Columns3,
   GripVertical,
   Inbox,
+  ListTodo,
   MapPin,
   Plus,
   Repeat,
   RotateCcw,
-  Sparkles,
+  RotateCw,
 } from "lucide-react";
 
 import {
@@ -177,11 +181,11 @@ export function AgendaView({
     event: AgendaEvent;
     occurrenceDate: string;
   } | null>(null);
-  const [isTouchDevice] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(pointer: coarse)").matches,
+  const [viewMode, setViewMode] = useState<"day" | "week">(() =>
+    typeof window !== "undefined" && window.innerWidth < 640 ? "day" : "week",
+  );
+  const [selectedDay, setSelectedDay] = useState<string>(
+    () => highlightedDate || today,
   );
   const swipeStartRef = useRef<{
     x: number;
@@ -233,9 +237,15 @@ export function AgendaView({
   const isBoardReady = !(loading && events.length === 0 && tasks.length === 0);
   const hasPositionedBoardRef = useRef(false);
 
-  // Position immediately on first paint when opening the Agenda tab, and smoothly on subsequent navigation.
+  useEffect(() => {
+    if (highlightedDate) {
+      setSelectedDay(highlightedDate);
+    }
+  }, [highlightedDate]);
+
+  // Position immediately on first paint when opening the Agenda tab (Week mode), and smoothly on subsequent navigation.
   useLayoutEffect(() => {
-    if (!isBoardReady) {
+    if (!isBoardReady || viewMode !== "week") {
       hasPositionedBoardRef.current = false;
       return;
     }
@@ -272,6 +282,7 @@ export function AgendaView({
     isBoardReady,
     scrollBoardToDay,
     scrollRequestNonce,
+    viewMode,
   ]);
 
   const handleResetCurrentWeekClick = () => {
@@ -538,7 +549,11 @@ export function AgendaView({
     e: PointerEvent<HTMLDivElement>,
     cardKey: string,
   ) => {
-    if (e.pointerType === "mouse") {
+    if (e.pointerType === "mouse" && e.button !== 0) {
+      return;
+    }
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl?.closest("button, a, input, select, textarea")) {
       return;
     }
     swipeStartRef.current = {
@@ -563,8 +578,8 @@ export function AgendaView({
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
 
-    if (start.locked === null && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
-      const isHorizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
+    if (start.locked === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+      const isHorizontal = Math.abs(dx) > Math.abs(dy) * 1.15;
       start.locked = isHorizontal;
       if (isHorizontal) {
         try {
@@ -579,8 +594,8 @@ export function AgendaView({
     }
 
     if (start.locked) {
-      const minDx = allowLeft ? -110 : 0;
-      const clamped = Math.max(minDx, Math.min(110, dx));
+      const minDx = allowLeft ? -128 : 0;
+      const clamped = Math.max(minDx, Math.min(128, dx));
       swipeDxRef.current = clamped;
       setSwipeState({ cardKey, dx: clamped });
     }
@@ -606,12 +621,12 @@ export function AgendaView({
     }
     resetSwipe();
 
-    if (Math.abs(activeDx) > 10) {
+    if (Math.abs(activeDx) > 8) {
       markClickSuppressed();
     }
-    if (activeDx >= 68) {
+    if (activeDx >= 64) {
       onSwipeRight();
-    } else if (activeDx <= -68 && onSwipeLeft) {
+    } else if (activeDx <= -64 && onSwipeLeft) {
       onSwipeLeft();
     }
   };
@@ -629,31 +644,86 @@ export function AgendaView({
 
   const isViewingCurrentWeek = visibleRange.start === currentWeekScrollStart;
 
+  const navigateSelectedDay = (nextDayIso: string) => {
+    setSelectedDay(nextDayIso);
+    setPickerValue(nextDayIso);
+    if (
+      days.length === 0 ||
+      nextDayIso < days[0] ||
+      nextDayIso > days[days.length - 1]
+    ) {
+      onSelectDateWeek(nextDayIso);
+    }
+  };
+
+  const selectedDayWeekDays = useMemo(() => {
+    const weekStart = getWeekStartIso(selectedDay);
+    return Array.from({ length: 7 }, (_, idx) => addDaysIsoDate(weekStart, idx));
+  }, [selectedDay]);
+
+  const selectedDayColData = dayColumnsData.get(selectedDay) || {
+    events: [],
+    tasks: [],
+  };
+
   return (
     <div className="space-y-4">
-      {/* Top toolbar: actions, filters, Google readiness */}
+      {/* Top toolbar: view mode toggle, filters, actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {(
-            [
-              { id: "all", label: "Todos" },
-              { id: "pending", label: "Pendentes" },
-              { id: "routines", label: "Rotinas" },
-            ] as const
-          ).map((f) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Modo de visualização da agenda"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900 p-1"
+          >
             <button
-              key={f.id}
               type="button"
-              onClick={() => onItemFilterChange(f.id)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                itemFilter === f.id
-                  ? "bg-sky-500 text-slate-950"
-                  : "border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700"
+              onClick={() => setViewMode("day")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                viewMode === "day"
+                  ? "bg-slate-800 text-slate-50"
+                  : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              {f.label}
+              <ListTodo className="h-3.5 w-3.5" />
+              Dia
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setViewMode("week")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                viewMode === "week"
+                  ? "bg-slate-800 text-slate-50"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <Columns3 className="h-3.5 w-3.5" />
+              Semana
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: "all", label: "Todos" },
+                { id: "pending", label: "Pendentes" },
+                { id: "routines", label: "Rotinas" },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => onItemFilterChange(f.id)}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  itemFilter === f.id
+                    ? "bg-sky-500 text-slate-950"
+                    : "border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -666,7 +736,11 @@ export function AgendaView({
           )}
           <button
             type="button"
-            onClick={() => onOpenNewEvent(highlightedDate || today)}
+            onClick={() =>
+              onOpenNewEvent(
+                viewMode === "day" ? selectedDay : highlightedDate || today,
+              )
+            }
             className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400"
           >
             <Plus className="h-4 w-4" />
@@ -674,7 +748,11 @@ export function AgendaView({
           </button>
           <button
             type="button"
-            onClick={() => onOpenNewTask(highlightedDate || today)}
+            onClick={() =>
+              onOpenNewTask(
+                viewMode === "day" ? selectedDay : highlightedDate || today,
+              )
+            }
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300"
           >
             <Plus className="h-4 w-4" />
@@ -683,67 +761,128 @@ export function AgendaView({
         </div>
       </div>
 
-      {/* Week Range Header & Controls above Kanban */}
+      {/* Range / Day Header & Controls */}
       <div className="relative flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 px-3.5 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onShiftWeek(-7)}
-            aria-label="Semana anterior"
-            title="Semana anterior"
-            className="rounded-xl border border-slate-800 bg-slate-950 p-2 text-slate-300 hover:border-slate-700 hover:text-white"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
+        {viewMode === "day" ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigateSelectedDay(addDaysIsoDate(selectedDay, -1))}
+                aria-label="Dia anterior"
+                title="Dia anterior"
+                className="rounded-xl border border-slate-800 bg-slate-950 p-2 text-slate-300 hover:border-slate-700 hover:text-white"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setPickerOpen((prev) => !prev);
-              window.setTimeout(() => datePickerRef.current?.focus(), 40);
-            }}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-bold text-slate-100 transition hover:border-sky-500/60 hover:text-sky-300"
-            title="Clique para selecionar uma data e exibir a semana"
-          >
-            <Calendar className="h-4 w-4 text-sky-400" />
-            <span>
-              {formatWeekRangeLabel(visibleRange.start, visibleRange.end)}
-            </span>
-          </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPickerValue(selectedDay);
+                  setPickerOpen((prev) => !prev);
+                  window.setTimeout(() => datePickerRef.current?.focus(), 40);
+                }}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-bold text-slate-100 transition-colors hover:border-sky-500/60 hover:text-sky-300"
+                title="Selecionar uma data"
+              >
+                <Calendar className="h-4 w-4 text-sky-400" />
+                <span className="tabular-nums">{formatDateBR(selectedDay)}</span>
+                {selectedDay === today && (
+                  <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                    Hoje
+                  </span>
+                )}
+              </button>
 
-          <button
-            type="button"
-            onClick={() => onShiftWeek(7)}
-            aria-label="Próxima semana"
-            title="Próxima semana"
-            className="rounded-xl border border-slate-800 bg-slate-950 p-2 text-slate-300 hover:border-slate-700 hover:text-white"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
+              <button
+                type="button"
+                onClick={() => navigateSelectedDay(addDaysIsoDate(selectedDay, 1))}
+                aria-label="Próximo dia"
+                title="Próximo dia"
+                className="rounded-xl border border-slate-800 bg-slate-950 p-2 text-slate-300 hover:border-slate-700 hover:text-white"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
 
-          <button
-            type="button"
-            onClick={handleResetCurrentWeekClick}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
-              isViewingCurrentWeek
-                ? "border border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
-                : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
-            }`}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Semana atual
-          </button>
-        </div>
+              {selectedDay !== today && (
+                <button
+                  type="button"
+                  onClick={() => navigateSelectedDay(today)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Ir para hoje
+                </button>
+              )}
+            </div>
 
-        <p className="text-[11px] text-slate-400">
-          Arraste para mover de dia • Clique no card para reagendar • Role para
-          os lados
-        </p>
+            <p className="text-[11px] text-slate-400">
+              Arraste o card p/ direita (concluir) ou p/ esquerda (reagendar)
+            </p>
+          </>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onShiftWeek(-7)}
+                aria-label="Semana anterior"
+                title="Semana anterior"
+                className="rounded-xl border border-slate-800 bg-slate-950 p-2 text-slate-300 hover:border-slate-700 hover:text-white"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPickerOpen((prev) => !prev);
+                  window.setTimeout(() => datePickerRef.current?.focus(), 40);
+                }}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-bold text-slate-100 transition-colors hover:border-sky-500/60 hover:text-sky-300"
+                title="Clique para selecionar uma data e exibir a semana"
+              >
+                <Calendar className="h-4 w-4 text-sky-400" />
+                <span>
+                  {formatWeekRangeLabel(visibleRange.start, visibleRange.end)}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onShiftWeek(7)}
+                aria-label="Próxima semana"
+                title="Próxima semana"
+                className="rounded-xl border border-slate-800 bg-slate-950 p-2 text-slate-300 hover:border-slate-700 hover:text-white"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResetCurrentWeekClick}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                  isViewingCurrentWeek
+                    ? "border border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
+                    : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                }`}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Semana atual
+              </button>
+            </div>
+
+            <p className="text-[11px] text-slate-400">
+              Arraste entre colunas para mudar de dia • Ações rápidas em 1 clique no card
+            </p>
+          </>
+        )}
 
         {pickerOpen && (
           <div className="absolute top-full left-3 z-40 mt-2 w-72 rounded-2xl border border-slate-700 bg-slate-900 p-3.5 shadow-2xl">
             <label className="mb-1.5 block text-xs font-semibold text-slate-200">
-              Selecionar dia para abrir a semana:
+              Selecionar data:
             </label>
             <div className="flex gap-2">
               <input
@@ -754,6 +893,7 @@ export function AgendaView({
                   const val = e.target.value;
                   setPickerValue(val);
                   if (val) {
+                    setSelectedDay(val);
                     onSelectDateWeek(val);
                     setPickerOpen(false);
                   }
@@ -772,10 +912,422 @@ export function AgendaView({
         )}
       </div>
 
-      {/* Kanban Board (horizontally scrollable across past and future days) */}
+      {/* Main Agenda Surface: Vertical Day List OR Weekly Kanban */}
       {loading && events.length === 0 && tasks.length === 0 ? (
         <div className="flex items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/60 py-16">
           <div className="h-7 w-7 animate-spin rounded-full border-2 border-slate-700 border-t-sky-400" />
+        </div>
+      ) : viewMode === "day" ? (
+        <div className="space-y-3">
+          {/* 7-day quick strip */}
+          <div className="grid grid-cols-7 gap-1.5 rounded-2xl border border-slate-800 bg-slate-900/70 p-2">
+            {selectedDayWeekDays.map((dayIso) => {
+              const { weekdayShort, dayMonth } = formatKanbanDayHeader(dayIso);
+              const isDaySelected = dayIso === selectedDay;
+              const isDayToday = dayIso === today;
+              const dayItems = dayColumnsData.get(dayIso);
+              const dayTotal =
+                (dayItems?.events.length ?? 0) + (dayItems?.tasks.length ?? 0);
+              return (
+                <button
+                  key={dayIso}
+                  type="button"
+                  onClick={() => navigateSelectedDay(dayIso)}
+                  className={`flex flex-col items-center justify-center rounded-xl px-1 py-2 text-center transition-colors ${
+                    isDaySelected
+                      ? "bg-sky-500 text-slate-950 font-bold"
+                      : isDayToday
+                        ? "border border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20"
+                        : "text-slate-300 hover:bg-slate-800/80"
+                  }`}
+                >
+                  <span className="text-[10px] uppercase opacity-80">
+                    {weekdayShort}
+                  </span>
+                  <span className="mt-0.5 text-xs font-bold tabular-nums">
+                    {dayMonth.slice(0, 2)}
+                  </span>
+                  <span
+                    className={`mt-1 h-1.5 w-1.5 rounded-full ${
+                      dayTotal === 0
+                        ? "bg-transparent"
+                        : isDaySelected
+                          ? "bg-slate-950"
+                          : "bg-sky-400"
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Full-width vertical list with reliable Touch + Mouse Swipe AND 1-click buttons */}
+          <div className="space-y-2.5 rounded-2xl border border-slate-800 bg-slate-900/75 p-3 sm:p-4">
+            {selectedDayColData.events.length === 0 &&
+            selectedDayColData.tasks.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 py-10 text-center">
+                <p className="text-sm font-medium text-slate-300">
+                  Dia livre em {formatDateBR(selectedDay)}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Adicione um compromisso ou tarefa para esta data.
+                </p>
+                <div className="mt-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenNewEvent(selectedDay)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Novo evento
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenNewTask(selectedDay)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Nova tarefa
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {selectedDayColData.events.map((evt) => {
+                  const isDone = evt.status === "completed";
+                  const effectiveTimes = getEffectiveEventTimesForDay(
+                    evt,
+                    selectedDay,
+                  );
+                  const occDate = evt.original_occurrence_date || selectedDay;
+                  const cardKey = `day-${selectedDay}-evt-${evt.id}`;
+                  const activeDx =
+                    swipeState?.cardKey === cardKey ? swipeState.dx : 0;
+                  const wasRescheduled = Boolean(
+                    evt.parent_event_id &&
+                      evt.original_occurrence_date &&
+                      evt.original_occurrence_date !== selectedDay,
+                  );
+
+                  return (
+                    <div
+                      key={cardKey}
+                      className="relative overflow-hidden rounded-xl"
+                    >
+                      {activeDx !== 0 && (
+                        <div
+                          className={`pointer-events-none absolute inset-0 flex items-center gap-1.5 px-4 text-xs font-bold ${
+                            activeDx > 0
+                              ? "justify-start bg-emerald-500/25 text-emerald-200"
+                              : "justify-end bg-amber-500/25 text-amber-200"
+                          }`}
+                        >
+                          {activeDx > 0 ? (
+                            <>
+                              <Check className="h-4 w-4" />
+                              <span>{isDone ? "Reabrir" : "Concluir"}</span>
+                            </>
+                          ) : (
+                            <>
+                              <span>Reagendar</span>
+                              <RotateCw className="h-4 w-4" />
+                            </>
+                          )}
+                        </div>
+                      )}
+
+                      <div
+                        onPointerDown={(e) => handleCardPointerDown(e, cardKey)}
+                        onPointerMove={(e) =>
+                          handleCardPointerMove(e, cardKey, !isDone)
+                        }
+                        onPointerUp={(e) =>
+                          handleCardPointerUp(
+                            e,
+                            cardKey,
+                            () => onToggleEventDone(evt, occDate),
+                            !isDone
+                              ? () =>
+                                  setRescheduleTarget({
+                                    event: evt,
+                                    occurrenceDate: occDate,
+                                  })
+                              : undefined,
+                          )
+                        }
+                        onPointerCancel={(e) =>
+                          handleCardPointerCancel(e, cardKey)
+                        }
+                        onLostPointerCapture={(e) =>
+                          handleCardPointerCancel(e, cardKey)
+                        }
+                        onClick={() => {
+                          if (consumeSuppressedClick()) {
+                            return;
+                          }
+                          onEditEvent(evt, occDate);
+                        }}
+                        style={{
+                          touchAction: "pan-y",
+                          ...(activeDx !== 0
+                            ? {
+                                transform: `translateX(${activeDx}px)`,
+                                userSelect: "none",
+                              }
+                            : {}),
+                        }}
+                        className={`relative flex cursor-pointer items-center justify-between gap-3 rounded-xl border p-3.5 select-none ${
+                          activeDx === 0 ? "transition" : "transition-colors"
+                        } ${
+                          isDone
+                            ? "border-slate-800 bg-slate-950/90 opacity-70"
+                            : "border-sky-500/30 bg-slate-950 hover:border-sky-400/60"
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-1 items-start gap-3">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleEventDone(evt, occDate);
+                            }}
+                            aria-label={
+                              isDone
+                                ? `Reabrir ${evt.title}`
+                                : `Concluir ${evt.title}`
+                            }
+                            className="mt-0.5 shrink-0 rounded-lg p-1 text-sky-400 hover:bg-slate-800 hover:text-sky-300"
+                          >
+                            {isDone ? (
+                              <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                            ) : (
+                              <Circle className="h-5 w-5" />
+                            )}
+                          </button>
+
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className={`truncate text-sm font-semibold ${
+                                isDone
+                                  ? "text-slate-400 line-through"
+                                  : "text-slate-100"
+                              }`}
+                            >
+                              {evt.title}
+                            </p>
+
+                            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                              <span className="inline-flex items-center gap-1 font-medium text-sky-300 tabular-nums">
+                                <CalendarClock className="h-3.5 w-3.5" />
+                                {evt.all_day
+                                  ? "Dia inteiro"
+                                  : `${effectiveTimes.startTime}–${effectiveTimes.endTime}`}
+                              </span>
+                              {wasRescheduled && evt.original_occurrence_date && (
+                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                  De{" "}
+                                  {formatDateBR(
+                                    evt.original_occurrence_date,
+                                  ).slice(0, 5)}
+                                </span>
+                              )}
+                              {!wasRescheduled && effectiveTimes.isException && (
+                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                  Horário ajustado
+                                </span>
+                              )}
+                              {evt.is_routine && (
+                                <span className="inline-flex items-center gap-1 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
+                                  <Repeat className="h-2.5 w-2.5" />
+                                  {evt.parent_event_id
+                                    ? "Instância"
+                                    : formatRecurrenceSummary(
+                                        evt.recurrence_pattern,
+                                        evt.recurrence_weekdays,
+                                      )}
+                                </span>
+                              )}
+                              {evt.location && (
+                                <span className="inline-flex items-center gap-1 truncate">
+                                  <MapPin className="h-3 w-3 shrink-0" />
+                                  <span className="truncate">{evt.location}</span>
+                                </span>
+                              )}
+                            </div>
+
+                            {evt.description && (
+                              <p className="mt-1 line-clamp-2 text-xs text-slate-400">
+                                {evt.description}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {!isDone && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setRescheduleTarget({
+                                  event: evt,
+                                  occurrenceDate: occDate,
+                                });
+                              }}
+                              title="Reagendar compromisso"
+                              aria-label={`Reagendar ${evt.title}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/20"
+                            >
+                              <RotateCw className="h-3.5 w-3.5" />
+                              <span className="hidden sm:inline">Reagendar</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {selectedDayColData.tasks.map((task) => {
+                  const isDone = task.status === "done";
+                  const isOverdue =
+                    !isDone && Boolean(task.due_on && task.due_on < today);
+                  const badge = PRIORITY_STYLES[task.priority];
+                  const effectiveTaskTime = getEffectiveTaskTimeForDay(
+                    task,
+                    selectedDay,
+                  );
+                  const occDate = task.original_occurrence_date || selectedDay;
+                  const cardKey = `day-${selectedDay}-task-${task.id}`;
+                  const activeDx =
+                    swipeState?.cardKey === cardKey ? swipeState.dx : 0;
+
+                  return (
+                    <div
+                      key={cardKey}
+                      className="relative overflow-hidden rounded-xl"
+                    >
+                      {activeDx > 0 && (
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-start gap-1.5 bg-emerald-500/25 px-4 text-xs font-bold text-emerald-200">
+                          <Check className="h-4 w-4" />
+                          <span>{isDone ? "Reabrir" : "Concluir"}</span>
+                        </div>
+                      )}
+
+                      <div
+                        onPointerDown={(e) => handleCardPointerDown(e, cardKey)}
+                        onPointerMove={(e) =>
+                          handleCardPointerMove(e, cardKey, false)
+                        }
+                        onPointerUp={(e) =>
+                          handleCardPointerUp(e, cardKey, () =>
+                            onToggleTaskDone(task, occDate),
+                          )
+                        }
+                        onPointerCancel={(e) =>
+                          handleCardPointerCancel(e, cardKey)
+                        }
+                        onLostPointerCapture={(e) =>
+                          handleCardPointerCancel(e, cardKey)
+                        }
+                        onClick={() => {
+                          if (consumeSuppressedClick()) {
+                            return;
+                          }
+                          onEditTask(task, occDate);
+                        }}
+                        style={{
+                          touchAction: "pan-y",
+                          ...(activeDx !== 0
+                            ? {
+                                transform: `translateX(${activeDx}px)`,
+                                userSelect: "none",
+                              }
+                            : {}),
+                        }}
+                        className={`relative flex cursor-pointer items-center justify-between gap-3 rounded-xl border p-3.5 select-none ${
+                          activeDx === 0 ? "transition" : "transition-colors"
+                        } ${
+                          isDone
+                            ? "border-slate-800 bg-slate-950/60 opacity-70"
+                            : "border-slate-700/80 bg-slate-950 hover:border-amber-400/50"
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-1 items-start gap-3">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleTaskDone(task, occDate);
+                            }}
+                            aria-label={
+                              isDone
+                                ? `Reabrir tarefa ${task.title}`
+                                : `Concluir tarefa ${task.title}`
+                            }
+                            className="mt-0.5 shrink-0 rounded-lg p-1 text-amber-400 hover:bg-slate-800 hover:text-amber-300"
+                          >
+                            {isDone ? (
+                              <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                            ) : (
+                              <Circle className="h-5 w-5" />
+                            )}
+                          </button>
+
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className={`truncate text-sm font-semibold ${
+                                isDone
+                                  ? "text-slate-400 line-through"
+                                  : "text-slate-100"
+                              }`}
+                            >
+                              {task.title}
+                            </p>
+
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.cls}`}
+                              >
+                                {badge.label}
+                              </span>
+                              {task.is_routine && (
+                                <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
+                                  <Repeat className="h-2.5 w-2.5" />
+                                  {task.parent_task_id
+                                    ? "Instância"
+                                    : formatRecurrenceSummary(
+                                        task.recurrence_pattern,
+                                        task.recurrence_weekdays,
+                                      )}
+                                </span>
+                              )}
+                              {isOverdue && (
+                                <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
+                                  Atrasada
+                                </span>
+                              )}
+                              {effectiveTaskTime.dueTime && (
+                                <span className="text-xs text-slate-400 tabular-nums">
+                                  {effectiveTaskTime.dueTime}
+                                </span>
+                              )}
+                            </div>
+
+                            {task.notes && (
+                              <p className="mt-1 line-clamp-2 text-xs text-slate-400">
+                                {task.notes}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </>
+            )}
+          </div>
         </div>
       ) : (
         <div
@@ -881,8 +1433,6 @@ export function AgendaView({
                         );
                         const occDate = evt.original_occurrence_date || dayIso;
                         const cardKey = `${dayIso}-evt-${evt.id}`;
-                        const activeDx =
-                          swipeState?.cardKey === cardKey ? swipeState.dx : 0;
                         const wasRescheduled = Boolean(
                           evt.parent_event_id &&
                             evt.original_occurrence_date &&
@@ -891,167 +1441,114 @@ export function AgendaView({
                         return (
                           <div
                             key={cardKey}
-                            className="relative overflow-hidden rounded-xl"
+                            draggable
+                            onDragStart={(e) =>
+                              handleDragStart(e, {
+                                kind: "event",
+                                id: evt.id,
+                                occurrenceDate: occDate,
+                              })
+                            }
+                            onDragEnd={handleDragEnd}
+                            onClick={() => onEditEvent(evt, occDate)}
+                            className={`group relative cursor-pointer rounded-xl border p-2.5 transition-colors ${
+                              isDone
+                                ? "border-slate-800 bg-slate-950/90 opacity-70"
+                                : "border-sky-500/30 bg-slate-900/95 hover:border-sky-400/60"
+                            }`}
                           >
-                            {activeDx !== 0 && (
-                              <div
-                                className={`pointer-events-none absolute inset-0 flex items-center px-3 text-[11px] font-bold ${
-                                  activeDx > 0
-                                    ? "justify-start bg-emerald-500/25 text-emerald-200"
-                                    : "justify-end bg-amber-500/25 text-amber-200"
-                                }`}
-                              >
-                                {activeDx > 0 ? "✓ Concluir" : "↻ Reagendar"}
+                            <div className="flex items-start justify-between gap-1.5">
+                              <div className="flex min-w-0 items-start gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onToggleEventDone(evt, occDate);
+                                  }}
+                                  title={isDone ? "Reabrir" : "Concluir"}
+                                  aria-label={`Alternar status de ${evt.title}`}
+                                  className="mt-0.5 shrink-0 rounded p-0.5 text-sky-400 hover:bg-slate-800 hover:text-sky-300"
+                                >
+                                  {isDone ? (
+                                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                                  ) : (
+                                    <Circle className="h-4 w-4" />
+                                  )}
+                                </button>
+                                <p
+                                  className={`line-clamp-2 text-xs font-semibold ${
+                                    isDone
+                                      ? "text-slate-400 line-through"
+                                      : "text-slate-100"
+                                  }`}
+                                >
+                                  {evt.title}
+                                </p>
                               </div>
-                            )}
-                            <div
-                              draggable={!isTouchDevice}
-                              onDragStart={(e) =>
-                                handleDragStart(e, {
-                                  kind: "event",
-                                  id: evt.id,
-                                  occurrenceDate: occDate,
-                                })
-                              }
-                              onDragEnd={handleDragEnd}
-                              onPointerDown={(e) =>
-                                handleCardPointerDown(e, cardKey)
-                              }
-                              onPointerMove={(e) =>
-                                handleCardPointerMove(e, cardKey, true)
-                              }
-                              onPointerUp={(e) =>
-                                handleCardPointerUp(
-                                  e,
-                                  cardKey,
-                                  () => onToggleEventDone(evt, occDate),
-                                  () =>
-                                    setRescheduleTarget({
-                                      event: evt,
-                                      occurrenceDate: occDate,
-                                    }),
-                                )
-                              }
-                              onPointerCancel={(e) =>
-                                handleCardPointerCancel(e, cardKey)
-                              }
-                              onLostPointerCapture={(e) =>
-                                handleCardPointerCancel(e, cardKey)
-                              }
-                              onClick={() => {
-                                if (consumeSuppressedClick()) {
-                                  return;
-                                }
-                                onEditEvent(evt, occDate);
-                              }}
-                              style={{
-                                touchAction: "pan-y",
-                                ...(activeDx !== 0
-                                  ? {
-                                      transform: `translateX(${activeDx}px)`,
-                                    }
-                                  : {}),
-                              }}
-                              className={`group relative cursor-pointer rounded-xl border p-2.5 ${
-                                activeDx === 0 ? "transition" : "transition-colors"
-                              } ${
-                                isDone
-                                  ? "border-slate-800 bg-slate-950/90 opacity-70"
-                                  : "border-sky-500/30 bg-slate-900/95 hover:border-sky-400/60"
-                              }`}
-                            >
-                              <div className="flex items-start justify-between gap-1.5">
-                                <div className="flex min-w-0 items-start gap-1.5">
+                              <div className="flex shrink-0 items-center gap-0.5">
+                                {!isDone && (
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      onToggleEventDone(evt, occDate);
+                                      setRescheduleTarget({
+                                        event: evt,
+                                        occurrenceDate: occDate,
+                                      });
                                     }}
-                                    aria-label={`Alternar status de ${evt.title}`}
-                                    className="mt-0.5 shrink-0 text-sky-400 hover:text-sky-300"
+                                    title="Reagendar em 1 clique"
+                                    aria-label={`Reagendar ${evt.title}`}
+                                    className="rounded-md border border-amber-500/30 bg-amber-500/10 p-1 text-amber-300 transition-colors hover:bg-amber-500/25"
                                   >
-                                    {isDone ? (
-                                      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                                    ) : (
-                                      <Circle className="h-4 w-4" />
-                                    )}
+                                    <RotateCw className="h-3 w-3" />
                                   </button>
-                                  <p
-                                    className={`line-clamp-2 text-xs font-semibold ${
-                                      isDone
-                                        ? "text-slate-400 line-through"
-                                        : "text-slate-100"
-                                    }`}
-                                  >
-                                    {evt.title}
-                                  </p>
-                                </div>
-                                <div className="flex shrink-0 items-center gap-0.5">
-                                  {!isDone && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setRescheduleTarget({
-                                          event: evt,
-                                          occurrenceDate: occDate,
-                                        });
-                                      }}
-                                      title="Reagendamento inteligente"
-                                      aria-label={`Reagendar ${evt.title}`}
-                                      className="rounded p-0.5 text-amber-400/80 opacity-80 hover:bg-amber-500/15 hover:text-amber-300 group-hover:opacity-100"
-                                    >
-                                      <Sparkles className="h-3.5 w-3.5" />
-                                    </button>
-                                  )}
-                                  <GripVertical className="h-3.5 w-3.5 text-slate-500 opacity-60 group-hover:opacity-100" />
-                                </div>
+                                )}
+                                <GripVertical className="h-3.5 w-3.5 text-slate-500 opacity-60 group-hover:opacity-100" />
                               </div>
+                            </div>
 
-                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-sky-200/80">
-                                <span className="inline-flex items-center gap-1">
-                                  <CalendarClock className="h-3 w-3" />
-                                  {evt.all_day
-                                    ? "Dia inteiro"
-                                    : `${effectiveTimes.startTime}–${effectiveTimes.endTime}`}
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-sky-200/80">
+                              <span className="inline-flex items-center gap-1 tabular-nums">
+                                <CalendarClock className="h-3 w-3" />
+                                {evt.all_day
+                                  ? "Dia inteiro"
+                                  : `${effectiveTimes.startTime}–${effectiveTimes.endTime}`}
+                              </span>
+                              {wasRescheduled && evt.original_occurrence_date && (
+                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                  De {formatDateBR(evt.original_occurrence_date).slice(0, 5)}
                                 </span>
-                                {wasRescheduled && evt.original_occurrence_date && (
-                                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
-                                    De {formatDateBR(evt.original_occurrence_date).slice(0, 5)}
-                                  </span>
-                                )}
-                                {!wasRescheduled && effectiveTimes.isException && (
-                                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
-                                    Horário ajustado
-                                  </span>
-                                )}
-                                {evt.is_routine && (
-                                  <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
-                                    <Repeat className="h-2.5 w-2.5" />
-                                    {evt.parent_event_id
-                                      ? "Instância"
-                                      : formatRecurrenceSummary(
-                                          evt.recurrence_pattern,
-                                          evt.recurrence_weekdays,
-                                        )}
-                                  </span>
-                                )}
-                              </div>
-
-                              {evt.description && (
-                                <p className="mt-1 line-clamp-2 text-[10px] text-slate-300/90">
-                                  {evt.description}
-                                </p>
                               )}
-
-                              {evt.location && (
-                                <p className="mt-1 flex items-center gap-1 truncate text-[10px] text-slate-400">
-                                  <MapPin className="h-3 w-3 shrink-0" />
-                                  <span className="truncate">{evt.location}</span>
-                                </p>
+                              {!wasRescheduled && effectiveTimes.isException && (
+                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                  Horário ajustado
+                                </span>
+                              )}
+                              {evt.is_routine && (
+                                <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
+                                  <Repeat className="h-2.5 w-2.5" />
+                                  {evt.parent_event_id
+                                    ? "Instância"
+                                    : formatRecurrenceSummary(
+                                        evt.recurrence_pattern,
+                                        evt.recurrence_weekdays,
+                                      )}
+                                </span>
                               )}
                             </div>
+
+                            {evt.description && (
+                              <p className="mt-1 line-clamp-2 text-[10px] text-slate-300/90">
+                                {evt.description}
+                              </p>
+                            )}
+
+                            {evt.location && (
+                              <p className="mt-1 flex items-center gap-1 truncate text-[10px] text-slate-400">
+                                <MapPin className="h-3 w-3 shrink-0" />
+                                <span className="truncate">{evt.location}</span>
+                              </p>
+                            )}
                           </div>
                         );
                       })}
@@ -1067,68 +1564,26 @@ export function AgendaView({
                         );
                         const occDate = task.original_occurrence_date || dayIso;
                         const cardKey = `${dayIso}-task-${task.id}`;
-                        const activeDx =
-                          swipeState?.cardKey === cardKey ? swipeState.dx : 0;
 
                         return (
                           <div
                             key={cardKey}
-                            className="relative overflow-hidden rounded-xl"
+                            draggable
+                            onDragStart={(e) =>
+                              handleDragStart(e, {
+                                kind: "task",
+                                id: task.id,
+                                occurrenceDate: occDate,
+                              })
+                            }
+                            onDragEnd={handleDragEnd}
+                            onClick={() => onEditTask(task, occDate)}
+                            className={`group relative cursor-pointer rounded-xl border p-2.5 transition-colors ${
+                              isDone
+                                ? "border-slate-800 bg-slate-950/50 opacity-70"
+                                : "border-slate-700/80 bg-slate-950/80 hover:border-amber-400/50"
+                            }`}
                           >
-                            {activeDx > 0 && (
-                              <div className="pointer-events-none absolute inset-0 flex items-center justify-start bg-emerald-500/25 px-3 text-[11px] font-bold text-emerald-200">
-                                ✓ Concluir
-                              </div>
-                            )}
-                            <div
-                              draggable={!isTouchDevice}
-                              onDragStart={(e) =>
-                                handleDragStart(e, {
-                                  kind: "task",
-                                  id: task.id,
-                                  occurrenceDate: occDate,
-                                })
-                              }
-                              onDragEnd={handleDragEnd}
-                              onPointerDown={(e) =>
-                                handleCardPointerDown(e, cardKey)
-                              }
-                              onPointerMove={(e) =>
-                                handleCardPointerMove(e, cardKey, false)
-                              }
-                              onPointerUp={(e) =>
-                                handleCardPointerUp(e, cardKey, () =>
-                                  onToggleTaskDone(task, occDate),
-                                )
-                              }
-                              onPointerCancel={(e) =>
-                                handleCardPointerCancel(e, cardKey)
-                              }
-                              onLostPointerCapture={(e) =>
-                                handleCardPointerCancel(e, cardKey)
-                              }
-                              onClick={() => {
-                                if (consumeSuppressedClick()) {
-                                  return;
-                                }
-                                onEditTask(task, occDate);
-                              }}
-                              style={{
-                                touchAction: "pan-y",
-                                ...(activeDx !== 0
-                                  ? {
-                                      transform: `translateX(${activeDx}px)`,
-                                    }
-                                  : {}),
-                              }}
-                              className={`group relative cursor-pointer rounded-xl border p-2.5 ${
-                                activeDx === 0 ? "transition" : "transition-colors"
-                              } ${
-                                isDone
-                                  ? "border-slate-800 bg-slate-950/50 opacity-70"
-                                  : "border-slate-700/80 bg-slate-950/80 hover:border-amber-400/50"
-                              }`}
-                            >
                             <div className="flex items-start justify-between gap-1.5">
                               <div className="flex min-w-0 items-start gap-1.5">
                                 <button
@@ -1137,8 +1592,9 @@ export function AgendaView({
                                     e.stopPropagation();
                                     onToggleTaskDone(task, occDate);
                                   }}
+                                  title={isDone ? "Reabrir" : "Concluir"}
                                   aria-label={`Alternar status de ${task.title}`}
-                                  className="mt-0.5 shrink-0 text-amber-400 hover:text-amber-300"
+                                  className="mt-0.5 shrink-0 rounded p-0.5 text-amber-400 hover:bg-slate-800 hover:text-amber-300"
                                 >
                                   {isDone ? (
                                     <CheckCircle2 className="h-4 w-4 text-emerald-400" />
@@ -1189,7 +1645,7 @@ export function AgendaView({
                               )}
                               {effectiveTaskTime.dueTime && (
                                 <span
-                                  className={`text-[10px] ${
+                                  className={`text-[10px] tabular-nums ${
                                     effectiveTaskTime.isException
                                       ? "rounded bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-200"
                                       : "text-slate-400"
@@ -1201,7 +1657,6 @@ export function AgendaView({
                                     : ""}
                                 </span>
                               )}
-                            </div>
                             </div>
                           </div>
                         );
