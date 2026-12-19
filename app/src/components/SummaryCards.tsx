@@ -57,7 +57,9 @@ export function SummaryCards({ summary }: SummaryCardsProps) {
               <p className="truncate text-xs font-medium text-slate-400">
                 {card.label}
               </p>
-              <p className={`truncate text-lg font-bold ${card.accentClass}`}>
+              <p
+                className={`truncate font-mono text-lg font-bold tabular-nums ${card.accentClass}`}
+              >
                 {card.value}
               </p>
             </div>

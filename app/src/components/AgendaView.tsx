@@ -716,7 +716,7 @@ export function AgendaView({
                 onClick={() => onItemFilterChange(f.id)}
                 className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
                   itemFilter === f.id
-                    ? "bg-sky-500 text-slate-950"
+                    ? "bg-amber-500 text-slate-950"
                     : "border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700"
                 }`}
               >
@@ -741,7 +741,7 @@ export function AgendaView({
                 viewMode === "day" ? selectedDay : highlightedDate || today,
               )
             }
-            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400"
           >
             <Plus className="h-4 w-4" />
             Evento
@@ -753,7 +753,7 @@ export function AgendaView({
                 viewMode === "day" ? selectedDay : highlightedDate || today,
               )
             }
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-800"
           >
             <Plus className="h-4 w-4" />
             Tarefa
@@ -809,7 +809,7 @@ export function AgendaView({
                 <button
                   type="button"
                   onClick={() => navigateSelectedDay(today)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-amber-400"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Ir para hoje
@@ -865,7 +865,7 @@ export function AgendaView({
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
                   isViewingCurrentWeek
                     ? "border border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
-                    : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                    : "bg-amber-500 text-slate-950 hover:bg-amber-400"
                 }`}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -935,9 +935,9 @@ export function AgendaView({
                   onClick={() => navigateSelectedDay(dayIso)}
                   className={`flex flex-col items-center justify-center rounded-xl px-1 py-2 text-center transition-colors ${
                     isDaySelected
-                      ? "bg-sky-500 text-slate-950 font-bold"
+                      ? "bg-amber-500 text-slate-950 font-bold"
                       : isDayToday
-                        ? "border border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20"
+                        ? "border border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
                         : "text-slate-300 hover:bg-slate-800/80"
                   }`}
                 >
@@ -976,7 +976,7 @@ export function AgendaView({
                   <button
                     type="button"
                     onClick={() => onOpenNewEvent(selectedDay)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Novo evento
@@ -1137,7 +1137,7 @@ export function AgendaView({
                                 </span>
                               )}
                               {evt.is_routine && (
-                                <span className="inline-flex items-center gap-1 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
+                                <span className="inline-flex items-center gap-1 rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
                                   <Repeat className="h-2.5 w-2.5" />
                                   {evt.parent_event_id
                                     ? "Instância"
@@ -1292,7 +1292,7 @@ export function AgendaView({
                                 {badge.label}
                               </span>
                               {task.is_routine && (
-                                <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
+                                <span className="inline-flex items-center gap-0.5 rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
                                   <Repeat className="h-2.5 w-2.5" />
                                   {task.parent_task_id
                                     ? "Instância"
@@ -1525,7 +1525,7 @@ export function AgendaView({
                                 </span>
                               )}
                               {evt.is_routine && (
-                                <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
+                                <span className="inline-flex items-center gap-0.5 rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
                                   <Repeat className="h-2.5 w-2.5" />
                                   {evt.parent_event_id
                                     ? "Instância"
@@ -1628,7 +1628,7 @@ export function AgendaView({
                                 {badge.label}
                               </span>
                               {task.is_routine && (
-                                <span className="inline-flex items-center gap-0.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
+                                <span className="inline-flex items-center gap-0.5 rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
                                   <Repeat className="h-2.5 w-2.5" />
                                   {task.parent_task_id
                                     ? "Instância"

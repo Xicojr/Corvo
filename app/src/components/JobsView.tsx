@@ -122,13 +122,13 @@ export function JobsView({
                 }
               }}
               placeholder="Cole o link da vaga (Gupy, Greenhouse, Lever, site da empresa…)…"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pr-3 pl-10 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pr-3 pl-10 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
             />
           </label>
           <button
             type="submit"
             disabled={importing || !importUrl.trim()}
-            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
           >
             {importing ? (
               <>
@@ -216,9 +216,9 @@ export function JobsView({
                 onClick={() =>
                   onStatusFilterChange(selected ? null : status)
                 }
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
                   selected
-                    ? "border border-emerald-500/50 bg-emerald-500/15 text-emerald-200"
+                    ? "border border-amber-500/50 bg-amber-500/15 text-amber-200"
                     : "border border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -235,8 +235,8 @@ export function JobsView({
             type="search"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar empresa, cargo..."
-            className="w-full rounded-xl border border-slate-800 bg-slate-950 py-2 pr-3 pl-9 text-xs text-slate-100 outline-none placeholder:text-slate-500 focus:border-emerald-500"
+            placeholder="Buscar empresa, cargo…"
+            className="w-full rounded-xl border border-slate-800 bg-slate-950 py-2 pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
           />
         </div>
       </section>
@@ -268,7 +268,7 @@ export function JobsView({
           <button
             type="button"
             onClick={onOpenNewJob}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400"
           >
             <Plus className="h-4 w-4" />
             Adicionar primeira vaga

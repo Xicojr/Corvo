@@ -1,8 +1,85 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system,
+    sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Obsidian neutral graphite scale (replaces blue-tinted default slate) */
+  --color-slate-950: #0a0b0d;
+  --color-slate-900: #121418;
+  --color-slate-800: #1d2026;
+  --color-slate-700: #2b303b;
+  --color-slate-600: #404756;
+  --color-slate-500: #6e7686;
+  --color-slate-400: #9ba2b0;
+  --color-slate-300: #c7ccd6;
+  --color-slate-200: #e3e6ec;
+  --color-slate-100: #f2f4f7;
+  --color-slate-50: #fafbfd;
+
+  /* Signature Brand Accent — Âmbar / Cobre */
+  --color-amber-500: #e59a3c;
+  --color-amber-400: #f0ad54;
+  --color-amber-300: #f6c57e;
+  --color-amber-200: #fbe0b5;
+}
+
 @layer base {
-  html,
-  body {
+  html {
+    color-scheme: dark;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: var(--color-slate-950);
+    color: var(--color-slate-100);
+    caret-color: var(--color-amber-400);
+  }
+
+  ::selection {
+    background-color: rgba(229, 154, 60, 0.28);
+    color: #fafbfd;
+  }
+
+  select,
+  option {
+    background-color: #0a0b0d;
+    color: #f2f4f7;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgba(229, 154, 60, 0.75);
+    outline-offset: 2px;
+  }
+
+  /* Subtle dark scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #0a0b0d;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #232730;
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #343a47;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -824,7 +824,7 @@ export function App() {
   if (!authChecked) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-100">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-700 border-t-sky-400" />
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-700 border-t-amber-400" />
       </div>
     );
   }
@@ -843,13 +843,30 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 pb-28 text-slate-100 sm:pb-12">
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-amber-500 focus:px-3.5 focus:py-2 focus:text-xs focus:font-bold focus:text-slate-950"
+      >
+        Pular para o conteúdo
+      </a>
+      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/92 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5">
-          <div className="min-w-0">
-            <h1 className="truncate text-lg font-bold tracking-tight text-slate-50">
-              {activeTabMeta.title}
-            </h1>
-            <p className="text-xs text-slate-400">Corvo</p>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-500"
+            />
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-bold tracking-tight text-slate-50 sm:text-lg">
+                {activeTabMeta.title}
+              </h1>
+              <p
+                translate="no"
+                className="text-[11px] font-medium tracking-wide text-slate-400"
+              >
+                Corvo
+              </p>
+            </div>
           </div>
 
           <nav
@@ -864,10 +881,10 @@ export function App() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                     selected
-                      ? "bg-slate-800 text-slate-50"
-                      : "text-slate-400 hover:text-slate-200"
+                      ? "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30"
+                      : "text-slate-400 hover:text-slate-100"
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -882,7 +899,7 @@ export function App() {
               <button
                 type="button"
                 onClick={handleInstallPwa}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/25"
               >
                 <Download className="h-3.5 w-3.5" />
                 Instalar
@@ -894,7 +911,7 @@ export function App() {
                 onClick={() => setCatModalOpen(true)}
                 aria-label="Categorias"
                 title="Categorias"
-                className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-slate-300 hover:border-slate-700 hover:text-slate-100"
+                className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-slate-300 transition-colors hover:border-slate-700 hover:text-slate-100"
               >
                 <FolderKanban className="h-4 w-4" />
               </button>
@@ -906,7 +923,7 @@ export function App() {
                   onClick={() => setSecurityModalOpen(true)}
                   aria-label="Segurança e Biometria"
                   title="Segurança e Biometria"
-                  className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-emerald-400 hover:border-emerald-500/40 hover:text-emerald-300"
+                  className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-amber-400 transition-colors hover:border-amber-500/40 hover:text-amber-300"
                 >
                   <Fingerprint className="h-4 w-4" />
                 </button>
@@ -915,7 +932,7 @@ export function App() {
                   onClick={() => void handleLogout()}
                   aria-label="Sair"
                   title="Sair"
-                  className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-slate-300 hover:border-rose-500/40 hover:text-rose-300"
+                  className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-slate-300 transition-colors hover:border-rose-500/40 hover:text-rose-300"
                 >
                   <LogOut className="h-4 w-4" />
                 </button>
@@ -927,7 +944,7 @@ export function App() {
               disabled={refreshing}
               aria-label="Atualizar"
               title="Atualizar"
-              className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-slate-300 hover:border-slate-700 hover:text-slate-100 disabled:opacity-50"
+              className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-slate-300 transition-colors hover:border-slate-700 hover:text-slate-100 disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`}
@@ -937,7 +954,7 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-6 px-4 pt-5">
+      <main id="main-content" className="mx-auto max-w-6xl space-y-6 px-4 pt-5">
         <OfflineBanner
           isOnline={isOnline}
           pendingCount={pendingSyncCount}
@@ -1050,7 +1067,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setTxModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-950/50 transition hover:bg-emerald-400 active:scale-95"
+            className="inline-flex items-center gap-2 rounded-2xl bg-amber-500 px-5 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-black/50 transition-colors hover:bg-amber-400"
           >
             <Plus className="h-5 w-5" />
             Novo lançamento
@@ -1063,7 +1080,7 @@ export function App() {
           <button
             type="button"
             onClick={openCreateJob}
-            className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-950/50 transition hover:bg-emerald-400 active:scale-95"
+            className="inline-flex items-center gap-2 rounded-2xl bg-amber-500 px-5 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-black/50 transition-colors hover:bg-amber-400"
           >
             <Plus className="h-5 w-5" />
             Nova vaga
@@ -1073,7 +1090,7 @@ export function App() {
 
       <nav
         aria-label="Navegação mobile"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-800 bg-slate-950/95 backdrop-blur sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-800 bg-slate-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
       >
         {TABS.map((tab) => {
           const Icon = tab.icon;
@@ -1083,8 +1100,8 @@ export function App() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-semibold ${
-                selected ? "text-emerald-400" : "text-slate-400"
+              className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-semibold transition-colors ${
+                selected ? "text-amber-400" : "text-slate-400"
               }`}
             >
               <Icon className="h-5 w-5" />
@@ -1097,7 +1114,8 @@ export function App() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-medium text-slate-100 shadow-xl sm:bottom-8"
+          aria-live="polite"
+          className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-medium text-slate-100 shadow-xl shadow-black/50 sm:bottom-8"
         >
           {toast}
         </div>

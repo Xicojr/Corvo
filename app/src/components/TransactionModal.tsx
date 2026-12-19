@@ -232,9 +232,9 @@ export function TransactionModal({
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              className="rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
             >
-              {submitting ? "Salvando..." : "Salvar"}
+              {submitting ? "Salvando…" : "Salvar"}
             </button>
           </div>
         </form>

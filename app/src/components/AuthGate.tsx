@@ -91,14 +91,17 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
     <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-8 text-slate-100">
       <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-sky-500/30 bg-sky-500/15 text-sky-400">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/15 text-amber-400">
             {useBackupCode ? (
               <KeyRound className="h-6 w-6" />
             ) : (
               <ShieldCheck className="h-6 w-6" />
             )}
           </div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-50">
+          <h1
+            translate="no"
+            className="text-xl font-bold tracking-tight text-slate-50"
+          >
             Corvo
           </h1>
           <p className="mt-1 text-xs text-slate-400">
@@ -116,10 +119,10 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
               type="button"
               onClick={() => void handleBiometricLogin()}
               disabled={busy}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3.5 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 py-3.5 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
             >
               <Fingerprint className="h-5 w-5" />
-              {biometricLoading ? "Aguardando biometria..." : "Entrar com Biometria"}
+              {biometricLoading ? "Aguardando biometria…" : "Entrar com Biometria"}
             </button>
 
             <div className="my-4 flex items-center gap-3">
@@ -148,12 +151,16 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
                   ? "Código de recuperação"
                   : "Código do Authenticator"
               }
-              className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3.5 text-center font-mono text-2xl font-bold tracking-[0.3em] text-slate-100 placeholder:text-slate-600 focus:border-sky-500 focus:outline-none"
+              spellCheck={false}
+              className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3.5 text-center font-mono text-2xl font-bold tracking-[0.3em] text-slate-100 tabular-nums placeholder:text-slate-600 focus:border-amber-500 focus:outline-none"
             />
           </div>
 
           {error && (
-            <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-center text-xs text-rose-300">
+            <p
+              role="alert"
+              className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-center text-xs text-rose-300"
+            >
               {error}
             </p>
           )}
@@ -164,9 +171,9 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
               busy ||
               (useBackupCode ? code.trim().length < 8 : code.length !== 6)
             }
-            className="w-full rounded-2xl bg-sky-500 py-3 text-sm font-bold text-slate-950 transition hover:bg-sky-400 disabled:opacity-40"
+            className="w-full rounded-2xl bg-amber-500 py-3 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-40"
           >
-            {submitting ? "Verificando..." : "Entrar"}
+            {submitting ? "Verificando…" : "Entrar"}
           </button>
         </form>
 
@@ -179,7 +186,7 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
               setCode("");
               setError(null);
             }}
-            className="text-xs font-medium text-slate-400 transition hover:text-sky-300"
+            className="text-xs font-medium text-slate-400 transition-colors hover:text-amber-300"
           >
             {useBackupCode
               ? "Voltar para código do Microsoft Authenticator"
