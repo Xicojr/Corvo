@@ -32,7 +32,7 @@ Consultado várias vezes ao longo do dia entre blocos de trabalho: abertura ráp
 ## Brand Commitments
 
 - Nome: **Corvo**.
-- Esquema cromático confirmado e preservado: paleta orgânica escura **Pinho Noturno & Sálvia** (`#0A100E` capa/controles profundos, `#131A17` folha principal, `#245E4A` / `#1F5442` verde-pinho fechado para ações e estados ativos, `#8ABFA8` sálvia para destaques pontuais, `#7BC49A` positivo/receita e `#D97B73` alerta/despesa, sem cores neon).
+- Esquema cromático confirmado: sistema dual-theme de alto contraste **4C · Petróleo & Papel** — no modo escuro, **Azul-Petróleo & Âmbar/Cobre** (`#070C12` trilho, `#0E1620` folha, `#F6F5F0` tinta marfim e `#EE9B1B` ação primária com texto escuro `#081018`); no modo claro, **Papel Editorial Quente & Petróleo** (`#EAE8E1` trilho, `#FAF8F3` folha, `#0A1624` tinta azul-petróleo e `#BC5904` ação primária com texto claro `#FFFFFF`), com alternância entre Escuro, Claro e Sistema.
 - Direção de experiência confirmada: ferramenta de precisão rápida e fluida (referência funcional: Linear / Things / Raycast), navegação horizontal enxuta com captura global (`Ctrl+K` / `⌘K`), sem barra lateral administrativa larga e sem aparência de template genérico de IA.
 
 ## Evidence on Hand

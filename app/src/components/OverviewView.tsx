@@ -157,7 +157,7 @@ export function OverviewView({
     }
     if (captureMode === "job_url" || isLikelyUrl(raw)) {
       return isLikelyUrl(raw)
-        ? { text: "Importar URL", tone: "text-sage-300" }
+        ? { text: "Importar URL", tone: "text-accent" }
         : null;
     }
     if (captureMode === "expense") {
@@ -237,10 +237,10 @@ export function OverviewView({
   if (loading && !overview) {
     return (
       <div className="space-y-7">
-        <div className="h-24 animate-pulse rounded-xl bg-slate-900/70" />
+        <div className="bg-well h-24 animate-pulse rounded-xl" />
         <div className="grid gap-10 lg:grid-cols-12">
-          <div className="h-72 animate-pulse rounded-xl bg-slate-900/70 lg:col-span-7" />
-          <div className="h-72 animate-pulse rounded-xl bg-slate-900/70 lg:col-span-5" />
+          <div className="bg-well h-72 animate-pulse rounded-xl lg:col-span-7" />
+          <div className="bg-well h-72 animate-pulse rounded-xl lg:col-span-5" />
         </div>
       </div>
     );
@@ -373,17 +373,17 @@ export function OverviewView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-slate-400 tabular-nums">
-            <span className="rounded-md border border-[#22312A] bg-[#0F1613] px-2.5 py-1">
+            <span className="border-hairline bg-well rounded-md border px-2.5 py-1">
               {agenda.events_today_count} compromissos
             </span>
-            <span className="rounded-md border border-[#22312A] bg-[#0F1613] px-2.5 py-1">
+            <span className="border-hairline bg-well rounded-md border px-2.5 py-1">
               {agenda.pending_tasks_count} tarefas
             </span>
             {jobsSection.summary.interviewing > 0 && (
               <button
                 type="button"
                 onClick={onNavigateJobs}
-                className="text-sage-300 hover:border-sage-400/50 rounded-md border border-[#273A31] bg-[#14201B] px-2.5 py-1 transition-colors"
+                className="text-accent border-edge bg-panel hover:border-accent/60 rounded-md border px-2.5 py-1 transition-colors"
               >
                 {jobsSection.summary.interviewing} entrevista(s)
               </button>
@@ -392,11 +392,11 @@ export function OverviewView({
         </div>
 
         <form onSubmit={handleQuickCaptureSubmit} className="space-y-2.5">
-          <div className="focus-within:border-sage-400/65 flex flex-col gap-2 rounded-xl border border-[#23322B] bg-[#0D1411] p-1.5 transition-colors sm:flex-row sm:items-center">
+          <div className="focus-within:border-accent/70 border-edge bg-well flex flex-col gap-2 rounded-xl border p-1.5 transition-colors sm:flex-row sm:items-center">
             <div
               role="group"
               aria-label="Tipo de captura rápida"
-              className="inline-flex shrink-0 items-center gap-0.5 self-start rounded-lg bg-[#131C18] p-0.5 sm:self-auto"
+              className="bg-cover inline-flex shrink-0 items-center gap-0.5 self-start rounded-lg p-0.5 sm:self-auto"
             >
               {(
                 [
@@ -417,11 +417,13 @@ export function OverviewView({
                     }}
                     className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                       active
-                        ? "bg-pine-600 text-[#F2F7F4]"
-                        : "text-slate-400 hover:text-slate-200"
+                        ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                        : "border border-transparent text-slate-400 hover:text-slate-100"
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5" />
+                    <Icon
+                      className={`h-3.5 w-3.5 ${active ? "text-accent" : ""}`}
+                    />
                     {item.label}
                   </button>
                 );
@@ -443,13 +445,13 @@ export function OverviewView({
                     }
                   }}
                   placeholder={capturePlaceholder}
-                  className="w-full bg-transparent py-1.5 text-xs text-slate-100 placeholder:text-[#637A70] focus:outline-none sm:text-sm"
+                  className="w-full bg-transparent py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none sm:text-sm"
                 />
               </label>
 
               {livePreview && (
                 <span
-                  className={`hidden shrink-0 rounded-md border border-[#24342C] bg-[#131D18] px-2 py-0.5 font-mono text-xs font-semibold tabular-nums md:inline-block ${livePreview.tone}`}
+                  className={`border-edge bg-panel hidden shrink-0 rounded-md border px-2 py-0.5 font-mono text-xs font-semibold tabular-nums md:inline-block ${livePreview.tone}`}
                 >
                   {livePreview.text}
                 </span>
@@ -458,7 +460,7 @@ export function OverviewView({
               <button
                 type="submit"
                 disabled={captureSubmitting || !captureInput.trim()}
-                className="bg-pine-500 hover:bg-pine-400 inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-[#F4F8F6] transition-colors disabled:opacity-40"
+                className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors disabled:opacity-40"
               >
                 {captureSubmitting ? (
                   <>
@@ -479,33 +481,33 @@ export function OverviewView({
             <button
               type="button"
               onClick={onOpenNewEvent}
-              className="inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-xs text-slate-400 transition-colors hover:border-[#24342C] hover:bg-[#16201C] hover:text-slate-200"
+              className="hover:border-edge hover:bg-hover inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-xs text-slate-400 transition-colors hover:text-slate-100"
             >
-              <Plus className="text-sage-300 h-3 w-3" />
+              <Plus className="text-accent h-3 w-3" />
               Compromisso
             </button>
             <button
               type="button"
               onClick={onOpenNewTask}
-              className="inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-xs text-slate-400 transition-colors hover:border-[#24342C] hover:bg-[#16201C] hover:text-slate-200"
+              className="hover:border-edge hover:bg-hover inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-xs text-slate-400 transition-colors hover:text-slate-100"
             >
-              <Plus className="text-sage-300 h-3 w-3" />
+              <Plus className="text-accent h-3 w-3" />
               Tarefa detalhada
             </button>
             <button
               type="button"
               onClick={onOpenNewTransaction}
-              className="inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-xs text-slate-400 transition-colors hover:border-[#24342C] hover:bg-[#16201C] hover:text-slate-200"
+              className="hover:border-edge hover:bg-hover inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-xs text-slate-400 transition-colors hover:text-slate-100"
             >
-              <Plus className="text-sage-300 h-3 w-3" />
+              <Plus className="text-accent h-3 w-3" />
               Lançamento completo
             </button>
             <button
               type="button"
               onClick={onOpenNewJob}
-              className="inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-xs text-slate-400 transition-colors hover:border-[#24342C] hover:bg-[#16201C] hover:text-slate-200"
+              className="hover:border-edge hover:bg-hover inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-xs text-slate-400 transition-colors hover:text-slate-100"
             >
-              <Briefcase className="text-sage-300 h-3 w-3" />
+              <Briefcase className="text-accent h-3 w-3" />
               Vaga manual
             </button>
           </div>
@@ -513,7 +515,7 @@ export function OverviewView({
           {captureError && (
             <p
               role="alert"
-              className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+              className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
             >
               {captureError}
             </p>
@@ -523,9 +525,9 @@ export function OverviewView({
 
       {/* Immediate Next Commitment Spotlight */}
       {nextSpotlightEvent && (
-        <div className="flex flex-col gap-3 rounded-xl border border-[#283C33] bg-[#16221D] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="border-edge bg-panel flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <span className="text-sage-300 shrink-0 rounded-md border border-[#293E34] bg-[#0F1714] px-2 py-1 font-mono text-xs font-semibold tabular-nums">
+            <span className="text-accent border-edge bg-well shrink-0 rounded-md border px-2 py-1 font-mono text-xs font-semibold tabular-nums">
               {nextSpotlightEvent.all_day
                 ? "HOJE"
                 : getEffectiveEventTimesForDay(
@@ -542,7 +544,7 @@ export function OverviewView({
                     nextSpotlightEvent.original_occurrence_date || referenceDate,
                   )
                 }
-                className="hover:text-sage-200 block w-full truncate text-left text-sm font-semibold text-slate-50 transition-colors"
+                className="hover:text-accent block w-full truncate text-left text-sm font-semibold text-slate-50 transition-colors"
               >
                 {nextSpotlightEvent.title}
               </button>
@@ -563,7 +565,7 @@ export function OverviewView({
                   nextSpotlightEvent.original_occurrence_date || referenceDate,
                 )
               }
-              className="bg-pine-500 hover:bg-pine-400 inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-[#F4F8F6] transition-colors"
+              className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
             >
               <Check className="h-3.5 w-3.5" />
               Concluir
@@ -578,7 +580,7 @@ export function OverviewView({
                     referenceDate,
                 })
               }
-              className="inline-flex items-center gap-1 rounded-lg border border-[#2A3D34] bg-[#111A16] px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-[#395246] hover:text-slate-100"
+              className="border-edge bg-well hover:bg-hover inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:text-slate-50"
             >
               <RotateCw className="h-3 w-3" />
               Reagendar
@@ -595,7 +597,7 @@ export function OverviewView({
           className="min-w-0 space-y-8 lg:col-span-7"
         >
           <div>
-            <div className="flex items-center justify-between gap-3 border-b border-[#212E28] pb-2.5">
+            <div className="border-hairline flex items-center justify-between gap-3 border-b pb-2.5">
               <div className="flex items-center gap-3">
                 <h2 className="text-sm font-semibold text-slate-200">
                   Roteiro de hoje
@@ -605,9 +607,9 @@ export function OverviewView({
                     <span>
                       {completedTodayEvents}/{totalTodayEvents}
                     </span>
-                    <span className="hidden h-1.5 w-14 overflow-hidden rounded-full bg-[#0D1411] sm:inline-block">
+                    <span className="bg-well hidden h-1.5 w-14 overflow-hidden rounded-full sm:inline-block">
                       <span
-                        className="bg-sage-400 block h-full rounded-full transition-all duration-200"
+                        className="bg-brand block h-full rounded-full transition-all duration-200"
                         style={{ width: `${todayCompletionPct}%` }}
                       />
                     </span>
@@ -617,7 +619,7 @@ export function OverviewView({
               <button
                 type="button"
                 onClick={onNavigateAgenda}
-                className="text-sage-300 hover:text-sage-200 inline-flex items-center gap-1 text-xs font-medium transition-colors"
+                className="text-accent hover:text-accent-hover inline-flex items-center gap-1 text-xs font-semibold transition-colors"
               >
                 Abrir Agenda
                 <ArrowRight className="h-3 w-3" />
@@ -634,18 +636,18 @@ export function OverviewView({
                 <button
                   type="button"
                   onClick={onOpenNewEvent}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#273830] bg-[#16201C] px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-[#1C2823]"
+                  className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors"
                 >
-                  <Plus className="text-sage-300 h-3.5 w-3.5" />
+                  <Plus className="text-accent h-3.5 w-3.5" />
                   Agendar compromisso
                 </button>
               </div>
             ) : (
-              <div className="divide-y divide-[#1D2823]">
+              <div className="divide-hairline divide-y">
                 {dueTodayJobFollowups.map((job) => (
                   <div
                     key={`job-${job.id}`}
-                    className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-[#17221D]"
+                    className="hover:bg-hover -mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors"
                   >
                     <button
                       type="button"
@@ -660,7 +662,7 @@ export function OverviewView({
                       </span>
                     </button>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <span className="rounded-md border border-[#273830] bg-[#18221E] px-2 py-0.5 text-[11px] text-[#A4BDB2]">
+                      <span className="border-tag-edge bg-tag text-tag-fg rounded-md border px-2 py-0.5 text-[11px]">
                         Vaga
                       </span>
                       {job.url && (
@@ -690,7 +692,7 @@ export function OverviewView({
                   return (
                     <div
                       key={`evt-${evt.id}`}
-                      className={`group -mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-[#17221D] ${
+                      className={`group hover:bg-hover -mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors ${
                         isDone ? "opacity-55" : ""
                       }`}
                     >
@@ -703,7 +705,7 @@ export function OverviewView({
                               ? `Reabrir ${evt.title}`
                               : `Concluir ${evt.title}`
                           }
-                          className="text-slate-400 hover:text-sage-300 shrink-0 rounded-md p-1 transition-colors"
+                          className="hover:text-accent shrink-0 rounded-md p-1 text-slate-400 transition-colors"
                         >
                           {isDone ? (
                             <CheckCircle2 className="h-4 w-4 text-emerald-400" />
@@ -717,7 +719,7 @@ export function OverviewView({
                           onClick={() => onEditEvent(evt, occDate)}
                           className="flex min-w-0 flex-1 items-baseline gap-3 text-left"
                         >
-                          <span className="text-sage-300 w-12 shrink-0 font-mono text-xs font-semibold tabular-nums">
+                          <span className="text-accent w-12 shrink-0 font-mono text-xs font-semibold tabular-nums">
                             {evt.all_day ? "Dia" : times.startTime}
                           </span>
                           <div className="min-w-0 flex-1">
@@ -743,7 +745,7 @@ export function OverviewView({
 
                       <div className="flex shrink-0 items-center gap-2">
                         {evt.is_routine && (
-                          <span className="hidden rounded-md border border-[#273830] bg-[#18221E] px-2 py-0.5 text-[11px] text-[#A4BDB2] sm:inline-block">
+                          <span className="border-tag-edge bg-tag text-tag-fg hidden rounded-md border px-2 py-0.5 text-[11px] sm:inline-block">
                             {evt.parent_event_id
                               ? "Ajustado"
                               : formatRecurrenceSummary(
@@ -763,7 +765,7 @@ export function OverviewView({
                             }
                             title="Reagendar compromisso"
                             aria-label={`Reagendar ${evt.title}`}
-                            className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-[#1E2B25] hover:text-slate-100"
+                            className="hover:bg-panel rounded-md p-1.5 text-slate-400 transition-colors hover:text-slate-100"
                           >
                             <RotateCw className="h-3.5 w-3.5" />
                           </button>
@@ -780,7 +782,7 @@ export function OverviewView({
                   return (
                     <div
                       key={`task-${task.id}`}
-                      className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-[#17221D]"
+                      className="hover:bg-hover -mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-2.5">
                         <button
@@ -794,7 +796,7 @@ export function OverviewView({
                             )
                           }
                           aria-label={`Concluir tarefa ${task.title}`}
-                          className="text-slate-400 hover:text-sage-300 shrink-0 rounded-md p-1 transition-colors"
+                          className="hover:text-accent shrink-0 rounded-md p-1 text-slate-400 transition-colors"
                         >
                           <Circle className="h-4 w-4" />
                         </button>
@@ -822,7 +824,7 @@ export function OverviewView({
                         className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] ${
                           isOverdue
                             ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
-                            : "border-[#273830] bg-[#18221E] text-[#A4BDB2]"
+                            : "border-tag-edge bg-tag text-tag-fg"
                         }`}
                       >
                         {isOverdue ? "Atrasada" : "Tarefa"}
@@ -836,18 +838,18 @@ export function OverviewView({
 
           {agenda.upcoming_events.length > 0 && (
             <div>
-              <div className="border-b border-[#212E28] pb-2.5">
+              <div className="border-hairline border-b pb-2.5">
                 <h2 className="text-sm font-semibold text-slate-200">
                   Próximos dias
                 </h2>
               </div>
-              <ul className="divide-y divide-[#1D2823]">
+              <ul className="divide-hairline divide-y">
                 {agenda.upcoming_events.slice(0, 5).map((evt) => (
                   <li key={evt.id}>
                     <button
                       type="button"
                       onClick={() => onEditEvent(evt)}
-                      className="-mx-2 flex w-full items-baseline justify-between gap-3 rounded-lg px-2 py-2.5 text-left text-xs transition-colors hover:bg-[#17221D]"
+                      className="hover:bg-hover -mx-2 flex w-full items-baseline justify-between gap-3 rounded-lg px-2 py-2.5 text-left text-xs transition-colors"
                     >
                       <span className="truncate font-medium text-slate-200">
                         {evt.title}
@@ -871,21 +873,21 @@ export function OverviewView({
         <div className="min-w-0 space-y-8 lg:col-span-5">
           {/* Pulso Financeiro */}
           <section aria-label="Pulso financeiro do mês">
-            <div className="flex items-center justify-between gap-2 border-b border-[#212E28] pb-2.5">
+            <div className="border-hairline flex items-center justify-between gap-2 border-b pb-2.5">
               <h2 className="text-sm font-semibold text-slate-200">
                 Pulso de {formatMonthYearBR(finance.month_start)}
               </h2>
               <button
                 type="button"
                 onClick={onNavigateFinance}
-                className="text-sage-300 hover:text-sage-200 inline-flex items-center gap-1 text-xs font-medium transition-colors"
+                className="text-accent hover:text-accent-hover inline-flex items-center gap-1 text-xs font-semibold transition-colors"
               >
                 Finanças
                 <ArrowRight className="h-3 w-3" />
               </button>
             </div>
 
-            <div className="divide-y divide-[#1D2823]">
+            <div className="divide-hairline divide-y">
               <div className="py-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-xs text-slate-400">Saldo do mês</span>
@@ -898,14 +900,14 @@ export function OverviewView({
                     {formatCurrencyBRL(monthBalance)}
                   </span>
                 </div>
-                <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#0D1411]">
+                <div className="bg-well mt-2.5 h-1.5 w-full overflow-hidden rounded-full">
                   <div
                     className={`h-full rounded-full transition-all duration-200 ${
                       expenseSharePct >= 90
                         ? "bg-rose-400"
                         : expenseSharePct >= 75
                           ? "bg-amber-400"
-                          : "bg-sage-400"
+                          : "bg-brand"
                     }`}
                     style={{ width: `${expenseSharePct}%` }}
                   />
@@ -957,21 +959,21 @@ export function OverviewView({
 
           {/* Radar de Vagas */}
           <section aria-label="Radar de vagas">
-            <div className="flex items-center justify-between gap-2 border-b border-[#212E28] pb-2.5">
+            <div className="border-hairline flex items-center justify-between gap-2 border-b pb-2.5">
               <h2 className="text-sm font-semibold text-slate-200">
                 Carreira & Vagas
               </h2>
               <button
                 type="button"
                 onClick={onNavigateJobs}
-                className="text-sage-300 hover:text-sage-200 inline-flex items-center gap-1 text-xs font-medium transition-colors"
+                className="text-accent hover:text-accent-hover inline-flex items-center gap-1 text-xs font-semibold transition-colors"
               >
                 Funil ({jobsSection.summary.total})
                 <ArrowRight className="h-3 w-3" />
               </button>
             </div>
 
-            <div className="divide-y divide-[#1D2823]">
+            <div className="divide-hairline divide-y">
               <div className="flex items-center justify-between py-2.5 text-xs">
                 <span className="text-slate-400">Processos em andamento</span>
                 <span className="font-mono font-semibold text-slate-200 tabular-nums">
@@ -987,7 +989,7 @@ export function OverviewView({
                     <button
                       type="button"
                       onClick={() => onEditJob(job)}
-                      className="-mx-2 flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-xs transition-colors hover:bg-[#17221D] hover:text-slate-50"
+                      className="hover:bg-hover -mx-2 flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-xs transition-colors hover:text-slate-50"
                     >
                       <div className="min-w-0">
                         <p className="truncate font-medium text-slate-200">
@@ -1012,37 +1014,37 @@ export function OverviewView({
           {/* Fila sem data */}
           {unscheduledBacklogTasks.length > 0 && (
             <section aria-label="Tarefas sem data">
-              <div className="flex items-center justify-between gap-2 border-b border-[#212E28] pb-2.5">
+              <div className="border-hairline flex items-center justify-between gap-2 border-b pb-2.5">
                 <h2 className="text-sm font-semibold text-slate-200">
                   Fila sem data
                 </h2>
                 <button
                   type="button"
                   onClick={onOpenNewTask}
-                  className="inline-flex items-center gap-1 text-xs text-slate-400 transition-colors hover:text-slate-200"
+                  className="inline-flex items-center gap-1 text-xs text-slate-400 transition-colors hover:text-slate-100"
                 >
                   <Plus className="h-3 w-3" />
                   Nova
                 </button>
               </div>
 
-              <ul className="divide-y divide-[#1D2823]">
+              <ul className="divide-hairline divide-y">
                 {unscheduledBacklogTasks.map((task) => (
                   <li
                     key={task.id}
-                    className="-mx-2 flex items-center justify-between gap-2 rounded-lg px-2 py-2 text-xs transition-colors hover:bg-[#17221D]"
+                    className="hover:bg-hover -mx-2 flex items-center justify-between gap-2 rounded-lg px-2 py-2 text-xs transition-colors"
                   >
                     <button
                       type="button"
                       onClick={() => onEditTask(task)}
-                      className="hover:text-sage-200 min-w-0 flex-1 truncate text-left text-slate-200"
+                      className="hover:text-accent min-w-0 flex-1 truncate text-left text-slate-200"
                     >
                       {task.title}
                     </button>
                     <button
                       type="button"
                       onClick={() => void onScheduleTaskToday(task)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#273830] bg-[#18221E] px-2 py-1 text-[11px] font-medium text-[#A4BDB2] transition-colors hover:border-[#395246] hover:text-slate-100"
+                      className="border-tag-edge bg-tag text-tag-fg hover:border-edge inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors hover:text-slate-50"
                     >
                       <CalendarPlus className="h-3 w-3" />
                       Hoje

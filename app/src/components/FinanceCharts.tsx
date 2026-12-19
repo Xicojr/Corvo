@@ -26,12 +26,12 @@ const MONTH_ABBR = [
 ];
 
 const FALLBACK_COLORS = [
-  "#7BC49A",
-  "#82B3AD",
-  "#C8A86E",
-  "#D97B73",
-  "#94A89B",
-  "#A9927D",
+  "#EE9B1B",
+  "#2B8CBE",
+  "#1B9E77",
+  "#D95F5F",
+  "#75889E",
+  "#B47B44",
 ];
 
 function formatMonthLabel(monthKey: string): string {
@@ -75,7 +75,7 @@ export function FinanceCharts({
           Evolução & distribuição ({months} meses)
         </h2>
 
-        <div className="bg-cover inline-flex items-center gap-0.5 rounded-lg border border-[#23322B] p-0.5">
+        <div className="bg-cover border-edge inline-flex items-center gap-0.5 rounded-lg border p-0.5">
           {[3, 6, 12].map((option) => (
             <button
               key={option}
@@ -83,8 +83,8 @@ export function FinanceCharts({
               onClick={() => onMonthsChange(option)}
               className={`rounded-md px-2.5 py-1 font-mono text-xs font-semibold transition-colors ${
                 months === option
-                  ? "bg-pine-600 text-[#F2F7F4]"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                  : "border border-transparent text-slate-400 hover:text-slate-100"
               }`}
             >
               {option}m
@@ -95,14 +95,14 @@ export function FinanceCharts({
 
       {loading && !analytics ? (
         <div className="grid gap-8 lg:grid-cols-2">
-          <div className="h-52 animate-pulse rounded-lg bg-slate-900/60" />
-          <div className="h-52 animate-pulse rounded-lg bg-slate-900/60" />
+          <div className="bg-well h-52 animate-pulse rounded-lg" />
+          <div className="bg-well h-52 animate-pulse rounded-lg" />
         </div>
       ) : (
         <div className="grid gap-8 lg:grid-cols-2">
-          {/* Open Monthly Comparison Chart (no outer card box) */}
+          {/* Monthly Comparison Chart */}
           <div>
-            <div className="mb-3 flex items-center justify-between gap-2 border-b border-[#212E28] pb-2">
+            <div className="border-hairline mb-3 flex items-center justify-between gap-2 border-b pb-2">
               <h3 className="text-xs font-medium text-slate-300">
                 Comparativo mensal
               </h3>
@@ -148,18 +148,18 @@ export function FinanceCharts({
                         key={point.month}
                         className="flex flex-col items-center gap-1.5"
                       >
-                        <div className="flex h-32 w-full items-end justify-center gap-1 border-b border-[#212E28] px-0.5 pb-1">
+                        <div className="border-hairline flex h-32 w-full items-end justify-center gap-1 border-b px-0.5 pb-1">
                           <div
                             title={`Receitas (${formatMonthLabel(point.month)}): ${formatCurrencyBRL(income)}`}
                             className={`w-full max-w-[14px] rounded-t-sm transition-all ${
-                              income > 0 ? "bg-emerald-400/85" : "bg-slate-800"
+                              income > 0 ? "bg-emerald-400/85" : "bg-hairline"
                             }`}
                             style={{ height: `${incomeHeight}%` }}
                           />
                           <div
                             title={`Despesas (${formatMonthLabel(point.month)}): ${formatCurrencyBRL(expense)}`}
                             className={`w-full max-w-[14px] rounded-t-sm transition-all ${
-                              expense > 0 ? "bg-rose-400/85" : "bg-slate-800"
+                              expense > 0 ? "bg-rose-400/85" : "bg-hairline"
                             }`}
                             style={{ height: `${expenseHeight}%` }}
                           />
@@ -188,21 +188,21 @@ export function FinanceCharts({
             )}
           </div>
 
-          {/* Open Category Breakdown (no outer card box) */}
+          {/* Category Breakdown */}
           <div>
-            <div className="mb-3 flex items-center justify-between gap-2 border-b border-[#212E28] pb-2">
+            <div className="border-hairline mb-3 flex items-center justify-between gap-2 border-b pb-2">
               <h3 className="text-xs font-medium text-slate-300">
                 Por categoria
               </h3>
 
-              <div className="bg-cover inline-flex items-center gap-0.5 rounded-md border border-slate-800 p-0.5">
+              <div className="bg-cover border-edge inline-flex items-center gap-0.5 rounded-md border p-0.5">
                 <button
                   type="button"
                   onClick={() => setBreakdownKind("expense")}
                   className={`rounded px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                     breakdownKind === "expense"
-                      ? "bg-[#261B1A] text-rose-300"
-                      : "text-slate-400 hover:text-slate-200"
+                      ? "bg-rose-500/15 text-rose-400"
+                      : "text-slate-400 hover:text-slate-100"
                   }`}
                 >
                   Despesas
@@ -212,8 +212,8 @@ export function FinanceCharts({
                   onClick={() => setBreakdownKind("income")}
                   className={`rounded px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                     breakdownKind === "income"
-                      ? "bg-pine-600 text-[#F2F7F4]"
-                      : "text-slate-400 hover:text-slate-200"
+                      ? "bg-emerald-500/15 text-emerald-400"
+                      : "text-slate-400 hover:text-slate-100"
                   }`}
                 >
                   Receitas
@@ -268,7 +268,7 @@ export function FinanceCharts({
                             </span>
                           </span>
                         </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0E1412]">
+                        <div className="bg-well h-1.5 w-full overflow-hidden rounded-full">
                           <div
                             className="h-full rounded-full transition-all"
                             style={{

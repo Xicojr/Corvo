@@ -16,19 +16,19 @@ export function CorvoMark({ className = "h-5 w-5" }: CorvoMarkProps) {
         width="21"
         height="21"
         rx="6"
-        fill="#111A16"
-        stroke="#263830"
+        fill="var(--t-panel)"
+        stroke="var(--t-edge)"
         strokeWidth="1.25"
       />
       <path
         d="M6.2 16.2L10.3 7.6H17.6L14.2 11.5H18.4L10.8 17.6L12.1 13.2H6.2Z"
-        fill="#245E4A"
+        fill="var(--t-brand)"
       />
       <path
         d="M10.3 7.6H17.6L14.2 11.5H8.5L10.3 7.6Z"
-        fill="#8ABFA8"
+        fill="var(--t-accent)"
       />
-      <circle cx="15.1" cy="9.2" r="0.85" fill="#0A100E" />
+      <circle cx="15.1" cy="9.2" r="0.9" fill="var(--t-panel)" />
     </svg>
   );
 }

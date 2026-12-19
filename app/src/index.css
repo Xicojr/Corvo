@@ -1,83 +1,232 @@
 @import "tailwindcss";
 
-@theme {
+:root,
+:root[data-theme="dark"] {
+  /* 4C Dark — Azul-Petróleo & Âmbar/Cobre */
+  --t-cover: #070c12;
+  --t-sheet: #0e1620;
+  --t-well: #0a1018;
+  --t-panel: #131e2b;
+  --t-hover: #172535;
+  --t-hairline: #1e2d3e;
+  --t-edge: #283c52;
+
+  /* Primary Amber CTA + Active Tab/Filter Tokens */
+  --t-brand: #ee9b1b;
+  --t-brand-hover: #f7ad38;
+  --t-brand-fg: #081018;
+  --t-brand-soft: #1a293a;
+  --t-brand-soft-fg: #f6f5f0;
+  --t-brand-soft-edge: #314964;
+  --t-accent: #f6b443;
+  --t-accent-hover: #fbd080;
+
+  /* Subtle Tag Surface */
+  --t-tag-bg: #15212f;
+  --t-tag-border: #26384d;
+  --t-tag-fg: #a9bacb;
+
+  /* Petrol-Tinted Neutral Scale (950 = deepest well, 50 = warm ivory ink) */
+  --t-slate-950: #0a1018;
+  --t-slate-900: #131e2b;
+  --t-slate-800: #1e2d3e;
+  --t-slate-700: #293d53;
+  --t-slate-600: #465c74;
+  --t-slate-500: #708398;
+  --t-slate-400: #93a2b2;
+  --t-slate-300: #bcc7d3;
+  --t-slate-200: #dce2e8;
+  --t-slate-100: #eeece5;
+  --t-slate-50: #f6f5f0;
+
+  /* High-Clarity Dark Semantic Accents */
+  --t-emerald-500: #10b981;
+  --t-emerald-400: #34d399;
+  --t-emerald-300: #6ee7b7;
+  --t-emerald-200: #a7f3d0;
+
+  --t-rose-500: #e11d48;
+  --t-rose-400: #fb7185;
+  --t-rose-300: #fda4af;
+  --t-rose-200: #fecdd3;
+
+  --t-amber-500: #ee9b1b;
+  --t-amber-400: #f6b443;
+  --t-amber-300: #fcd37d;
+  --t-amber-200: #fde6b3;
+
+  --t-sky-500: #0284c7;
+  --t-sky-400: #38bdf8;
+  --t-sky-300: #7dd3fc;
+  --t-sky-200: #bae6fd;
+
+  --t-selection-bg: rgba(238, 155, 27, 0.28);
+  --t-selection-fg: #f6f5f0;
+  --t-focus-ring: rgba(246, 180, 67, 0.72);
+  --t-scroll-track: #070c12;
+  --t-scroll-thumb: #213144;
+  --t-scroll-thumb-hover: #2f455e;
+}
+
+:root[data-theme="light"] {
+  /* 4C Light — Papel Quente & Petróleo / Âmbar Queimado */
+  --t-cover: #eae8e1;
+  --t-sheet: #faf8f3;
+  --t-well: #f1efe8;
+  --t-panel: #ffffff;
+  --t-hover: #eeebe2;
+  --t-hairline: #dad6cb;
+  --t-edge: #c4bfb2;
+
+  /* Burnished Copper-Amber CTA (WCAG AA >= 4.55:1 with crisp white text) */
+  --t-brand: #bc5904;
+  --t-brand-hover: #a14b02;
+  --t-brand-fg: #ffffff;
+  --t-brand-soft: #ffffff;
+  --t-brand-soft-fg: #0c1928;
+  --t-brand-soft-edge: #c5c0b3;
+  --t-accent: #b45309;
+  --t-accent-hover: #92400e;
+
+  /* Subtle Tag Surface on Warm Paper */
+  --t-tag-bg: #efeae0;
+  --t-tag-border: #cfc9bc;
+  --t-tag-fg: #344658;
+
+  /* Warm Paper -> Deep Petrol Navy Ink Scale */
+  --t-slate-950: #f1efe8;
+  --t-slate-900: #ffffff;
+  --t-slate-800: #dad6cb;
+  --t-slate-700: #c3beb1;
+  --t-slate-600: #8794a2;
+  --t-slate-500: #5c6c7d;
+  --t-slate-400: #485869;
+  --t-slate-300: #2b3c4e;
+  --t-slate-200: #1a2a3b;
+  --t-slate-100: #0f1e2e;
+  --t-slate-50: #0a1624;
+
+  /* High-Contrast Ink Semantic Accents for Light Paper */
+  --t-emerald-500: #0f7a52;
+  --t-emerald-400: #0c6b47;
+  --t-emerald-300: #09593b;
+  --t-emerald-200: #07472f;
+
+  --t-rose-500: #c81e3a;
+  --t-rose-400: #b91c1c;
+  --t-rose-300: #991b1b;
+  --t-rose-200: #7f1d1d;
+
+  --t-amber-500: #bc5904;
+  --t-amber-400: #b45309;
+  --t-amber-300: #9a4406;
+  --t-amber-200: #7c3505;
+
+  --t-sky-500: #0e7490;
+  --t-sky-400: #0e7490;
+  --t-sky-300: #155e75;
+  --t-sky-200: #164e63;
+
+  --t-selection-bg: rgba(188, 89, 4, 0.2);
+  --t-selection-fg: #0a1624;
+  --t-focus-ring: rgba(180, 83, 9, 0.65);
+  --t-scroll-track: #eae8e1;
+  --t-scroll-thumb: #c6c1b4;
+  --t-scroll-thumb-hover: #aca698;
+}
+
+@theme inline {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system,
     sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* 3A Dual-Tone Surfaces: Deep Pine Cover (#0A100E) + Matte Moss Sheet (#131A17) */
-  --color-cover: #0a100e;
-  --color-sheet: #131a17;
+  --color-cover: var(--t-cover);
+  --color-sheet: var(--t-sheet);
+  --color-well: var(--t-well);
+  --color-panel: var(--t-panel);
+  --color-hover: var(--t-hover);
+  --color-hairline: var(--t-hairline);
+  --color-edge: var(--t-edge);
 
-  /* Closed Forest-Pine Brand Accents (low saturation, non-neon) */
-  --color-pine-600: #1f5442;
-  --color-pine-500: #245e4a;
-  --color-pine-400: #2d725a;
-  --color-sage-400: #7bb39a;
-  --color-sage-300: #8abfa8;
-  --color-sage-200: #b6d8c8;
+  --color-brand: var(--t-brand);
+  --color-brand-hover: var(--t-brand-hover);
+  --color-brand-fg: var(--t-brand-fg);
+  --color-brand-soft: var(--t-brand-soft);
+  --color-brand-soft-fg: var(--t-brand-soft-fg);
+  --color-brand-soft-edge: var(--t-brand-soft-edge);
+  --color-accent: var(--t-accent);
+  --color-accent-hover: var(--t-accent-hover);
 
-  /* Botanical Moss-Slate Neutral Scale */
-  --color-slate-950: #0e1412;
-  --color-slate-900: #161f1b;
-  --color-slate-800: #202d27;
-  --color-slate-700: #2a3b33;
-  --color-slate-600: #3d5248;
-  --color-slate-500: #687f74;
-  --color-slate-400: #889e94;
-  --color-slate-300: #b2c5bc;
-  --color-slate-200: #d5e2db;
-  --color-slate-100: #e8efea;
-  --color-slate-50: #f3f7f4;
+  --color-tag: var(--t-tag-bg);
+  --color-tag-edge: var(--t-tag-border);
+  --color-tag-fg: var(--t-tag-fg);
 
-  /* Muted Organic Semantic Accents (zero neon) */
-  --color-emerald-500: #245e4a;
-  --color-emerald-400: #7bc49a;
-  --color-emerald-300: #9cd3b3;
-  --color-emerald-200: #c3e6d1;
+  /* Compatibility aliases */
+  --color-pine-600: var(--t-brand-soft);
+  --color-pine-500: var(--t-brand);
+  --color-pine-400: var(--t-brand-hover);
+  --color-sage-400: var(--t-accent);
+  --color-sage-300: var(--t-accent);
+  --color-sage-200: var(--t-accent-hover);
 
-  --color-rose-500: #b5544c;
-  --color-rose-400: #d97b73;
-  --color-rose-300: #e69d97;
-  --color-rose-200: #f2c3bf;
+  --color-slate-950: var(--t-slate-950);
+  --color-slate-900: var(--t-slate-900);
+  --color-slate-800: var(--t-slate-800);
+  --color-slate-700: var(--t-slate-700);
+  --color-slate-600: var(--t-slate-600);
+  --color-slate-500: var(--t-slate-500);
+  --color-slate-400: var(--t-slate-400);
+  --color-slate-300: var(--t-slate-300);
+  --color-slate-200: var(--t-slate-200);
+  --color-slate-100: var(--t-slate-100);
+  --color-slate-50: var(--t-slate-50);
 
-  --color-amber-500: #8f7240;
-  --color-amber-400: #c8a86e;
-  --color-amber-300: #dbc191;
-  --color-amber-200: #ebd9b6;
+  --color-emerald-500: var(--t-emerald-500);
+  --color-emerald-400: var(--t-emerald-400);
+  --color-emerald-300: var(--t-emerald-300);
+  --color-emerald-200: var(--t-emerald-200);
 
-  --color-sky-500: #2c5e5a;
-  --color-sky-400: #82b3ad;
-  --color-sky-300: #a2cac5;
-  --color-sky-200: #c7e1de;
+  --color-rose-500: var(--t-rose-500);
+  --color-rose-400: var(--t-rose-400);
+  --color-rose-300: var(--t-rose-300);
+  --color-rose-200: var(--t-rose-200);
+
+  --color-amber-500: var(--t-amber-500);
+  --color-amber-400: var(--t-amber-400);
+  --color-amber-300: var(--t-amber-300);
+  --color-amber-200: var(--t-amber-200);
+
+  --color-sky-500: var(--t-sky-500);
+  --color-sky-400: var(--t-sky-400);
+  --color-sky-300: var(--t-sky-300);
+  --color-sky-200: var(--t-sky-200);
 }
 
 @layer base {
   html {
-    color-scheme: dark;
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
     background-color: var(--color-sheet);
     color: var(--color-slate-100);
-    caret-color: var(--color-sage-300);
+    caret-color: var(--color-accent);
     text-underline-offset: 3px;
   }
 
   ::selection {
-    background-color: rgba(123, 179, 154, 0.26);
-    color: #f3f7f4;
+    background-color: var(--t-selection-bg);
+    color: var(--t-selection-fg);
   }
 
   select,
   option {
-    background-color: #0e1412;
-    color: #e8efea;
+    background-color: var(--t-panel);
+    color: var(--t-slate-100);
   }
 
   :focus-visible {
-    outline: 2px solid rgba(138, 191, 168, 0.65);
+    outline: 2px solid var(--t-focus-ring);
     outline-offset: 2px;
   }
 
@@ -87,16 +236,16 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: #0a100e;
+    background: var(--t-scroll-track);
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #22302a;
+    background: var(--t-scroll-thumb);
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #2f423a;
+    background: var(--t-scroll-thumb-hover);
   }
 }
 

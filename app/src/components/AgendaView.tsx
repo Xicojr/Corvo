@@ -682,8 +682,8 @@ export function AgendaView({
 
           <div className="flex flex-wrap items-center gap-2">
             {googleStatus && (
-              <span className="hidden items-center gap-1.5 rounded-lg border border-[#23322B] bg-[#0F1613] px-2.5 py-1.5 text-xs text-slate-400 md:inline-flex">
-                <CloudCog className="text-sage-300 h-3.5 w-3.5" />
+              <span className="border-hairline bg-well hidden items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs text-slate-400 md:inline-flex">
+                <CloudCog className="text-accent h-3.5 w-3.5" />
                 Google Calendar:{" "}
                 {googleStatus.configured ? "Conectado" : "Pronto"}
               </span>
@@ -695,9 +695,9 @@ export function AgendaView({
                   viewMode === "day" ? selectedDay : highlightedDate || today,
                 )
               }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#273830] bg-[#16201C] px-3.5 py-2 text-xs font-semibold text-slate-200 transition-colors hover:border-[#364D42] hover:bg-[#1C2823]"
+              className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold text-slate-200 transition-colors"
             >
-              <Plus className="text-sage-300 h-4 w-4" />
+              <Plus className="text-accent h-4 w-4" />
               Nova tarefa
             </button>
             <button
@@ -707,7 +707,7 @@ export function AgendaView({
                   viewMode === "day" ? selectedDay : highlightedDate || today,
                 )
               }
-              className="bg-pine-500 hover:bg-pine-400 inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-[#F4F8F6] transition-colors"
+              className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors"
             >
               <Plus className="h-4 w-4" />
               Novo compromisso
@@ -720,15 +720,15 @@ export function AgendaView({
             <div
               role="group"
               aria-label="Modo de visualização da agenda"
-              className="bg-cover inline-flex items-center gap-0.5 rounded-lg border border-[#23322B] p-0.5"
+              className="bg-cover border-edge inline-flex items-center gap-0.5 rounded-lg border p-0.5"
             >
               <button
                 type="button"
                 onClick={() => setViewMode("day")}
                 className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                   viewMode === "day"
-                    ? "bg-pine-600 text-[#F2F7F4]"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                    : "border border-transparent text-slate-400 hover:text-slate-100"
                 }`}
               >
                 <ListTodo className="h-3.5 w-3.5" />
@@ -739,8 +739,8 @@ export function AgendaView({
                 onClick={() => setViewMode("week")}
                 className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                   viewMode === "week"
-                    ? "bg-pine-600 text-[#F2F7F4]"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                    : "border border-transparent text-slate-400 hover:text-slate-100"
                 }`}
               >
                 <Columns3 className="h-3.5 w-3.5" />
@@ -748,7 +748,7 @@ export function AgendaView({
               </button>
             </div>
 
-            <div className="bg-cover inline-flex items-center gap-0.5 rounded-lg border border-[#23322B] p-0.5">
+            <div className="bg-cover border-edge inline-flex items-center gap-0.5 rounded-lg border p-0.5">
               {(
                 [
                   { id: "all", label: "Todos" },
@@ -762,8 +762,8 @@ export function AgendaView({
                   onClick={() => onItemFilterChange(f.id)}
                   className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                     itemFilter === f.id
-                      ? "bg-[#18251F] text-slate-50 shadow-[inset_0_0_0_1px_#2A3E35]"
-                      : "text-slate-400 hover:text-slate-200"
+                      ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                      : "border border-transparent text-slate-400 hover:text-slate-100"
                   }`}
                 >
                   {f.label}
@@ -775,7 +775,7 @@ export function AgendaView({
       </header>
 
       {/* Range / Day Header & Controls */}
-      <div className="relative flex flex-wrap items-center justify-between gap-3 border-y border-[#212E28] py-2.5">
+      <div className="border-hairline relative flex flex-wrap items-center justify-between gap-3 border-y py-2.5">
         {viewMode === "day" ? (
           <>
             <div className="flex flex-wrap items-center gap-2">
@@ -784,7 +784,7 @@ export function AgendaView({
                 onClick={() => navigateSelectedDay(addDaysIsoDate(selectedDay, -1))}
                 aria-label="Dia anterior"
                 title="Dia anterior"
-                className="rounded-lg border border-[#24332C] bg-[#0D1411] p-2 text-slate-300 transition-colors hover:border-[#344A40] hover:text-slate-50"
+                className="border-edge bg-well hover:bg-hover rounded-lg border p-2 text-slate-300 transition-colors hover:text-slate-50"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -796,13 +796,13 @@ export function AgendaView({
                   setPickerOpen((prev) => !prev);
                   window.setTimeout(() => datePickerRef.current?.focus(), 40);
                 }}
-                className="hover:border-sage-400/55 inline-flex items-center gap-2 rounded-lg border border-[#24332C] bg-[#0D1411] px-3.5 py-2 font-mono text-xs font-semibold text-slate-100 transition-colors sm:text-sm"
+                className="hover:border-accent/60 border-edge bg-well inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 font-mono text-xs font-semibold text-slate-100 transition-colors sm:text-sm"
                 title="Selecionar uma data"
               >
-                <Calendar className="text-sage-300 h-4 w-4" />
+                <Calendar className="text-accent h-4 w-4" />
                 <span className="tabular-nums">{formatDateBR(selectedDay)}</span>
                 {selectedDay === today && (
-                  <span className="rounded border border-[#2A4236] bg-[#17261F] px-1.5 py-0.5 font-sans text-[10px] font-semibold text-emerald-300">
+                  <span className="rounded border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-emerald-300">
                     Hoje
                   </span>
                 )}
@@ -813,7 +813,7 @@ export function AgendaView({
                 onClick={() => navigateSelectedDay(addDaysIsoDate(selectedDay, 1))}
                 aria-label="Próximo dia"
                 title="Próximo dia"
-                className="rounded-lg border border-[#24332C] bg-[#0D1411] p-2 text-slate-300 transition-colors hover:border-[#344A40] hover:text-slate-50"
+                className="border-edge bg-well hover:bg-hover rounded-lg border p-2 text-slate-300 transition-colors hover:text-slate-50"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -822,7 +822,7 @@ export function AgendaView({
                 <button
                   type="button"
                   onClick={() => navigateSelectedDay(today)}
-                  className="bg-pine-500 hover:bg-pine-400 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-[#F4F8F6] transition-colors"
+                  className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Ir para hoje
@@ -842,7 +842,7 @@ export function AgendaView({
                 onClick={() => onShiftWeek(-7)}
                 aria-label="Semana anterior"
                 title="Semana anterior"
-                className="rounded-lg border border-[#24332C] bg-[#0D1411] p-2 text-slate-300 transition-colors hover:border-[#344A40] hover:text-slate-50"
+                className="border-edge bg-well hover:bg-hover rounded-lg border p-2 text-slate-300 transition-colors hover:text-slate-50"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -853,10 +853,10 @@ export function AgendaView({
                   setPickerOpen((prev) => !prev);
                   window.setTimeout(() => datePickerRef.current?.focus(), 40);
                 }}
-                className="hover:border-sage-400/55 inline-flex items-center gap-2 rounded-lg border border-[#24332C] bg-[#0D1411] px-3.5 py-2 text-xs font-semibold text-slate-100 transition-colors sm:text-sm"
+                className="hover:border-accent/60 border-edge bg-well inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold text-slate-100 transition-colors sm:text-sm"
                 title="Clique para selecionar uma data e exibir a semana"
               >
-                <Calendar className="text-sage-300 h-4 w-4" />
+                <Calendar className="text-accent h-4 w-4" />
                 <span>
                   {formatWeekRangeLabel(visibleRange.start, visibleRange.end)}
                 </span>
@@ -867,7 +867,7 @@ export function AgendaView({
                 onClick={() => onShiftWeek(7)}
                 aria-label="Próxima semana"
                 title="Próxima semana"
-                className="rounded-lg border border-[#24332C] bg-[#0D1411] p-2 text-slate-300 transition-colors hover:border-[#344A40] hover:text-slate-50"
+                className="border-edge bg-well hover:bg-hover rounded-lg border p-2 text-slate-300 transition-colors hover:text-slate-50"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -877,8 +877,8 @@ export function AgendaView({
                 onClick={handleResetCurrentWeekClick}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
                   isViewingCurrentWeek
-                    ? "border border-[#24332C] bg-[#0D1411] text-slate-400 hover:text-slate-200"
-                    : "bg-pine-500 hover:bg-pine-400 text-[#F4F8F6]"
+                    ? "border-edge bg-well border text-slate-400 hover:text-slate-100"
+                    : "bg-brand hover:bg-brand-hover text-brand-fg font-bold"
                 }`}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -893,7 +893,7 @@ export function AgendaView({
         )}
 
         {pickerOpen && (
-          <div className="corvo-surface-enter absolute top-full left-0 z-40 mt-2 w-72 rounded-xl border border-[#293D34] bg-[#0D1411] p-3.5 shadow-[0_18px_40px_rgba(0,0,0,0.6)]">
+          <div className="corvo-surface-enter border-edge bg-panel absolute top-full left-0 z-40 mt-2 w-72 rounded-xl border p-3.5 shadow-[0_18px_40px_rgba(0,0,0,0.4)]">
             <label className="mb-1.5 block text-xs font-semibold text-slate-200">
               Ir para data:
             </label>
@@ -911,12 +911,12 @@ export function AgendaView({
                     setPickerOpen(false);
                   }
                 }}
-                className="focus:border-sage-400 flex-1 rounded-lg border border-[#273830] bg-[#131C18] px-3 py-2 font-mono text-xs text-slate-100 focus:outline-none"
+                className="focus:border-accent border-edge bg-well flex-1 rounded-lg border px-3 py-2 font-mono text-xs text-slate-100 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setPickerOpen(false)}
-                className="rounded-lg border border-[#273830] px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-[#17221D]"
+                className="border-edge hover:bg-hover rounded-lg border px-3 py-2 text-xs font-semibold text-slate-300"
               >
                 Fechar
               </button>
@@ -927,8 +927,8 @@ export function AgendaView({
 
       {/* Main Agenda Surface: Vertical Day List OR Weekly Kanban */}
       {loading && events.length === 0 && tasks.length === 0 ? (
-        <div className="flex items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/60 py-16">
-          <div className="h-7 w-7 animate-spin rounded-full border-2 border-slate-700 border-t-sky-400" />
+        <div className="border-hairline bg-well flex items-center justify-center rounded-2xl border py-16">
+          <div className="border-t-accent h-7 w-7 animate-spin rounded-full border-2 border-slate-700" />
         </div>
       ) : viewMode === "day" ? (
         <div className="space-y-3">
@@ -948,10 +948,10 @@ export function AgendaView({
                   onClick={() => navigateSelectedDay(dayIso)}
                   className={`flex flex-col items-center justify-center rounded-lg px-1 py-2 text-center transition-colors ${
                     isDaySelected
-                      ? "bg-pine-600 font-bold text-[#F2F7F4]"
+                      ? "bg-brand text-brand-fg font-bold"
                       : isDayToday
-                        ? "border border-[#293D34] bg-[#17221E] text-sage-300 hover:bg-[#1C2A24]"
-                        : "text-slate-300 hover:bg-[#17211D]"
+                        ? "border-edge bg-panel text-accent hover:bg-hover border"
+                        : "hover:bg-hover text-slate-300"
                   }`}
                 >
                   <span className="text-[10px] uppercase opacity-80">
@@ -965,8 +965,8 @@ export function AgendaView({
                       dayTotal === 0
                         ? "bg-transparent"
                         : isDaySelected
-                          ? "bg-slate-950"
-                          : "bg-sky-400"
+                          ? "bg-current opacity-85"
+                          : "bg-accent"
                     }`}
                   />
                 </button>
@@ -974,11 +974,11 @@ export function AgendaView({
             })}
           </div>
 
-          {/* Full-width vertical list with reliable Touch + Mouse Swipe AND 1-click buttons (Flat Editorial Hairlines) */}
-          <div className="divide-y divide-[#1D2823] border-y border-[#212E28]">
+          {/* Full-width vertical list with reliable Touch + Mouse Swipe AND 1-click buttons */}
+          <div className="divide-hairline border-hairline divide-y border-y">
             {selectedDayColData.events.length === 0 &&
             selectedDayColData.tasks.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 py-10 text-center">
+              <div className="border-hairline flex flex-col items-center justify-center rounded-xl border border-dashed py-10 text-center">
                 <p className="text-sm font-medium text-slate-300">
                   Dia livre em {formatDateBR(selectedDay)}
                 </p>
@@ -989,7 +989,7 @@ export function AgendaView({
                   <button
                     type="button"
                     onClick={() => onOpenNewEvent(selectedDay)}
-                    className="bg-pine-500 hover:bg-pine-400 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-[#F4F8F6]"
+                    className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Novo evento
@@ -997,7 +997,7 @@ export function AgendaView({
                   <button
                     type="button"
                     onClick={() => onOpenNewTask(selectedDay)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                    className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold text-slate-200"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Nova tarefa
@@ -1094,7 +1094,7 @@ export function AgendaView({
                         } ${
                           isDone
                             ? "opacity-60"
-                            : "hover:bg-[#17211D]"
+                            : "hover:bg-hover"
                         }`}
                       >
                         <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -1263,7 +1263,7 @@ export function AgendaView({
                         } ${
                           isDone
                             ? "opacity-60"
-                            : "hover:bg-[#17211D]"
+                            : "hover:bg-hover"
                         }`}
                       >
                         <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -1384,20 +1384,20 @@ export function AgendaView({
                 onDrop={(e) => handleDropOnDay(e, dayIso)}
                 className={`flex min-h-[340px] w-[250px] shrink-0 snap-start flex-col rounded-xl border transition-colors ${
                   isDropTarget
-                    ? "border-sage-300 bg-[#17261F] ring-1 ring-sage-300/40"
+                    ? "border-accent bg-hover ring-accent/40 ring-1"
                     : isToday
-                      ? "border-[#2D473B] bg-[#15201B]"
+                      ? "border-accent/55 bg-panel"
                       : isSelected
-                        ? "border-sage-400/55 bg-[#131D18]"
-                        : "border-[#1F2C26] bg-[#0F1613]"
+                        ? "border-accent/45 bg-panel"
+                        : "border-hairline bg-well"
                 }`}
               >
                 {/* Day Column Header */}
-                <div className="flex items-center justify-between border-b border-[#1D2A24] px-3 py-2.5">
+                <div className="border-hairline flex items-center justify-between border-b px-3 py-2.5">
                   <div className="flex items-center gap-2">
                     <span
                       className={`text-xs font-bold uppercase ${
-                        isToday ? "text-emerald-400" : "text-slate-200"
+                        isToday ? "text-accent" : "text-slate-200"
                       }`}
                     >
                       {weekdayShort}
@@ -1406,7 +1406,7 @@ export function AgendaView({
                       {dayMonth}
                     </span>
                     {isToday && (
-                      <span className="rounded border border-[#2B4338] bg-[#182921] px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                      <span className="bg-brand text-brand-fg rounded px-1.5 py-0.5 text-[10px] font-bold">
                         Hoje
                       </span>
                     )}
@@ -1414,7 +1414,7 @@ export function AgendaView({
 
                   <div className="flex items-center gap-1">
                     {totalItems > 0 && (
-                      <span className="rounded bg-[#18241E] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-400 tabular-nums">
+                      <span className="bg-tag text-tag-fg rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums">
                         {totalItems}
                       </span>
                     )}
@@ -1423,7 +1423,7 @@ export function AgendaView({
                       onClick={() => onOpenNewEvent(dayIso)}
                       title={`Novo evento em ${formatDateBR(dayIso)}`}
                       aria-label={`Novo evento em ${formatDateBR(dayIso)}`}
-                      className="hover:text-sage-300 rounded-md p-1 text-slate-400 transition-colors hover:bg-[#192620]"
+                      className="hover:text-accent hover:bg-hover rounded-md p-1 text-slate-400 transition-colors"
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </button>
@@ -1466,8 +1466,8 @@ export function AgendaView({
                             onClick={() => onEditEvent(evt, occDate)}
                             className={`group relative cursor-pointer rounded-lg border p-2.5 transition-colors ${
                               isDone
-                                ? "border-slate-800/80 bg-[#0F1512]/80 opacity-65"
-                                : "border-[#24332C] bg-[#16201C] hover:border-sage-400/50"
+                                ? "border-hairline bg-well/70 opacity-65"
+                                : "border-edge bg-panel hover:border-accent/60"
                             }`}
                           >
                             <div className="flex items-start justify-between gap-1.5">
@@ -1593,8 +1593,8 @@ export function AgendaView({
                             onClick={() => onEditTask(task, occDate)}
                             className={`group relative cursor-pointer rounded-xl border p-2.5 transition-colors ${
                               isDone
-                                ? "border-slate-800 bg-slate-950/50 opacity-70"
-                                : "border-slate-700/80 bg-slate-950/80 hover:border-amber-400/50"
+                                ? "border-hairline bg-well/60 opacity-70"
+                                : "border-edge bg-panel hover:border-accent/60"
                             }`}
                           >
                             <div className="flex items-start justify-between gap-1.5">
@@ -1684,10 +1684,10 @@ export function AgendaView({
       )}
 
       {/* Open Unscheduled Tasks & Backlog Section (No Outer Nested Card Box) */}
-      <section className="space-y-3.5 border-t border-[#212E28] pt-6">
+      <section className="border-hairline space-y-3.5 border-t pt-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2.5">
-            <Inbox className="text-sage-300 h-4 w-4" />
+            <Inbox className="text-accent h-4 w-4" />
             <h2 className="text-sm font-semibold text-slate-200">
               Atividades sem data ({unscheduledTasks.length})
             </h2>
@@ -1702,15 +1702,15 @@ export function AgendaView({
           <button
             type="button"
             onClick={() => onOpenNewTask("")}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#273830] bg-[#16201C] px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:border-[#364E43] hover:bg-[#1B2822]"
+            className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors"
           >
-            <Plus className="text-sage-300 h-3.5 w-3.5" />
+            <Plus className="text-accent h-3.5 w-3.5" />
             Nova sem data
           </button>
         </div>
 
         {staleUnscheduledTasks.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
               <span>
@@ -1750,8 +1750,8 @@ export function AgendaView({
                 onClick={() => setBacklogFilter(opt.id)}
                 className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
                   backlogFilter === opt.id
-                    ? "bg-pine-600 text-[#F2F7F4]"
-                    : "text-slate-400 hover:bg-[#17221D] hover:text-slate-200"
+                    ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                    : "hover:bg-hover border border-transparent text-slate-400 hover:text-slate-100"
                 }`}
               >
                 {opt.label}
@@ -1788,10 +1788,10 @@ export function AgendaView({
                   onClick={() => onEditTask(task)}
                   className={`group flex cursor-pointer flex-col justify-between gap-2.5 rounded-xl border p-3 transition-colors ${
                     isDone
-                      ? "border-[#1E2B25] bg-[#0E1512] opacity-65"
+                      ? "border-hairline bg-well/65 opacity-65"
                       : isStale
                         ? "border-rose-500/35 bg-rose-500/5 hover:border-rose-400/60"
-                        : "border-[#23322B] bg-[#0F1613] hover:border-sage-400/50"
+                        : "border-edge bg-panel hover:border-accent/60"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -1803,7 +1803,7 @@ export function AgendaView({
                           onToggleTaskDone(task);
                         }}
                         aria-label={`Alternar status de ${task.title}`}
-                        className="hover:text-sage-300 mt-0.5 shrink-0 text-slate-400"
+                        className="hover:text-accent mt-0.5 shrink-0 text-slate-400"
                       >
                         {isDone ? (
                           <CheckCircle2 className="h-4 w-4 text-emerald-400" />
@@ -1851,7 +1851,7 @@ export function AgendaView({
                         )
                       )}
                       {task.is_routine && (
-                        <Repeat className="text-sage-300 h-3 w-3" />
+                        <Repeat className="text-accent h-3 w-3" />
                       )}
                     </div>
 
@@ -1862,7 +1862,7 @@ export function AgendaView({
                           e.stopPropagation();
                           onMoveTaskToDay(task, today);
                         }}
-                        className="rounded-md border border-[#273830] bg-[#17231E] px-2 py-0.5 text-[10px] font-semibold text-[#A4BDB2] transition-colors hover:border-sage-400/50 hover:text-slate-100"
+                        className="border-tag-edge bg-tag text-tag-fg hover:border-accent/55 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors hover:text-slate-50"
                       >
                         Alocar hoje
                       </button>

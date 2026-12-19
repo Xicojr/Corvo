@@ -9,9 +9,12 @@ import {
   FolderKanban,
   LayoutDashboard,
   LogOut,
+  Monitor,
+  Moon,
   Plus,
   RefreshCw,
   Search,
+  Sun,
   Wallet,
 } from "lucide-react";
 
@@ -44,6 +47,12 @@ import {
 } from "./lib/formatters";
 import { getQueuedMutationsCount } from "./lib/offlineStore";
 import type { SuggestedSlot } from "./lib/smartReschedule";
+import {
+  applyThemePreference,
+  getStoredThemePreference,
+  nextThemePreference,
+  type ThemePreference,
+} from "./lib/theme";
 import {
   agendaApi,
   authApi,
@@ -125,6 +134,12 @@ const TABS: Array<{
   },
 ];
 
+const THEME_LABELS: Record<ThemePreference, string> = {
+  dark: "Escuro (Petróleo & Cobre)",
+  light: "Claro (Papel & Petróleo)",
+  system: "Automático (Sistema)",
+};
+
 const EMPTY_JOB_SUMMARY: JobFunnelSummary = {
   total: 0,
   saved: 0,
@@ -144,6 +159,9 @@ const EMPTY_SUMMARY: FinancialSummary = {
 };
 
 export function App() {
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
+    getStoredThemePreference(),
+  );
   const [authChecked, setAuthChecked] = useState(false);
   const [authEnabled, setAuthEnabled] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
@@ -213,6 +231,23 @@ export function App() {
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [defaultTaskDate, setDefaultTaskDate] = useState<string | null>(null);
+
+  useEffect(() => {
+    applyThemePreference(themePreference);
+    if (themePreference !== "system" || typeof window === "undefined") {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const onChange = () => {
+      applyThemePreference("system");
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [themePreference]);
+
+  const handleCycleTheme = useCallback(() => {
+    setThemePreference((prev) => nextThemePreference(prev));
+  }, []);
 
   useEffect(() => {
     const handler = (event: Event) => {
@@ -444,12 +479,21 @@ export function App() {
         setActiveTab("jobs");
       } else if (e.key.toLowerCase() === "r") {
         void refreshActiveTab(activeTab, true);
+      } else if (e.key.toLowerCase() === "t") {
+        handleCycleTheme();
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTab, anyModalOpen, authChecked, authenticated, refreshActiveTab]);
+  }, [
+    activeTab,
+    anyModalOpen,
+    authChecked,
+    authenticated,
+    handleCycleTheme,
+    refreshActiveTab,
+  ]);
 
   const handleSyncOfflineNow = useCallback(async () => {
     if (syncingOffline) {
@@ -920,7 +964,7 @@ export function App() {
   if (!authChecked) {
     return (
       <div className="bg-sheet flex min-h-screen items-center justify-center text-slate-100">
-        <div className="border-t-sage-300 h-7 w-7 animate-spin rounded-full border-2 border-slate-700" />
+        <div className="border-t-accent h-7 w-7 animate-spin rounded-full border-2 border-slate-700" />
       </div>
     );
   }
@@ -953,17 +997,24 @@ export function App() {
   const mainContainerWidth =
     activeTab === "agenda" ? "max-w-[1380px]" : "max-w-6xl";
 
+  const ThemeIcon =
+    themePreference === "light"
+      ? Sun
+      : themePreference === "system"
+        ? Monitor
+        : Moon;
+
   return (
-    <div className="bg-sheet flex min-h-screen flex-col text-slate-100">
+    <div className="bg-sheet flex min-h-screen flex-col text-slate-100 transition-colors duration-150">
       <a
         href="#main-content"
-        className="bg-pine-500 sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:px-3.5 focus:py-2 focus:text-xs focus:font-bold focus:text-slate-50"
+        className="bg-brand text-brand-fg sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:px-3.5 focus:py-2 focus:text-xs focus:font-bold"
       >
         Pular para o conteúdo
       </a>
 
-      {/* Unified Horizontal Command Rail (Replaces the 224px Legacy Left Sidebar) */}
-      <header className="bg-cover sticky top-0 z-30 border-b border-[#1D2923]">
+      {/* Unified Horizontal Command Rail (4C Dual-Theme: Petrol & Paper) */}
+      <header className="bg-cover border-hairline sticky top-0 z-30 border-b transition-colors duration-150">
         <div className="mx-auto flex h-13 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           {/* Left: Authored Corvo Mark + Horizontal Workspace Tabs */}
           <div className="flex min-w-0 items-center gap-3 lg:gap-5">
@@ -984,7 +1035,7 @@ export function App() {
 
             <span
               aria-hidden="true"
-              className="hidden h-4 w-px bg-[#202E27] md:block"
+              className="bg-hairline hidden h-4 w-px md:block"
             />
 
             {/* Mobile Current Surface Title */}
@@ -1016,13 +1067,13 @@ export function App() {
                       onClick={() => setActiveTab(tab.id)}
                       className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-150 ${
                         selected
-                          ? "bg-[#16221D] text-slate-50 shadow-[inset_0_0_0_1px_#293D34]"
-                          : "text-slate-400 hover:bg-[#111A16] hover:text-slate-200"
+                          ? "bg-panel border-edge border text-slate-50"
+                          : "hover:bg-hover/70 border border-transparent text-slate-400 hover:text-slate-100"
                       }`}
                     >
                       <Icon
                         className={`h-3.5 w-3.5 ${
-                          selected ? "text-sage-300" : "opacity-80"
+                          selected ? "text-accent" : "opacity-80"
                         }`}
                       />
                       <span>{tab.label}</span>
@@ -1030,8 +1081,8 @@ export function App() {
                         <span
                           className={`rounded px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums ${
                             selected
-                              ? "bg-pine-600/80 text-[#E6F4ED]"
-                              : "bg-[#15201B] text-slate-400"
+                              ? "bg-brand text-brand-fg font-bold"
+                              : "bg-tag text-tag-fg"
                           }`}
                         >
                           {badgeCount}
@@ -1041,7 +1092,7 @@ export function App() {
                     {selected && (
                       <span
                         aria-hidden="true"
-                        className="bg-sage-300 absolute inset-x-2.5 bottom-0 h-[2px] rounded-t-full"
+                        className="bg-accent absolute inset-x-2.5 bottom-0 h-[2px] rounded-t-full"
                       />
                     )}
                   </div>
@@ -1050,20 +1101,20 @@ export function App() {
             </nav>
           </div>
 
-          {/* Right: Global Capture Launcher (Ctrl+K), Live Balance & System Controls */}
+          {/* Right: Global Capture Launcher (Ctrl+K), Live Balance, Theme & System Controls */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setCommandOpen(true)}
               aria-label="Abrir captura rápida e comandos (Ctrl+K)"
-              className="hover:border-sage-400/50 inline-flex items-center gap-2.5 rounded-lg border border-[#24332C] bg-[#101815] px-2.5 py-1.5 text-xs text-slate-300 transition-colors hover:bg-[#141F1B] hover:text-slate-100 sm:px-3"
+              className="border-edge bg-panel hover:border-accent/60 hover:bg-hover inline-flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-xs text-slate-300 transition-colors hover:text-slate-50 sm:px-3"
             >
-              <Search className="text-sage-300 h-3.5 w-3.5 shrink-0" />
+              <Search className="text-accent h-3.5 w-3.5 shrink-0" />
               <span className="hidden text-slate-400 sm:inline">
                 Capturar ou ir para…
               </span>
               <span className="text-xs font-medium sm:hidden">Capturar</span>
-              <kbd className="hidden items-center gap-0.5 rounded border border-[#273830] bg-[#0A100E] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 lg:inline-flex">
+              <kbd className="border-edge bg-well hidden items-center gap-0.5 rounded border px-1.5 py-0.5 font-mono text-[10px] text-slate-400 lg:inline-flex">
                 <Command className="h-2.5 w-2.5" />K
               </kbd>
             </button>
@@ -1073,7 +1124,7 @@ export function App() {
                 type="button"
                 onClick={() => setActiveTab("finance")}
                 title="Abrir Finanças"
-                className="hidden items-baseline gap-1.5 rounded-lg border border-transparent px-2.5 py-1.5 text-xs transition-colors hover:border-[#24332C] hover:bg-[#121B17] xl:inline-flex"
+                className="hover:border-edge hover:bg-hover hidden items-baseline gap-1.5 rounded-lg border border-transparent px-2.5 py-1.5 text-xs transition-colors xl:inline-flex"
               >
                 <span className="text-slate-500 capitalize">
                   {headerMonthLabel ?? "Saldo"}
@@ -1090,13 +1141,23 @@ export function App() {
             )}
 
             <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={handleCycleTheme}
+                aria-label={`Alternar tema — atual: ${THEME_LABELS[themePreference]}`}
+                title={`Tema: ${THEME_LABELS[themePreference]} (T)`}
+                className="hover:bg-hover rounded-lg p-1.5 text-slate-400 transition-colors hover:text-slate-50"
+              >
+                <ThemeIcon className="text-accent h-3.5 w-3.5" />
+              </button>
+
               {installPrompt && (
                 <button
                   type="button"
                   onClick={handleInstallPwa}
                   aria-label="Instalar aplicativo"
                   title="Instalar aplicativo"
-                  className="text-sage-300 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors hover:bg-[#141E1A]"
+                  className="text-accent hover:bg-hover inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span className="hidden lg:inline">App</span>
@@ -1109,7 +1170,7 @@ export function App() {
                 disabled={refreshing}
                 aria-label="Atualizar dados (R)"
                 title="Atualizar dados (R)"
-                className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-[#141E1A] hover:text-slate-100 disabled:opacity-50"
+                className="hover:bg-hover rounded-lg p-1.5 text-slate-400 transition-colors hover:text-slate-50 disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -1123,7 +1184,7 @@ export function App() {
                     onClick={() => setSecurityModalOpen(true)}
                     aria-label="Segurança e Biometria"
                     title="Segurança e Biometria"
-                    className="text-sage-300 rounded-lg p-1.5 transition-colors hover:bg-[#141E1A]"
+                    className="text-accent hover:bg-hover rounded-lg p-1.5 transition-colors"
                   >
                     <Fingerprint className="h-3.5 w-3.5" />
                   </button>
@@ -1132,7 +1193,7 @@ export function App() {
                     onClick={() => void handleLogout()}
                     aria-label="Sair"
                     title="Sair"
-                    className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-[#141E1A] hover:text-rose-300"
+                    className="hover:bg-hover rounded-lg p-1.5 text-slate-400 transition-colors hover:text-rose-400"
                   >
                     <LogOut className="h-3.5 w-3.5" />
                   </button>
@@ -1143,7 +1204,7 @@ export function App() {
         </div>
       </header>
 
-      {/* Full-Width Matte Moss Workspace Sheet (#131A17) */}
+      {/* Full-Width Workspace Sheet */}
       <div className="min-w-0 flex-1 pb-24 md:pb-14">
         <main
           id="main-content"
@@ -1157,7 +1218,7 @@ export function App() {
           />
 
           {error && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-300">
               <div className="flex items-center gap-2.5">
                 <AlertCircle className="h-5 w-5 shrink-0 text-rose-400" />
                 <span>{error}</span>
@@ -1165,7 +1226,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => refreshActiveTab(activeTab)}
-                className="rounded-lg bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-100 hover:bg-rose-500/30"
+                className="rounded-lg bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
               >
                 Tentar novamente
               </button>
@@ -1214,15 +1275,15 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setCatModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#273830] bg-[#16201C] px-3 py-2 text-xs font-semibold text-slate-200 transition-colors hover:border-[#354C41] hover:bg-[#1B2822]"
+                    className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold text-slate-200 transition-colors"
                   >
-                    <FolderKanban className="text-sage-300 h-3.5 w-3.5" />
+                    <FolderKanban className="text-accent h-3.5 w-3.5" />
                     Categorias
                   </button>
                   <button
                     type="button"
                     onClick={() => setTxModalOpen(true)}
-                    className="bg-pine-500 hover:bg-pine-400 inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-[#F4F8F6] transition-colors"
+                    className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors"
                   >
                     <Plus className="h-4 w-4" />
                     Novo lançamento
@@ -1296,7 +1357,7 @@ export function App() {
       {/* Mobile Bottom Dock (< md) */}
       <nav
         aria-label="Navegação mobile"
-        className="bg-cover fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[#1C2823] pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="bg-cover border-hairline fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         {TABS.map((tab) => {
           const Icon = tab.icon;
@@ -1308,13 +1369,13 @@ export function App() {
               aria-current={selected ? "page" : undefined}
               onClick={() => setActiveTab(tab.id)}
               className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-semibold transition-colors ${
-                selected ? "text-sage-300" : "text-slate-400"
+                selected ? "text-accent" : "text-slate-400"
               }`}
             >
               {selected && (
                 <span
                   aria-hidden="true"
-                  className="bg-sage-300 absolute top-0 h-0.5 w-8 rounded-full"
+                  className="bg-accent absolute top-0 h-0.5 w-8 rounded-full"
                 />
               )}
               <Icon className="h-4.5 w-4.5" />
@@ -1328,7 +1389,7 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="corvo-surface-enter fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-[#2B3E35] bg-[#0F1714] px-4 py-2.5 text-xs font-medium text-slate-100 shadow-[0_14px_34px_rgba(0,0,0,0.55)] md:bottom-7"
+          className="corvo-surface-enter border-edge bg-panel fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-xl border px-4 py-2.5 text-xs font-medium text-slate-100 shadow-[0_14px_34px_rgba(0,0,0,0.35)] md:bottom-7"
         >
           {toast}
         </div>
@@ -1338,8 +1399,10 @@ export function App() {
         open={commandOpen}
         activeTab={activeTab}
         authEnabled={authEnabled}
+        themePreference={themePreference}
         onClose={() => setCommandOpen(false)}
         onSelectTab={setActiveTab}
+        onChangeTheme={setThemePreference}
         onOpenNewEvent={() => openCreateEvent()}
         onOpenNewTask={() => openCreateTask()}
         onOpenNewTransaction={() => setTxModalOpen(true)}

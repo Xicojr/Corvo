@@ -1,18 +1,43 @@
 <!doctype html>
-<html lang="pt-BR" class="dark" style="color-scheme: dark;">
+<html lang="pt-BR" class="dark" data-theme="dark" style="color-scheme: dark;">
   <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#0A100E" />
+    <meta name="theme-color" content="#070C12" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta
       name="apple-mobile-web-app-status-bar-style"
       content="black-translucent"
     />
     <meta name="apple-mobile-web-app-title" content="Corvo" />
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem("corvo:theme") || "dark";
+          var resolved =
+            pref === "light"
+              ? "light"
+              : pref === "system" &&
+                  window.matchMedia("(prefers-color-scheme: light)").matches
+                ? "light"
+                : "dark";
+          var root = document.documentElement;
+          root.dataset.theme = resolved;
+          root.classList.toggle("dark", resolved === "dark");
+          root.style.colorScheme = resolved;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute(
+              "content",
+              resolved === "dark" ? "#070C12" : "#EAE8E1",
+            );
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -23,7 +48,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Corvo — Mesa de Comando Pessoal</title>
   </head>
-  <body class="bg-slate-950 font-sans text-slate-100 antialiased">
+  <body class="bg-sheet font-sans text-slate-100 antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

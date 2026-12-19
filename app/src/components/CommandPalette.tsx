@@ -18,9 +18,12 @@ import {
   ListTodo,
   Loader2,
   LogOut,
+  Monitor,
+  Moon,
   Plus,
   RefreshCw,
   Search,
+  Sun,
   Wallet,
 } from "lucide-react";
 
@@ -30,6 +33,7 @@ import {
   parseQuickFinanceInput,
   parseQuickTaskInput,
 } from "../lib/quickCapture";
+import type { ThemePreference } from "../lib/theme";
 import type { TaskPriority } from "../types/agenda";
 import type { TransactionCreate } from "../types/finance";
 
@@ -39,8 +43,10 @@ interface CommandPaletteProps {
   open: boolean;
   activeTab: PaletteTab;
   authEnabled: boolean;
+  themePreference: ThemePreference;
   onClose: () => void;
   onSelectTab: (tab: PaletteTab) => void;
+  onChangeTheme: (pref: ThemePreference) => void;
   onOpenNewEvent: () => void;
   onOpenNewTask: () => void;
   onOpenNewTransaction: () => void;
@@ -64,7 +70,7 @@ interface PaletteCommandItem {
   label: string;
   hint?: string;
   shortcut?: string;
-  accent?: "sage" | "emerald" | "rose" | "default";
+  accent?: "brand" | "emerald" | "rose" | "default";
   icon: typeof Search;
   run: () => void | Promise<void>;
 }
@@ -73,15 +79,17 @@ const GROUP_LABELS: Record<PaletteCommandItem["group"], string> = {
   instant: "Captura instantânea",
   navigate: "Ir para área",
   create: "Criar ou gerenciar",
-  system: "Sistema",
+  system: "Aparência & sistema",
 };
 
 export function CommandPalette({
   open,
   activeTab,
   authEnabled,
+  themePreference,
   onClose,
   onSelectTab,
+  onChangeTheme,
   onOpenNewEvent,
   onOpenNewTask,
   onOpenNewTransaction,
@@ -126,7 +134,7 @@ export function CommandPalette({
           group: "instant",
           label: "Importar vaga pelo link",
           hint: raw,
-          accent: "sage",
+          accent: "brand",
           icon: Link2,
           run: async () => {
             await onImportJobFromUrl(raw);
@@ -168,7 +176,7 @@ export function CommandPalette({
               parsedTask.priority === "high"
                 ? "Prioridade alta"
                 : "Prioridade média",
-            accent: "sage",
+            accent: "brand",
             icon: ListTodo,
             run: async () => {
               await onQuickCreateTask(
@@ -200,7 +208,8 @@ export function CommandPalette({
         id: "nav-agenda",
         group: "navigate",
         label: "Agenda & Rotinas",
-        hint: activeTab === "agenda" ? "Área atual" : "Modo Dia e Kanban Semana",
+        hint:
+          activeTab === "agenda" ? "Área atual" : "Modo Dia e Kanban Semana",
         shortcut: "2",
         icon: CalendarDays,
         run: () => {
@@ -212,7 +221,10 @@ export function CommandPalette({
         id: "nav-finance",
         group: "navigate",
         label: "Finanças",
-        hint: activeTab === "finance" ? "Área atual" : "Fluxo de caixa e categorias",
+        hint:
+          activeTab === "finance"
+            ? "Área atual"
+            : "Fluxo de caixa e categorias",
         shortcut: "3",
         icon: Wallet,
         run: () => {
@@ -283,6 +295,40 @@ export function CommandPalette({
         },
       },
       {
+        id: "theme-dark",
+        group: "system",
+        label: "Tema Escuro (Petróleo & Cobre)",
+        hint: themePreference === "dark" ? "Ativo" : undefined,
+        shortcut: "T",
+        icon: Moon,
+        run: () => {
+          onChangeTheme("dark");
+          onClose();
+        },
+      },
+      {
+        id: "theme-light",
+        group: "system",
+        label: "Tema Claro (Papel Quente & Petróleo)",
+        hint: themePreference === "light" ? "Ativo" : undefined,
+        icon: Sun,
+        run: () => {
+          onChangeTheme("light");
+          onClose();
+        },
+      },
+      {
+        id: "theme-system",
+        group: "system",
+        label: "Tema Automático do Sistema",
+        hint: themePreference === "system" ? "Ativo" : undefined,
+        icon: Monitor,
+        run: () => {
+          onChangeTheme("system");
+          onClose();
+        },
+      },
+      {
         id: "sys-refresh",
         group: "system",
         label: "Sincronizar e atualizar dados",
@@ -336,6 +382,7 @@ export function CommandPalette({
   }, [
     activeTab,
     authEnabled,
+    onChangeTheme,
     onClose,
     onImportJobFromUrl,
     onLogout,
@@ -350,6 +397,7 @@ export function CommandPalette({
     onRefresh,
     onSelectTab,
     query,
+    themePreference,
   ]);
 
   useEffect(() => {
@@ -420,17 +468,17 @@ export function CommandPalette({
       aria-modal="true"
       aria-label="Captura rápida e comandos"
       onKeyDown={handleKeyDown}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 px-3 pt-[10vh] pb-6 sm:px-4 sm:pt-[13vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-3 pt-[10vh] pb-6 sm:px-4 sm:pt-[13vh]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
         }
       }}
     >
-      <div className="corvo-surface-enter w-full max-w-xl overflow-hidden rounded-2xl border border-[#283A32] bg-[#0D1411] shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
-        <div className="flex items-center gap-3 border-b border-[#1E2B25] px-4 py-3">
+      <div className="corvo-surface-enter border-edge bg-panel w-full max-w-xl overflow-hidden rounded-2xl border shadow-[0_24px_60px_rgba(0,0,0,0.45)]">
+        <div className="border-hairline flex items-center gap-3 border-b px-4 py-3">
           {submitting ? (
-            <Loader2 className="text-sage-300 h-4 w-4 shrink-0 animate-spin" />
+            <Loader2 className="text-accent h-4 w-4 shrink-0 animate-spin" />
           ) : (
             <Search className="h-4 w-4 shrink-0 text-slate-400" />
           )}
@@ -446,12 +494,12 @@ export function CommandPalette({
               }
             }}
             placeholder='Gasto ("Almoço 38,50"), tarefa ("Ligar p/ contador !"), link de vaga ou comando…'
-            className="min-w-0 flex-1 bg-transparent text-sm text-slate-100 placeholder:text-[#687F74] focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md border border-[#25352E] bg-[#141E1A] px-2 py-0.5 font-mono text-[11px] text-slate-400 transition-colors hover:text-slate-200"
+            className="border-edge bg-well rounded-md border px-2 py-0.5 font-mono text-[11px] text-slate-400 transition-colors hover:text-slate-100"
           >
             Esc
           </button>
@@ -460,7 +508,7 @@ export function CommandPalette({
         {error && (
           <p
             role="alert"
-            className="border-b border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-200"
+            className="border-b border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-300"
           >
             {error}
           </p>
@@ -492,8 +540,8 @@ export function CommandPalette({
                           ? "text-emerald-400"
                           : item.accent === "rose"
                             ? "text-rose-400"
-                            : item.accent === "sage"
-                              ? "text-sage-300"
+                            : item.accent === "brand"
+                              ? "text-accent"
                               : "text-slate-400";
 
                       return (
@@ -505,15 +553,15 @@ export function CommandPalette({
                           onClick={() => void executeItem(item)}
                           className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left text-xs transition-colors ${
                             active
-                              ? "bg-[#18251F] text-slate-50"
-                              : "text-slate-300 hover:bg-[#141E19]"
+                              ? "bg-hover text-slate-50"
+                              : "hover:bg-hover/65 text-slate-300"
                           }`}
                         >
                           <div className="flex min-w-0 flex-1 items-center gap-2.5">
                             <Icon
                               className={`h-4 w-4 shrink-0 ${
                                 active && !item.accent
-                                  ? "text-sage-300"
+                                  ? "text-accent"
                                   : accentColor
                               }`}
                             />
@@ -537,11 +585,11 @@ export function CommandPalette({
                               </span>
                             )}
                             {item.shortcut ? (
-                              <kbd className="rounded border border-[#283931] bg-[#0F1714] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                              <kbd className="border-edge bg-well rounded border px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
                                 {item.shortcut}
                               </kbd>
                             ) : active ? (
-                              <CornerDownLeft className="text-sage-300 h-3.5 w-3.5" />
+                              <CornerDownLeft className="text-accent h-3.5 w-3.5" />
                             ) : (
                               <ArrowRight className="h-3.5 w-3.5 opacity-0" />
                             )}
@@ -556,10 +604,10 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#1A2621] bg-[#0A100E] px-4 py-2 text-[11px] text-slate-500">
+        <div className="border-hairline bg-cover flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-[11px] text-slate-500">
           <span>
             Dica: comece com <code className="text-emerald-400">+</code> para
-            receita ou termine com <code className="text-amber-300">!</code>{" "}
+            receita ou termine com <code className="text-amber-400">!</code>{" "}
             para tarefa urgente
           </span>
           <span className="hidden items-center gap-1.5 font-mono sm:inline-flex">

@@ -45,7 +45,7 @@ export function TransactionList({
 
   return (
     <section aria-label="Lançamentos" className="space-y-3">
-      <div className="flex flex-col gap-3 border-b border-[#212E28] pb-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="border-hairline flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="text-sm font-semibold text-slate-200">
           Histórico de lançamentos
         </h2>
@@ -59,11 +59,11 @@ export function TransactionList({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filtrar descrição ou categoria…"
-              className="focus:border-sage-400 w-full rounded-lg border border-[#24332C] bg-[#0D1411] py-1.5 pr-3 pl-8 text-xs text-slate-100 placeholder:text-[#647A70] focus:outline-none"
+              className="focus:border-accent border-edge bg-well w-full rounded-lg border py-1.5 pr-3 pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
             />
           </label>
 
-          <div className="bg-cover inline-flex items-center gap-0.5 rounded-lg border border-[#23322B] p-0.5">
+          <div className="bg-cover border-edge inline-flex items-center gap-0.5 rounded-lg border p-0.5">
             {FILTERS.map((item) => {
               const selected = activeFilter === item.value;
               return (
@@ -73,8 +73,8 @@ export function TransactionList({
                   onClick={() => onFilterChange(item.value)}
                   className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
                     selected
-                      ? "bg-pine-600 text-[#F2F7F4]"
-                      : "text-slate-400 hover:text-slate-200"
+                      ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                      : "border border-transparent text-slate-400 hover:text-slate-100"
                   }`}
                 >
                   {item.label}
@@ -90,7 +90,7 @@ export function TransactionList({
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
-              className="h-12 animate-pulse rounded-lg bg-slate-900/60"
+              className="bg-well h-12 animate-pulse rounded-lg"
             />
           ))}
         </div>
@@ -101,7 +101,7 @@ export function TransactionList({
             : "Nenhum lançamento corresponde à busca."}
         </p>
       ) : (
-        <ul className="divide-y divide-[#1D2823]">
+        <ul className="divide-hairline divide-y">
           {visibleTransactions.map((tx) => {
             const isIncome = tx.kind === "income";
             const amountPrefix = isIncome ? "+" : "-";
@@ -110,7 +110,7 @@ export function TransactionList({
             return (
               <li
                 key={tx.id}
-                className="-mx-2 flex flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-3 transition-colors hover:bg-[#17221D]"
+                className="hover:bg-hover -mx-2 flex flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-3 transition-colors"
               >
                 <div className="flex min-w-0 flex-1 items-baseline gap-3">
                   <span className="w-11 shrink-0 font-mono text-xs text-slate-500 tabular-nums">
@@ -122,7 +122,7 @@ export function TransactionList({
                         {tx.description}
                       </p>
                       {tx.category_name && (
-                        <span className="rounded-md border border-[#273830] bg-[#18221E] px-1.5 py-0.5 text-[10px] text-[#A4BDB2]">
+                        <span className="border-tag-edge bg-tag text-tag-fg rounded-md border px-1.5 py-0.5 text-[10px]">
                           {tx.category_name}
                         </span>
                       )}
@@ -154,14 +154,14 @@ export function TransactionList({
                           setConfirmingId(null);
                           onDelete(tx);
                         }}
-                        className="rounded-md bg-rose-500 px-2 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-rose-400 disabled:opacity-40"
+                        className="rounded-md bg-rose-500 px-2 py-1 text-[11px] font-semibold text-white transition-colors hover:opacity-90 disabled:opacity-40"
                       >
                         Excluir
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmingId(null)}
-                        className="rounded-md px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+                        className="hover:bg-hover rounded-md px-2 py-1 text-[11px] text-slate-300"
                       >
                         Cancelar
                       </button>
@@ -173,7 +173,7 @@ export function TransactionList({
                       onClick={() => setConfirmingId(tx.id)}
                       aria-label={`Remover lançamento ${tx.description}`}
                       title="Remover lançamento"
-                      className="rounded-md p-1.5 text-slate-500 transition-colors hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-40"
+                      className="rounded-md p-1.5 text-slate-500 transition-colors hover:bg-rose-500/15 hover:text-rose-400 disabled:opacity-40"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
