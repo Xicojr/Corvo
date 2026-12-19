@@ -16,10 +16,12 @@ build/
 .env.local
 .env.*.local
 
-# OS / Editors
+# OS / Editors / Local Agent Skills
 .DS_Store
 .vscode/
 .idea/
+.agents/
+skills-lock.json
 
 # React PWA (Node / Vite)
 app/node_modules/

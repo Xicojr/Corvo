@@ -245,7 +245,7 @@ export function FinanceCharts({
               <div className="space-y-3">
                 <div className="flex items-baseline justify-between border-b border-slate-800/80 pb-2">
                   <span className="text-xs text-slate-400">Total no período</span>
-                  <span className="text-sm font-bold text-slate-100">
+                  <span className="font-mono text-sm font-bold text-slate-100 tabular-nums">
                     {formatCurrencyBRL(breakdownTotal)}
                   </span>
                 </div>
@@ -275,7 +275,7 @@ export function FinanceCharts({
                               ({item.transaction_count})
                             </span>
                           </span>
-                          <span className="shrink-0 font-semibold text-slate-100">
+                          <span className="shrink-0 font-mono font-semibold text-slate-100 tabular-nums">
                             {formatCurrencyBRL(item.total)}{" "}
                             <span className="text-[11px] font-normal text-slate-400">
                               · {item.percentage.toFixed(1)}%

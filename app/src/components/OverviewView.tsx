@@ -342,14 +342,14 @@ export function OverviewView({
             </h2>
             <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400 tabular-nums">
               <span>
-                <strong className="font-semibold text-slate-200">
+                <strong className="font-mono font-semibold text-slate-200">
                   {agenda.events_today_count}
                 </strong>{" "}
                 compromisso(s) restante(s)
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                <strong className="font-semibold text-slate-200">
+                <strong className="font-mono font-semibold text-slate-200">
                   {agenda.pending_tasks_count}
                 </strong>{" "}
                 tarefa(s) pendente(s)
@@ -358,7 +358,7 @@ export function OverviewView({
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="text-amber-300">
-                    <strong className="font-semibold">
+                    <strong className="font-mono font-semibold">
                       {jobsSection.summary.interviewing}
                     </strong>{" "}
                     em entrevista
@@ -369,9 +369,9 @@ export function OverviewView({
               <span>
                 Saldo {formatMonthYearBR(finance.month_start)}:{" "}
                 <strong
-                  className={
+                  className={`font-mono ${
                     monthBalance >= 0 ? "text-emerald-400" : "text-rose-400"
-                  }
+                  }`}
                 >
                   {formatCurrencyBRL(monthBalance)}
                 </strong>
@@ -451,14 +451,14 @@ export function OverviewView({
                     }
                   }}
                   placeholder={capturePlaceholder}
-                  className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-3.5 py-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/30 sm:text-sm"
+                  className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-3.5 py-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none sm:text-sm"
                 />
               </label>
 
               <button
                 type="submit"
                 disabled={captureSubmitting || !captureInput.trim()}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-50"
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
               >
                 {captureSubmitting ? (
                   <>
@@ -492,14 +492,14 @@ export function OverviewView({
         >
           {/* Next / Now Focal Spotlight */}
           {nextSpotlightEvent && (
-            <div className="rounded-2xl border border-sky-500/35 bg-slate-900/90 p-4">
+            <div className="rounded-2xl border border-amber-500/35 bg-slate-900/95 p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-sky-300">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
                     <CalendarClock className="h-3.5 w-3.5 shrink-0" />
                     <span>Próximo compromisso</span>
                     <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">
+                    <span className="font-mono tabular-nums">
                       {nextSpotlightEvent.all_day
                         ? "Dia inteiro"
                         : (() => {
@@ -520,7 +520,7 @@ export function OverviewView({
                           referenceDate,
                       )
                     }
-                    className="mt-1 block truncate text-left text-base font-bold text-slate-50 hover:text-sky-200"
+                    className="mt-1 block truncate text-left text-base font-bold text-slate-50 hover:text-amber-200"
                   >
                     {nextSpotlightEvent.title}
                   </button>
@@ -544,7 +544,7 @@ export function OverviewView({
                           referenceDate,
                       )
                     }
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400"
                   >
                     <Check className="h-3.5 w-3.5" />
                     Concluir
@@ -585,7 +585,7 @@ export function OverviewView({
               <button
                 type="button"
                 onClick={onNavigateAgenda}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-sky-400 transition-colors hover:text-sky-300"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-400 transition-colors hover:text-amber-300"
               >
                 Abrir agenda
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -684,7 +684,7 @@ export function OverviewView({
                           className="min-w-0 flex-1 text-left"
                         >
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-semibold text-sky-300 tabular-nums">
+                            <span className="font-mono text-xs font-semibold text-amber-300 tabular-nums">
                               {evt.all_day
                                 ? "Dia todo"
                                 : `${times.startTime}–${times.endTime}`}
@@ -839,7 +839,7 @@ export function OverviewView({
               <button
                 type="button"
                 onClick={onNavigateFinance}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400 transition-colors hover:text-emerald-300"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-400 transition-colors hover:text-amber-300"
               >
                 Detalhes
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -850,7 +850,7 @@ export function OverviewView({
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-xs text-slate-400">Saldo do mês</span>
                 <span
-                  className={`text-lg font-bold tabular-nums ${
+                  className={`font-mono text-lg font-bold tabular-nums ${
                     monthBalance >= 0 ? "text-emerald-400" : "text-rose-400"
                   }`}
                 >
@@ -941,7 +941,7 @@ export function OverviewView({
                 <button
                   type="button"
                   onClick={onNavigateJobs}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-sky-400 transition-colors hover:text-sky-300"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-amber-400 transition-colors hover:text-amber-300"
                 >
                   Ver todas
                   <ArrowRight className="h-3.5 w-3.5" />

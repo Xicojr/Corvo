@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Receipt, Trash2 } from "lucide-react";
 
 import { formatCurrencyBRL, formatDateBR } from "../lib/formatters";
@@ -26,6 +27,8 @@ export function TransactionList({
   onFilterChange,
   onDelete,
 }: TransactionListProps) {
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+
   return (
     <section aria-label="Lançamentos" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -38,9 +41,9 @@ export function TransactionList({
                 key={item.label}
                 type="button"
                 onClick={() => onFilterChange(item.value)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                   selected
-                    ? "bg-emerald-500 text-slate-950"
+                    ? "bg-amber-500 text-slate-950"
                     : "border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700"
                 }`}
               >
@@ -52,8 +55,13 @@ export function TransactionList({
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/60 py-14">
-          <div className="h-7 w-7 animate-spin rounded-full border-2 border-slate-700 border-t-emerald-400" />
+        <div className="space-y-2.5">
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              className="h-16 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/60"
+            />
+          ))}
         </div>
       ) : transactions.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/60 px-6 py-12 text-center">
@@ -62,7 +70,7 @@ export function TransactionList({
             Nenhum lançamento encontrado.
           </p>
           <p className="mt-1 text-xs text-slate-400">
-            Toque em &ldquo;Novo lançamento&rdquo; para registrar sua primeira
+            Use &ldquo;Novo lançamento&rdquo; para registrar sua primeira
             receita ou despesa.
           </p>
         </div>
@@ -77,14 +85,15 @@ export function TransactionList({
               tx.category_name,
             ]
               .filter(Boolean)
-              .join(" • ");
+              .join(" · ");
+            const isConfirming = confirmingId === tx.id;
 
             return (
               <li
                 key={tx.id}
-                className="flex items-center justify-between gap-3 px-4 py-3.5"
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
               >
-                <div className="flex min-w-0 items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <div
                     className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
                       isIncome
@@ -98,7 +107,7 @@ export function TransactionList({
                     <p className="truncate text-sm font-semibold text-slate-100">
                       {tx.description}
                     </p>
-                    <p className="truncate text-xs text-slate-400">
+                    <p className="truncate text-xs text-slate-400 tabular-nums">
                       {subtitle}
                     </p>
                     {tx.notes && (
@@ -111,21 +120,45 @@ export function TransactionList({
 
                 <div className="flex shrink-0 items-center gap-2">
                   <span
-                    className={`text-sm font-bold whitespace-nowrap ${
+                    className={`font-mono text-sm font-bold whitespace-nowrap tabular-nums ${
                       isIncome ? "text-emerald-400" : "text-rose-400"
                     }`}
                   >
                     {amountPrefix} {formatCurrencyBRL(tx.amount)}
                   </span>
-                  <button
-                    type="button"
-                    aria-label={`Remover ${tx.description}`}
-                    disabled={deletingId === tx.id}
-                    onClick={() => onDelete(tx)}
-                    className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-800 hover:text-rose-400 disabled:opacity-40"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+
+                  {isConfirming ? (
+                    <div className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 p-1">
+                      <button
+                        type="button"
+                        disabled={deletingId === tx.id}
+                        onClick={() => {
+                          setConfirmingId(null);
+                          onDelete(tx);
+                        }}
+                        className="rounded-lg bg-rose-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 transition-colors hover:bg-rose-400 disabled:opacity-40"
+                      >
+                        Excluir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingId(null)}
+                        className="rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-300 hover:bg-slate-800"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`Remover ${tx.description}`}
+                      disabled={deletingId === tx.id}
+                      onClick={() => setConfirmingId(tx.id)}
+                      className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-800 hover:text-rose-400 disabled:opacity-40"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
               </li>
             );

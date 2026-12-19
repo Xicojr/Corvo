@@ -99,7 +99,7 @@ export function SmartRescheduleModal({
               {event.title}
             </p>
             {event.is_routine && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
+              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
                 <Repeat className="h-2.5 w-2.5" />
                 Rotina
               </span>
@@ -148,7 +148,7 @@ export function SmartRescheduleModal({
                 type="button"
                 disabled={submitting}
                 onClick={() => void handlePick(slot)}
-                className="flex items-center justify-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2.5 text-xs font-bold text-sky-200 transition hover:border-sky-400 hover:bg-sky-500/20 disabled:opacity-50"
+                className="flex items-center justify-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2.5 font-mono text-xs font-bold text-amber-200 tabular-nums transition-colors hover:border-amber-400 hover:bg-amber-500/20 disabled:opacity-50"
               >
                 <CalendarClock className="h-3.5 w-3.5 text-sky-400" />
                 {slot.startTime} – {slot.endTime}

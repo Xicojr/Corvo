@@ -132,7 +132,7 @@ export function JobModal({
       aria-modal="true"
       aria-labelledby="job-modal-title"
     >
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-800 bg-slate-900 p-5 shadow-2xl sm:rounded-3xl sm:p-6">
+      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl border border-slate-800 bg-slate-900 p-5 shadow-2xl sm:rounded-3xl sm:p-6">
         <div className="mb-4 flex items-center justify-between">
           <h2
             id="job-modal-title"
@@ -162,7 +162,7 @@ export function JobModal({
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
                 placeholder="Ex.: Nubank, Vercel..."
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-emerald-500"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-amber-500"
               />
             </label>
 
@@ -176,7 +176,7 @@ export function JobModal({
                 value={roleTitle}
                 onChange={(e) => setRoleTitle(e.target.value)}
                 placeholder="Ex.: Engenheiro Full Stack"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-emerald-500"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-amber-500"
               />
             </label>
           </div>
@@ -189,7 +189,7 @@ export function JobModal({
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as JobStatus)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-emerald-500"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-amber-500"
               >
                 {JOB_STATUS_ORDER.map((item) => (
                   <option key={item} value={item}>
@@ -208,7 +208,7 @@ export function JobModal({
                 value={salaryRange}
                 onChange={(e) => setSalaryRange(e.target.value)}
                 placeholder="Ex.: R$ 12k - 15k / US$ 4k"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-emerald-500"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-amber-500"
               />
             </label>
           </div>
@@ -223,7 +223,7 @@ export function JobModal({
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 placeholder="Ex.: Remoto, Híbrido SP..."
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-emerald-500"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-amber-500"
               />
             </label>
 
@@ -236,7 +236,7 @@ export function JobModal({
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://..."
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-emerald-500"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-amber-500"
               />
             </label>
           </div>
@@ -250,7 +250,7 @@ export function JobModal({
                 type="date"
                 value={appliedOn}
                 onChange={(e) => setAppliedOn(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-emerald-500"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-amber-500"
               />
             </label>
 
@@ -262,7 +262,7 @@ export function JobModal({
                 type="date"
                 value={nextStepOn}
                 onChange={(e) => setNextStepOn(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-emerald-500"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-amber-500"
               />
             </label>
           </div>
@@ -276,7 +276,7 @@ export function JobModal({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Recrutador, stack cobrada, etapa técnica, pontos para revisar..."
-              className="w-full resize-none rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-emerald-500"
+              className="w-full resize-none rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-amber-500"
             />
           </label>
 
@@ -313,7 +313,7 @@ export function JobModal({
               <button
                 type="submit"
                 disabled={submitting}
-                className="rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                className="rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
               >
                 {submitting
                   ? "Salvando..."

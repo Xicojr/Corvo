@@ -516,7 +516,7 @@ export function EventModal({
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {supportsScopeSwitch && resolvedOccDate && (
-            <div className="space-y-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 p-2.5">
+            <div className="space-y-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5">
               <p className="text-[11px] font-semibold text-violet-200">
                 O que você deseja editar?
               </p>
@@ -527,7 +527,7 @@ export function EventModal({
                   onClick={() => handleScopeChange("occurrence")}
                   className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                     editScope === "occurrence"
-                      ? "bg-violet-500 text-slate-950"
+                      ? "bg-amber-500 text-slate-950"
                       : "border border-slate-700 bg-slate-950/70 text-slate-300 hover:text-white"
                   }`}
                 >
@@ -539,7 +539,7 @@ export function EventModal({
                   onClick={() => handleScopeChange("series")}
                   className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                     editScope === "series"
-                      ? "bg-violet-500 text-slate-950"
+                      ? "bg-amber-500 text-slate-950"
                       : "border border-slate-700 bg-slate-950/70 text-slate-300 hover:text-white"
                   }`}
                 >
@@ -674,7 +674,7 @@ export function EventModal({
                             onClick={() => handleToggleWeekday(day)}
                             className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
                               active
-                                ? "bg-violet-500/25 text-violet-200 ring-1 ring-violet-400/60"
+                                ? "bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/60"
                                 : "border border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200"
                             }`}
                           >
@@ -704,7 +704,7 @@ export function EventModal({
                         disabled={
                           submitting || remainingExceptionDays.length === 0
                         }
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-violet-500/40 bg-violet-500/15 px-2 py-1 text-[11px] font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-40"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
                       >
                         <Plus className="h-3 w-3" />
                         Exceção
@@ -896,7 +896,7 @@ export function EventModal({
               <button
                 type="submit"
                 disabled={submitting}
-                className="rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+                className="rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
               >
                 {submitting
                   ? "Salvando..."

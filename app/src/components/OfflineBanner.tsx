@@ -19,18 +19,14 @@ export function OfflineBanner({
 
   return (
     <div
-      className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs ${
-        !isOnline
-          ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
-          : "border-sky-500/40 bg-sky-500/10 text-sky-200"
-      }`}
+      className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
     >
       <div className="flex items-center gap-2">
         {!isOnline ? (
           <CloudOff className="h-4 w-4 shrink-0 text-amber-400" />
         ) : (
           <RefreshCw
-            className={`h-4 w-4 shrink-0 text-sky-400 ${syncing ? "animate-spin" : ""}`}
+            className={`h-4 w-4 shrink-0 text-amber-400 ${syncing ? "animate-spin" : ""}`}
           />
         )}
         <span>
@@ -53,7 +49,7 @@ export function OfflineBanner({
           type="button"
           onClick={onSyncNow}
           disabled={syncing}
-          className="rounded-lg bg-sky-500/20 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/30 disabled:opacity-50"
+          className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
         >
           {syncing ? "Sincronizando..." : "Sincronizar agora"}
         </button>

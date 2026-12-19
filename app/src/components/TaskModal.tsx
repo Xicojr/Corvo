@@ -426,7 +426,7 @@ export function TaskModal({
                       )
                     }
                     disabled={submitting}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 focus:border-violet-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
                   >
                     {RECURRENCE_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -452,7 +452,7 @@ export function TaskModal({
                             onClick={() => handleToggleWeekday(day)}
                             className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
                               active
-                                ? "bg-violet-500/25 text-violet-200 ring-1 ring-violet-400/60"
+                                ? "bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/60"
                                 : "border border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200"
                             }`}
                           >
@@ -482,7 +482,7 @@ export function TaskModal({
                         disabled={
                           submitting || remainingExceptionDays.length === 0
                         }
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-violet-500/40 bg-violet-500/15 px-2 py-1 text-[11px] font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-40"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
                       >
                         <Plus className="h-3 w-3" />
                         Exceção
@@ -510,7 +510,7 @@ export function TaskModal({
                                   )
                                 }
                                 disabled={submitting}
-                                className="w-16 rounded-lg border border-slate-700 bg-slate-950 px-1.5 py-1 text-xs font-medium text-slate-100 focus:border-violet-500 focus:outline-none"
+                                className="w-16 rounded-lg border border-slate-700 bg-slate-950 px-1.5 py-1 text-xs font-medium text-slate-100 focus:border-amber-500 focus:outline-none"
                               >
                                 {dayChoices.map((choice) => (
                                   <option key={choice} value={choice}>
@@ -526,7 +526,7 @@ export function TaskModal({
                                 }
                                 disabled={submitting}
                                 aria-label={`Horário exceção ${WEEKDAY_SHORT_LABELS[day]}`}
-                                className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100 focus:border-violet-500 focus:outline-none"
+                                className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
                               />
                               <button
                                 type="button"
