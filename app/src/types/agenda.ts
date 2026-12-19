@@ -1,4 +1,5 @@
 import type { FinancialSummary, Transaction } from "./finance";
+import type { JobApplication, JobFunnelSummary } from "./jobs";
 
 export type EventStatus = "scheduled" | "completed" | "cancelled";
 export type AgendaSource = "manual" | "natural_language" | "google_calendar";
@@ -185,5 +186,10 @@ export interface DashboardOverview {
     overdue_tasks_count: number;
     stale_unscheduled_tasks_count: number;
     google_calendar: GoogleCalendarStatus;
+  };
+  jobs?: {
+    summary: JobFunnelSummary;
+    upcoming_followups: JobApplication[];
+    recent_active: JobApplication[];
   };
 }

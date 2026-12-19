@@ -95,6 +95,15 @@ def test_dashboard_overview_aggregates_finance_and_agenda(client: TestClient) ->
             "priority": "high",
         },
     ).json()
+    job_followup = client.post(
+        "/jobs",
+        json={
+            "company": "Corvo Labs",
+            "role_title": "Principal Engineer",
+            "status": "interviewing",
+            "next_step_on": "2026-12-07",
+        },
+    ).json()
 
     overview_res = client.get(
         "/dashboard/overview",
@@ -123,3 +132,8 @@ def test_dashboard_overview_aggregates_finance_and_agenda(client: TestClient) ->
     assert data["agenda"]["events_today_count"] >= 1
     assert data["agenda"]["pending_tasks_count"] >= 1
     assert data["agenda"]["overdue_tasks_count"] >= 1
+
+    assert data["jobs"]["summary"]["interviewing"] >= 1
+    assert data["jobs"]["summary"]["upcoming_followups"] >= 1
+    followup_ids = [item["id"] for item in data["jobs"]["upcoming_followups"]]
+    assert job_followup["id"] in followup_ids

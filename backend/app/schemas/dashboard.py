@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from app.schemas.agenda import AgendaEventRead, GoogleCalendarStatus, TaskRead
 from app.schemas.finance import FinancialSummary, TransactionRead
+from app.schemas.jobs import JobApplicationRead, JobFunnelSummary
 
 
 class FinanceDashboardSection(BaseModel):
@@ -31,9 +32,18 @@ class AgendaDashboardSection(BaseModel):
     google_calendar: GoogleCalendarStatus
 
 
+class JobsDashboardSection(BaseModel):
+    """Job application funnel summary and upcoming follow-ups for the overview."""
+
+    summary: JobFunnelSummary
+    upcoming_followups: list[JobApplicationRead] = []
+    recent_active: list[JobApplicationRead] = []
+
+
 class DashboardOverview(BaseModel):
-    """Unified overview combining Finance and Agenda highlights."""
+    """Unified overview combining Finance, Agenda, and Job Tracker highlights."""
 
     reference_date: date
     finance: FinanceDashboardSection
     agenda: AgendaDashboardSection
+    jobs: JobsDashboardSection

@@ -54,6 +54,7 @@ import type {
   GoogleCalendarStatus,
   Task,
   TaskCreate,
+  TaskPriority,
   TaskUpdate,
 } from "./types/agenda";
 import type {
@@ -480,26 +481,60 @@ export function App() {
   const handleCreateJob = async (payload: JobApplicationCreate) => {
     await jobsApi.createJob(payload);
     setToast(`Vaga "${payload.role_title}" na ${payload.company} adicionada.`);
-    await loadJobs(jobStatusFilter, true);
+    await Promise.all([
+      loadJobs(jobStatusFilter, true),
+      activeTab === "overview" ? loadOverview(true) : Promise.resolve(),
+    ]);
   };
 
   const handleImportJobFromUrl = async (url: string) => {
     const created = await jobsApi.importFromUrl(url);
     setToast(`Vaga "${created.role_title}" importada como Salva.`);
-    await loadJobs(jobStatusFilter, true);
+    await Promise.all([
+      loadJobs(jobStatusFilter, true),
+      activeTab === "overview" ? loadOverview(true) : Promise.resolve(),
+    ]);
     openEditJob(created);
+  };
+
+  const handleQuickCreateTask = async (
+    title: string,
+    priority: TaskPriority,
+    dueOn: string,
+  ) => {
+    await agendaApi.createTask({
+      title,
+      priority,
+      due_on: dueOn,
+      source: "natural_language",
+    });
+    setToast(`Tarefa "${title}" adicionada para hoje.`);
+    await refreshActiveTab(activeTab, true);
+  };
+
+  const handleScheduleTaskToday = async (task: Task) => {
+    const today = todayIsoDate();
+    await agendaApi.updateTask(task.id, { due_on: today });
+    setToast(`"${task.title}" agendada para hoje.`);
+    await refreshActiveTab(activeTab, true);
   };
 
   const handleUpdateJob = async (id: string, payload: JobApplicationUpdate) => {
     await jobsApi.updateJob(id, payload);
     setToast("Vaga atualizada.");
-    await loadJobs(jobStatusFilter, true);
+    await Promise.all([
+      loadJobs(jobStatusFilter, true),
+      activeTab === "overview" ? loadOverview(true) : Promise.resolve(),
+    ]);
   };
 
   const handleDeleteJob = async (id: string) => {
     await jobsApi.deleteJob(id);
     setToast("Vaga removida.");
-    await loadJobs(jobStatusFilter, true);
+    await Promise.all([
+      loadJobs(jobStatusFilter, true),
+      activeTab === "overview" ? loadOverview(true) : Promise.resolve(),
+    ]);
   };
 
   const handleQuickJobStatusChange = async (
@@ -933,10 +968,20 @@ export function App() {
             onOpenNewTransaction={() => setTxModalOpen(true)}
             onOpenNewEvent={() => openCreateEvent()}
             onOpenNewTask={() => openCreateTask()}
+            onOpenNewJob={openCreateJob}
+            onQuickCreateTransaction={handleCreateTransaction}
+            onQuickCreateTask={handleQuickCreateTask}
+            onImportJobFromUrl={handleImportJobFromUrl}
             onEditEvent={openEditEvent}
+            onEditTask={openEditTask}
+            onEditJob={openEditJob}
+            onToggleEventDone={handleToggleEventDone}
+            onToggleTaskDone={handleToggleTaskDone}
+            onScheduleTaskToday={handleScheduleTaskToday}
+            onSmartRescheduleEvent={handleSmartRescheduleEvent}
             onNavigateFinance={() => setActiveTab("finance")}
             onNavigateAgenda={() => setActiveTab("agenda")}
-            onToggleTaskDone={handleToggleTaskDone}
+            onNavigateJobs={() => setActiveTab("jobs")}
           />
         )}
 
