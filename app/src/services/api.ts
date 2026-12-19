@@ -101,11 +101,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         if (cached !== null) {
           return cached;
         }
-      } else {
+      } else if (path !== "/jobs/import") {
         const bodyText =
           typeof init?.body === "string" ? init.body : null;
         await enqueueMutation({ path, method, body: bodyText });
         return undefined as T;
+      } else {
+        throw new Error(
+          "Sem conexão com a internet para buscar os dados do link da vaga.",
+        );
       }
     }
     throw err;
@@ -437,6 +441,13 @@ export const jobsApi = {
     return request<JobApplication>("/jobs", {
       method: "POST",
       body: JSON.stringify(payload),
+    });
+  },
+
+  importFromUrl(url: string): Promise<JobApplication> {
+    return request<JobApplication>("/jobs/import", {
+      method: "POST",
+      body: JSON.stringify({ url }),
     });
   },
 

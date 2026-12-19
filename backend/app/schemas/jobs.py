@@ -106,6 +106,20 @@ class JobApplicationRead(BaseModel):
     updated_at: datetime
 
 
+class JobImportRequest(BaseModel):
+    """Payload to import a job application automatically from its public URL."""
+
+    url: str = Field(min_length=8, max_length=1000)
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: str) -> str:
+        cleaned = normalize_required_text(value, "Link da vaga")
+        if not cleaned.startswith(("http://", "https://")):
+            raise ValueError("O link da vaga deve começar com http:// ou https://.")
+        return cleaned
+
+
 class JobFunnelSummary(BaseModel):
     """Aggregated counts by funnel stage."""
 

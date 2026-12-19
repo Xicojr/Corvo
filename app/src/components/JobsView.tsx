@@ -1,8 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   Briefcase,
   CalendarClock,
   ExternalLink,
+  Link2,
+  Loader2,
   MapPin,
   Plus,
   Search,
@@ -27,6 +29,7 @@ interface JobsViewProps {
   onOpenNewJob: () => void;
   onEditJob: (job: JobApplication) => void;
   onQuickStatusChange: (job: JobApplication, status: JobStatus) => Promise<void>;
+  onImportFromUrl: (url: string) => Promise<void>;
 }
 
 export function JobsView({
@@ -38,10 +41,36 @@ export function JobsView({
   onOpenNewJob,
   onEditJob,
   onQuickStatusChange,
+  onImportFromUrl,
 }: JobsViewProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [importUrl, setImportUrl] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
   const today = todayIsoDate();
+
+  async function handleImportSubmit(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = importUrl.trim();
+    if (!trimmed) {
+      return;
+    }
+    setImporting(true);
+    setImportError(null);
+    try {
+      await onImportFromUrl(trimmed);
+      setImportUrl("");
+    } catch (err) {
+      setImportError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível importar a vaga. Verifique o link ou cadastre manualmente.",
+      );
+    } finally {
+      setImporting(false);
+    }
+  }
 
   const filteredJobs = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -71,6 +100,56 @@ export function JobsView({
 
   return (
     <div className="space-y-6">
+      {/* Quick URL Import Bar */}
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
+        <form
+          onSubmit={handleImportSubmit}
+          className="flex flex-col gap-2.5 sm:flex-row sm:items-center"
+        >
+          <label className="relative flex-1">
+            <span className="sr-only">Link da vaga para importar</span>
+            <Link2 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="url"
+              name="job_import_url"
+              autoComplete="off"
+              spellCheck={false}
+              value={importUrl}
+              onChange={(e) => {
+                setImportUrl(e.target.value);
+                if (importError) {
+                  setImportError(null);
+                }
+              }}
+              placeholder="Cole o link da vaga (Gupy, Greenhouse, Lever, site da empresa…)…"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pr-3 pl-10 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={importing || !importUrl.trim()}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-50"
+          >
+            {importing ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Importando…
+              </>
+            ) : (
+              "Importar como Salva"
+            )}
+          </button>
+        </form>
+        {importError && (
+          <p
+            role="alert"
+            className="mt-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+          >
+            {importError}
+          </p>
+        )}
+      </section>
+
       {/* Funnel summary cards */}
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
