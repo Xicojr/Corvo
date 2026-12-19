@@ -49,7 +49,7 @@ export function OfflineBanner({
           type="button"
           onClick={onSyncNow}
           disabled={syncing}
-          className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+          className="bg-pine-500 hover:bg-pine-400 rounded-md px-2.5 py-1 text-[11px] font-semibold text-[#F4F8F6] transition-colors disabled:opacity-50"
         >
           {syncing ? "Sincronizando..." : "Sincronizar agora"}
         </button>

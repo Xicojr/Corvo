@@ -5,24 +5,51 @@
     sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Obsidian neutral graphite scale (replaces blue-tinted default slate) */
-  --color-slate-950: #0a0b0d;
-  --color-slate-900: #121418;
-  --color-slate-800: #1d2026;
-  --color-slate-700: #2b303b;
-  --color-slate-600: #404756;
-  --color-slate-500: #6e7686;
-  --color-slate-400: #9ba2b0;
-  --color-slate-300: #c7ccd6;
-  --color-slate-200: #e3e6ec;
-  --color-slate-100: #f2f4f7;
-  --color-slate-50: #fafbfd;
+  /* 3A Dual-Tone Surfaces: Deep Pine Cover (#0A100E) + Matte Moss Sheet (#131A17) */
+  --color-cover: #0a100e;
+  --color-sheet: #131a17;
 
-  /* Signature Brand Accent — Âmbar / Cobre */
-  --color-amber-500: #e59a3c;
-  --color-amber-400: #f0ad54;
-  --color-amber-300: #f6c57e;
-  --color-amber-200: #fbe0b5;
+  /* Closed Forest-Pine Brand Accents (low saturation, non-neon) */
+  --color-pine-600: #1f5442;
+  --color-pine-500: #245e4a;
+  --color-pine-400: #2d725a;
+  --color-sage-400: #7bb39a;
+  --color-sage-300: #8abfa8;
+  --color-sage-200: #b6d8c8;
+
+  /* Botanical Moss-Slate Neutral Scale */
+  --color-slate-950: #0e1412;
+  --color-slate-900: #161f1b;
+  --color-slate-800: #202d27;
+  --color-slate-700: #2a3b33;
+  --color-slate-600: #3d5248;
+  --color-slate-500: #687f74;
+  --color-slate-400: #889e94;
+  --color-slate-300: #b2c5bc;
+  --color-slate-200: #d5e2db;
+  --color-slate-100: #e8efea;
+  --color-slate-50: #f3f7f4;
+
+  /* Muted Organic Semantic Accents (zero neon) */
+  --color-emerald-500: #245e4a;
+  --color-emerald-400: #7bc49a;
+  --color-emerald-300: #9cd3b3;
+  --color-emerald-200: #c3e6d1;
+
+  --color-rose-500: #b5544c;
+  --color-rose-400: #d97b73;
+  --color-rose-300: #e69d97;
+  --color-rose-200: #f2c3bf;
+
+  --color-amber-500: #8f7240;
+  --color-amber-400: #c8a86e;
+  --color-amber-300: #dbc191;
+  --color-amber-200: #ebd9b6;
+
+  --color-sky-500: #2c5e5a;
+  --color-sky-400: #82b3ad;
+  --color-sky-300: #a2cac5;
+  --color-sky-200: #c7e1de;
 }
 
 @layer base {
@@ -32,44 +59,43 @@
   }
 
   body {
-    background-color: var(--color-slate-950);
+    background-color: var(--color-sheet);
     color: var(--color-slate-100);
-    caret-color: var(--color-amber-400);
+    caret-color: var(--color-sage-300);
   }
 
   ::selection {
-    background-color: rgba(229, 154, 60, 0.28);
-    color: #fafbfd;
+    background-color: rgba(123, 179, 154, 0.26);
+    color: #f3f7f4;
   }
 
   select,
   option {
-    background-color: #0a0b0d;
-    color: #f2f4f7;
+    background-color: #0e1412;
+    color: #e8efea;
   }
 
   :focus-visible {
-    outline: 2px solid rgba(229, 154, 60, 0.75);
+    outline: 2px solid rgba(138, 191, 168, 0.65);
     outline-offset: 2px;
   }
 
-  /* Subtle dark scrollbars */
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
 
   ::-webkit-scrollbar-track {
-    background: #0a0b0d;
+    background: #0a100e;
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #232730;
+    background: #22302a;
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #343a47;
+    background: #2f423a;
   }
 }
 

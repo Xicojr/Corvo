@@ -88,10 +88,10 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
   const busy = submitting || biometricLoading;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-8 text-slate-100">
-      <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl">
+    <div className="bg-cover flex min-h-screen items-center justify-center px-4 py-8 text-slate-100">
+      <div className="bg-sheet w-full max-w-sm rounded-xl border border-slate-800 p-6 shadow-2xl">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/15 text-amber-400">
+          <div className="border-pine-500/40 bg-pine-600/25 text-sage-300 mb-3 flex h-11 w-11 items-center justify-center rounded-xl border">
             {useBackupCode ? (
               <KeyRound className="h-6 w-6" />
             ) : (
@@ -119,7 +119,7 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
               type="button"
               onClick={() => void handleBiometricLogin()}
               disabled={busy}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 py-3.5 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+              className="bg-pine-500 hover:bg-pine-400 flex w-full items-center justify-center gap-2 rounded-lg py-3 text-sm font-semibold text-[#F4F8F6] transition-colors disabled:opacity-50"
             >
               <Fingerprint className="h-5 w-5" />
               {biometricLoading ? "Aguardando biometria…" : "Entrar com Biometria"}
@@ -152,7 +152,7 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
                   : "Código do Authenticator"
               }
               spellCheck={false}
-              className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3.5 text-center font-mono text-2xl font-bold tracking-[0.3em] text-slate-100 tabular-nums placeholder:text-slate-600 focus:border-amber-500 focus:outline-none"
+              className="focus:border-sage-400 w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.3em] text-slate-100 tabular-nums placeholder:text-slate-600 focus:outline-none"
             />
           </div>
 
@@ -171,7 +171,7 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
               busy ||
               (useBackupCode ? code.trim().length < 8 : code.length !== 6)
             }
-            className="w-full rounded-2xl bg-amber-500 py-3 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-40"
+            className="bg-pine-500 hover:bg-pine-400 w-full rounded-lg py-3 text-sm font-semibold text-[#F4F8F6] transition-colors disabled:opacity-40"
           >
             {submitting ? "Verificando…" : "Entrar"}
           </button>
@@ -186,7 +186,7 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
               setCode("");
               setError(null);
             }}
-            className="text-xs font-medium text-slate-400 transition-colors hover:text-amber-300"
+            className="hover:text-sage-300 text-xs font-medium text-slate-400 transition-colors"
           >
             {useBackupCode
               ? "Voltar para código do Microsoft Authenticator"

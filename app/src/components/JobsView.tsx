@@ -1,14 +1,11 @@
 import { useMemo, useState, type FormEvent } from "react";
 import {
   Briefcase,
-  CalendarClock,
   ExternalLink,
   Link2,
   Loader2,
-  MapPin,
   Plus,
   Search,
-  Sparkles,
 } from "lucide-react";
 
 import { formatDateBR, todayIsoDate } from "../lib/formatters";
@@ -100,15 +97,15 @@ export function JobsView({
 
   return (
     <div className="space-y-6">
-      {/* Quick URL Import Bar */}
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
+      {/* 1. Open URL Import Bar (no outer card box) */}
+      <section aria-label="Importar vaga pelo link" className="space-y-2">
         <form
           onSubmit={handleImportSubmit}
-          className="flex flex-col gap-2.5 sm:flex-row sm:items-center"
+          className="flex flex-col gap-2 sm:flex-row sm:items-center"
         >
           <label className="relative flex-1">
             <span className="sr-only">Link da vaga para importar</span>
-            <Link2 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Link2 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
             <input
               type="url"
               name="job_import_url"
@@ -122,13 +119,13 @@ export function JobsView({
                 }
               }}
               placeholder="Cole o link da vaga (Gupy, Greenhouse, Lever, site da empresa…)…"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pr-3 pl-10 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+              className="focus:border-sage-400 w-full rounded-lg border border-[#24332C] bg-[#0E1412] py-2 pr-3 pl-10 text-xs text-slate-100 placeholder:text-[#647A70] focus:outline-none sm:text-sm"
             />
           </label>
           <button
             type="submit"
             disabled={importing || !importUrl.trim()}
-            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+            className="bg-pine-500 hover:bg-pine-400 inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-[#F4F8F6] transition-colors disabled:opacity-45"
           >
             {importing ? (
               <>
@@ -143,64 +140,63 @@ export function JobsView({
         {importError && (
           <p
             role="alert"
-            className="mt-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+            className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
           >
             {importError}
           </p>
         )}
       </section>
 
-      {/* Funnel summary cards */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-          <p className="text-xs font-medium text-slate-400">Total no radar</p>
-          <p className="mt-1 text-2xl font-bold text-slate-50">{summary.total}</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
+      {/* 2. Flat Editorial Funnel Ledger Strip (replaces 4 glowing boxes) */}
+      <section
+        aria-label="Resumo do funil"
+        className="grid grid-cols-2 divide-y divide-[#212E28] border-y border-[#212E28] sm:grid-cols-4 sm:divide-x sm:divide-y-0"
+      >
+        <div className="py-3 pr-4">
+          <p className="text-xs text-slate-400">No radar</p>
+          <p className="mt-0.5 font-mono text-lg font-semibold text-slate-50 tabular-nums">
+            {summary.total}
+          </p>
+          <p className="text-[11px] text-slate-500">
             {summary.saved} salvas · {summary.applied} aplicadas
           </p>
         </div>
 
-        <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4">
-          <p className="text-xs font-medium text-amber-300">Em entrevista</p>
-          <p className="mt-1 text-2xl font-bold text-amber-200">
+        <div className="py-3 sm:px-4">
+          <p className="text-xs text-slate-400">Em entrevista</p>
+          <p className="mt-0.5 font-mono text-lg font-semibold text-amber-300 tabular-nums">
             {summary.interviewing}
           </p>
-          <p className="mt-0.5 text-[11px] text-amber-300/70">
-            Processos ativos
-          </p>
+          <p className="text-[11px] text-slate-500">Processos ativos</p>
         </div>
 
-        <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-          <p className="text-xs font-medium text-emerald-300">Propostas</p>
-          <p className="mt-1 text-2xl font-bold text-emerald-200">
+        <div className="py-3 pr-4 sm:px-4">
+          <p className="text-xs text-slate-400">Propostas</p>
+          <p className="mt-0.5 font-mono text-lg font-semibold text-emerald-400 tabular-nums">
             {summary.offer}
           </p>
-          <p className="mt-0.5 text-[11px] text-emerald-300/70">
-            Ofertas recebidas
-          </p>
+          <p className="text-[11px] text-slate-500">Ofertas recebidas</p>
         </div>
 
-        <div className="rounded-2xl border border-sky-500/20 bg-sky-500/5 p-4">
-          <p className="text-xs font-medium text-sky-300">Follow-ups (7d)</p>
-          <p className="mt-1 text-2xl font-bold text-sky-200">
+        <div className="py-3 sm:pl-4">
+          <p className="text-xs text-slate-400">Follow-ups (7d)</p>
+          <p className="text-sage-300 mt-0.5 font-mono text-lg font-semibold tabular-nums">
             {summary.upcoming_followups}
           </p>
-          <p className="mt-0.5 text-[11px] text-sky-300/70">
-            Próximos passos
-          </p>
+          <p className="text-[11px] text-slate-500">Próximos passos</p>
         </div>
       </section>
 
-      {/* Filters & Search */}
-      <section className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+      {/* 3. Open Filter & Search Toolbar */}
+      <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => onStatusFilterChange(null)}
-            className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+            className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               activeStatus === null
-                ? "bg-slate-100 text-slate-950"
-                : "border border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
+                ? "bg-pine-600 text-[#F2F7F4]"
+                : "text-slate-400 hover:bg-[#18221E] hover:text-slate-200"
             }`}
           >
             Todas ({summary.total})
@@ -216,10 +212,10 @@ export function JobsView({
                 onClick={() =>
                   onStatusFilterChange(selected ? null : status)
                 }
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                   selected
-                    ? "border border-amber-500/50 bg-amber-500/15 text-amber-200"
-                    : "border border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
+                    ? "bg-pine-600 text-[#F2F7F4]"
+                    : "text-slate-400 hover:bg-[#18221E] hover:text-slate-200"
                 }`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
@@ -229,56 +225,54 @@ export function JobsView({
           })}
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
+        <div className="relative w-full sm:w-60">
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
           <input
             type="search"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Buscar empresa, cargo…"
-            className="w-full rounded-xl border border-slate-800 bg-slate-950 py-2 pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+            className="focus:border-sage-400 w-full rounded-lg border border-[#24332C] bg-[#0E1412] py-1.5 pr-3 pl-8.5 text-xs text-slate-100 placeholder:text-[#647A70] focus:outline-none"
           />
         </div>
       </section>
 
-      {/* Job cards list */}
+      {/* 4. Flat Editorial Hairline Rows (replaces card grid) */}
       {loading ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {[0, 1, 2, 3].map((idx) => (
+        <div className="space-y-2">
+          {[0, 1, 2].map((idx) => (
             <div
               key={idx}
-              className="h-36 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/60"
+              className="h-14 animate-pulse rounded-lg bg-slate-900/60"
             />
           ))}
         </div>
       ) : filteredJobs.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-12 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-800/80 text-slate-400">
-            <Briefcase className="h-6 w-6" />
-          </div>
-          <h3 className="mt-4 text-sm font-semibold text-slate-200">
+        <div className="border-t border-[#212E28] py-12 text-center">
+          <Briefcase className="mx-auto h-6 w-6 text-slate-500" />
+          <h3 className="mt-3 text-sm font-semibold text-slate-200">
             {jobs.length === 0
-              ? "Nenhuma vaga cadastrada ainda"
+              ? "Nenhuma vaga acompanhada ainda"
               : "Nenhuma vaga corresponde ao filtro"}
           </h3>
-          <p className="mt-1 max-w-sm text-xs text-slate-400">
-            Centralize suas candidaturas, acompanhe etapas de entrevista e
-            datas de follow-up em um só lugar.
+          <p className="mx-auto mt-1 max-w-sm text-xs text-slate-400">
+            Cole o link de uma vaga acima para importar automaticamente ou
+            cadastre manualmente.
           </p>
           <button
             type="button"
             onClick={onOpenNewJob}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400"
+            className="bg-pine-500 hover:bg-pine-400 mt-4 inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-[#F4F8F6] transition-colors"
           >
-            <Plus className="h-4 w-4" />
-            Adicionar primeira vaga
+            <Plus className="h-3.5 w-3.5" />
+            Adicionar vaga
           </button>
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="divide-y divide-[#1D2823] border-t border-[#212E28]">
           {filteredJobs.map((job) => {
             const meta = JOB_STATUS_META[job.status];
-            const isFollowupOverdue =
+            const isFollowupDue =
               job.next_step_on !== null &&
               job.next_step_on <= today &&
               !["rejected", "withdrawn"].includes(job.status);
@@ -286,69 +280,60 @@ export function JobsView({
             return (
               <article
                 key={job.id}
-                className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 transition hover:border-slate-700"
+                className="flex flex-col gap-2.5 py-3.5 transition-colors hover:bg-[#18221E]/60 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
                     <button
                       type="button"
                       onClick={() => onEditJob(job)}
-                      className="min-w-0 text-left"
+                      className="hover:text-sage-200 truncate text-left text-sm font-semibold text-slate-100"
                     >
-                      <h3 className="truncate text-sm font-bold text-slate-100 hover:text-emerald-300">
-                        {job.role_title}
-                      </h3>
-                      <p className="truncate text-xs font-medium text-slate-400">
-                        {job.company}
-                      </p>
+                      {job.role_title}
                     </button>
-
+                    <span className="text-xs font-medium text-slate-400">
+                      {job.company}
+                    </span>
                     <span
-                      className={`shrink-0 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
+                      className={`rounded-md border px-2 py-0.5 text-[10px] font-medium ${meta.badgeClass}`}
                     >
                       {meta.label}
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
-                    {job.location && (
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="h-3 w-3 text-slate-500" />
-                        {job.location}
-                      </span>
-                    )}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                    {job.location && <span>{job.location}</span>}
                     {job.salary_range && (
-                      <span className="inline-flex items-center gap-1 text-emerald-300/90">
-                        <Sparkles className="h-3 w-3" />
+                      <span className="text-sage-300 font-mono tabular-nums">
                         {job.salary_range}
                       </span>
                     )}
                     {job.applied_on && (
-                      <span>Aplicada em {formatDateBR(job.applied_on)}</span>
+                      <span className="font-mono tabular-nums">
+                        Aplicada {formatDateBR(job.applied_on).slice(0, 5)}
+                      </span>
+                    )}
+                    {job.next_step_on && (
+                      <span
+                        className={`font-mono tabular-nums ${
+                          isFollowupDue
+                            ? "font-semibold text-amber-300"
+                            : "text-slate-400"
+                        }`}
+                      >
+                        Próx. passo {formatDateBR(job.next_step_on)}
+                      </span>
                     )}
                   </div>
 
-                  {job.next_step_on && (
-                    <div
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium ${
-                        isFollowupOverdue
-                          ? "border border-amber-500/40 bg-amber-500/15 text-amber-200"
-                          : "border border-slate-800 bg-slate-950 text-slate-300"
-                      }`}
-                    >
-                      <CalendarClock className="h-3.5 w-3.5" />
-                      Próximo passo: {formatDateBR(job.next_step_on)}
-                    </div>
-                  )}
-
                   {job.notes && (
-                    <p className="line-clamp-2 text-xs text-slate-400">
+                    <p className="line-clamp-1 text-xs text-slate-500">
                       {job.notes}
                     </p>
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 border-t border-slate-800/80 pt-3">
+                <div className="flex shrink-0 items-center gap-2">
                   <select
                     aria-label={`Alterar etapa de ${job.role_title}`}
                     value={job.status}
@@ -356,35 +341,34 @@ export function JobsView({
                     onChange={(e) =>
                       void handleStageSelect(job, e.target.value as JobStatus)
                     }
-                    className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-200 outline-none focus:border-emerald-500 disabled:opacity-50"
+                    className="focus:border-sage-400 rounded-md border border-[#24332C] bg-[#0E1412] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none disabled:opacity-50"
                   >
                     {JOB_STATUS_ORDER.map((stage) => (
                       <option key={stage} value={stage}>
-                        Mover: {JOB_STATUS_META[stage].label}
+                        {JOB_STATUS_META[stage].label}
                       </option>
                     ))}
                   </select>
 
-                  <div className="flex items-center gap-2">
-                    {job.url && (
-                      <a
-                        href={job.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-700 hover:text-slate-100"
-                      >
-                        Abrir
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onEditJob(job)}
-                      className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-700 hover:text-slate-100"
+                  {job.url && (
+                    <a
+                      href={job.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Abrir vaga ${job.role_title}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#273830] bg-[#18221E] px-2.5 py-1.5 text-xs text-[#A4BDB2] transition-colors hover:text-slate-100"
                     >
-                      Editar
-                    </button>
-                  </div>
+                      Link
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onEditJob(job)}
+                    className="rounded-md border border-[#273830] bg-[#18221E] px-2.5 py-1.5 text-xs text-[#A4BDB2] transition-colors hover:text-slate-100"
+                  >
+                    Editar
+                  </button>
                 </div>
               </article>
             );
