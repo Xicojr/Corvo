@@ -13,8 +13,10 @@ from app.schemas.jobs import (
     JobApplicationRead,
     JobApplicationUpdate,
     JobFunnelSummary,
+    JobImportRequest,
     JobStatus,
 )
+from app.services.job_import import fetch_html, parse_job_html
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -29,6 +31,28 @@ DbConn = Annotated[psycopg.Connection, Depends(get_db)]
 def get_job_summary(conn: DbConn) -> JobFunnelSummary:
     """Return aggregated counts across job application funnel stages."""
     return jobs_repo.get_job_summary(conn)
+
+
+@router.post(
+    "/import",
+    response_model=JobApplicationRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Importa dados da vaga pelo link e salva como 'Salva'",
+)
+def import_job_from_url(payload: JobImportRequest, conn: DbConn) -> JobApplicationRead:
+    """Fetch public job page metadata and create a saved job application."""
+    html = fetch_html(payload.url)
+    extracted = parse_job_html(html, payload.url)
+    create_payload = JobApplicationCreate(
+        company=extracted["company"] or "Empresa não identificada",
+        role_title=extracted["role_title"] or "",
+        url=payload.url,
+        location=extracted["location"],
+        salary_range=extracted["salary_range"],
+        status="saved",
+        notes=extracted["notes"],
+    )
+    return jobs_repo.create_job(conn, create_payload)
 
 
 @router.post(

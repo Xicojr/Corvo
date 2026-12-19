@@ -483,6 +483,13 @@ export function App() {
     await loadJobs(jobStatusFilter, true);
   };
 
+  const handleImportJobFromUrl = async (url: string) => {
+    const created = await jobsApi.importFromUrl(url);
+    setToast(`Vaga "${created.role_title}" importada como Salva.`);
+    await loadJobs(jobStatusFilter, true);
+    openEditJob(created);
+  };
+
   const handleUpdateJob = async (id: string, payload: JobApplicationUpdate) => {
     await jobsApi.updateJob(id, payload);
     setToast("Vaga atualizada.");
@@ -988,6 +995,7 @@ export function App() {
             onOpenNewJob={openCreateJob}
             onEditJob={openEditJob}
             onQuickStatusChange={handleQuickJobStatusChange}
+            onImportFromUrl={handleImportJobFromUrl}
           />
         )}
       </main>
