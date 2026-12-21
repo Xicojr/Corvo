@@ -28,6 +28,7 @@ import {
   Repeat,
   RotateCcw,
   RotateCw,
+  XCircle,
 } from "lucide-react";
 
 import {
@@ -82,6 +83,8 @@ interface AgendaViewProps {
   ) => void;
   onToggleEventDone: (event: AgendaEvent, occurrenceDate?: string) => void;
   onToggleTaskDone: (task: Task, occurrenceDate?: string) => void;
+  onToggleEventNotDone: (event: AgendaEvent, occurrenceDate?: string) => void;
+  onToggleTaskNotDone: (task: Task, occurrenceDate?: string) => void;
   onSmartRescheduleEvent: (
     event: AgendaEvent,
     occurrenceDate: string,
@@ -149,6 +152,8 @@ export function AgendaView({
   onMoveTaskToDay,
   onToggleEventDone,
   onToggleTaskDone,
+  onToggleEventNotDone,
+  onToggleTaskNotDone,
   onSmartRescheduleEvent,
 }: AgendaViewProps) {
   const today = todayIsoDate();
@@ -351,9 +356,6 @@ export function AgendaView({
     return filteredTasks
       .filter((t) => !t.due_on)
       .sort((a, b) => {
-        if (a.status !== b.status) {
-          return a.status === "pending" ? -1 : 1;
-        }
         const rankDiff =
           PRIORITY_STYLES[a.priority].rank - PRIORITY_STYLES[b.priority].rank;
         if (rankDiff !== 0) {
@@ -1008,6 +1010,8 @@ export function AgendaView({
               <>
                 {selectedDayColData.events.map((evt) => {
                   const isDone = evt.status === "completed";
+                  const isNotDone = evt.status === "not_done";
+                  const isResolved = isDone || isNotDone;
                   const effectiveTimes = getEffectiveEventTimesForDay(
                     evt,
                     selectedDay,
@@ -1038,7 +1042,7 @@ export function AgendaView({
                           {activeDx > 0 ? (
                             <>
                               <Check className="h-4 w-4" />
-                              <span>{isDone ? "Reabrir" : "Concluir"}</span>
+                              <span>{isResolved ? "Reabrir" : "Concluir"}</span>
                             </>
                           ) : (
                             <>
@@ -1052,14 +1056,17 @@ export function AgendaView({
                       <div
                         onPointerDown={(e) => handleCardPointerDown(e, cardKey)}
                         onPointerMove={(e) =>
-                          handleCardPointerMove(e, cardKey, !isDone)
+                          handleCardPointerMove(e, cardKey, !isResolved)
                         }
                         onPointerUp={(e) =>
                           handleCardPointerUp(
                             e,
                             cardKey,
-                            () => onToggleEventDone(evt, occDate),
-                            !isDone
+                            () =>
+                              isNotDone
+                                ? onToggleEventNotDone(evt, occDate)
+                                : onToggleEventDone(evt, occDate),
+                            !isResolved
                               ? () =>
                                   setRescheduleTarget({
                                     event: evt,
@@ -1094,7 +1101,9 @@ export function AgendaView({
                         } ${
                           isDone
                             ? "opacity-60"
-                            : "hover:bg-hover"
+                            : isNotDone
+                              ? "opacity-75"
+                              : "hover:bg-hover"
                         }`}
                       >
                         <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -1102,10 +1111,14 @@ export function AgendaView({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onToggleEventDone(evt, occDate);
+                              if (isNotDone) {
+                                onToggleEventNotDone(evt, occDate);
+                              } else {
+                                onToggleEventDone(evt, occDate);
+                              }
                             }}
                             aria-label={
-                              isDone
+                              isResolved
                                 ? `Reabrir ${evt.title}`
                                 : `Concluir ${evt.title}`
                             }
@@ -1113,6 +1126,8 @@ export function AgendaView({
                           >
                             {isDone ? (
                               <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                            ) : isNotDone ? (
+                              <XCircle className="h-5 w-5 text-rose-400" />
                             ) : (
                               <Circle className="h-5 w-5" />
                             )}
@@ -1123,7 +1138,9 @@ export function AgendaView({
                               className={`truncate text-sm font-semibold ${
                                 isDone
                                   ? "text-slate-400 line-through"
-                                  : "text-slate-100"
+                                  : isNotDone
+                                    ? "text-slate-400 line-through decoration-rose-400/60"
+                                    : "text-slate-100"
                               }`}
                             >
                               {evt.title}
@@ -1136,6 +1153,11 @@ export function AgendaView({
                                   ? "Dia inteiro"
                                   : `${effectiveTimes.startTime}–${effectiveTimes.endTime}`}
                               </span>
+                              {isNotDone && (
+                                <span className="rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-400">
+                                  Não cumprido
+                                </span>
+                              )}
                               {wasRescheduled && evt.original_occurrence_date && (
                                 <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
                                   De{" "}
@@ -1177,22 +1199,52 @@ export function AgendaView({
                         </div>
 
                         <div className="flex shrink-0 items-center gap-1.5">
-                          {!isDone && (
+                          {!isResolved && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onToggleEventNotDone(evt, occDate);
+                                }}
+                                title="Marcar como não cumprido"
+                                aria-label={`Marcar ${evt.title} como não cumprido`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-400 transition-colors hover:bg-rose-500/20"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                <span className="hidden sm:inline">Não cumpri</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setRescheduleTarget({
+                                    event: evt,
+                                    occurrenceDate: occDate,
+                                  });
+                                }}
+                                title="Reagendar compromisso"
+                                aria-label={`Reagendar ${evt.title}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/20"
+                              >
+                                <RotateCw className="h-3.5 w-3.5" />
+                                <span className="hidden sm:inline">Reagendar</span>
+                              </button>
+                            </>
+                          )}
+                          {isNotDone && (
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setRescheduleTarget({
-                                  event: evt,
-                                  occurrenceDate: occDate,
-                                });
+                                onToggleEventNotDone(evt, occDate);
                               }}
-                              title="Reagendar compromisso"
-                              aria-label={`Reagendar ${evt.title}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/20"
+                              title="Reabrir compromisso"
+                              aria-label={`Reabrir ${evt.title}`}
+                              className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium text-slate-300 transition-colors"
                             >
-                              <RotateCw className="h-3.5 w-3.5" />
-                              <span className="hidden sm:inline">Reagendar</span>
+                              <RotateCcw className="h-3 w-3" />
+                              <span className="hidden sm:inline">Reabrir</span>
                             </button>
                           )}
                         </div>
@@ -1203,8 +1255,10 @@ export function AgendaView({
 
                 {selectedDayColData.tasks.map((task) => {
                   const isDone = task.status === "done";
+                  const isNotDone = task.status === "not_done";
+                  const isResolved = isDone || isNotDone;
                   const isOverdue =
-                    !isDone && Boolean(task.due_on && task.due_on < today);
+                    !isResolved && Boolean(task.due_on && task.due_on < today);
                   const badge = PRIORITY_STYLES[task.priority];
                   const effectiveTaskTime = getEffectiveTaskTimeForDay(
                     task,
@@ -1223,7 +1277,7 @@ export function AgendaView({
                       {activeDx > 0 && (
                         <div className="pointer-events-none absolute inset-0 flex items-center justify-start gap-1.5 bg-emerald-500/25 px-4 text-xs font-bold text-emerald-200">
                           <Check className="h-4 w-4" />
-                          <span>{isDone ? "Reabrir" : "Concluir"}</span>
+                          <span>{isResolved ? "Reabrir" : "Concluir"}</span>
                         </div>
                       )}
 
@@ -1234,7 +1288,9 @@ export function AgendaView({
                         }
                         onPointerUp={(e) =>
                           handleCardPointerUp(e, cardKey, () =>
-                            onToggleTaskDone(task, occDate),
+                            isNotDone
+                              ? onToggleTaskNotDone(task, occDate)
+                              : onToggleTaskDone(task, occDate),
                           )
                         }
                         onPointerCancel={(e) =>
@@ -1263,7 +1319,9 @@ export function AgendaView({
                         } ${
                           isDone
                             ? "opacity-60"
-                            : "hover:bg-hover"
+                            : isNotDone
+                              ? "opacity-75"
+                              : "hover:bg-hover"
                         }`}
                       >
                         <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -1271,10 +1329,14 @@ export function AgendaView({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onToggleTaskDone(task, occDate);
+                              if (isNotDone) {
+                                onToggleTaskNotDone(task, occDate);
+                              } else {
+                                onToggleTaskDone(task, occDate);
+                              }
                             }}
                             aria-label={
-                              isDone
+                              isResolved
                                 ? `Reabrir tarefa ${task.title}`
                                 : `Concluir tarefa ${task.title}`
                             }
@@ -1282,6 +1344,8 @@ export function AgendaView({
                           >
                             {isDone ? (
                               <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                            ) : isNotDone ? (
+                              <XCircle className="h-5 w-5 text-rose-400" />
                             ) : (
                               <Circle className="h-5 w-5" />
                             )}
@@ -1292,13 +1356,20 @@ export function AgendaView({
                               className={`truncate text-sm font-semibold ${
                                 isDone
                                   ? "text-slate-400 line-through"
-                                  : "text-slate-100"
+                                  : isNotDone
+                                    ? "text-slate-400 line-through decoration-rose-400/60"
+                                    : "text-slate-100"
                               }`}
                             >
                               {task.title}
                             </p>
 
                             <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              {isNotDone && (
+                                <span className="rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-400">
+                                  Não cumprida
+                                </span>
+                              )}
                               <span
                                 className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.cls}`}
                               >
@@ -1333,6 +1404,39 @@ export function AgendaView({
                               </p>
                             )}
                           </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {!isResolved && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleTaskNotDone(task, occDate);
+                              }}
+                              title="Marcar tarefa como não cumprida"
+                              aria-label={`Marcar tarefa ${task.title} como não cumprida`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-400 transition-colors hover:bg-rose-500/20"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              <span className="hidden sm:inline">Não cumpri</span>
+                            </button>
+                          )}
+                          {isNotDone && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleTaskNotDone(task, occDate);
+                              }}
+                              title="Reabrir tarefa"
+                              aria-label={`Reabrir tarefa ${task.title}`}
+                              className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium text-slate-300 transition-colors"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              <span className="hidden sm:inline">Reabrir</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1440,6 +1544,8 @@ export function AgendaView({
                     <>
                       {colData.events.map((evt) => {
                         const isDone = evt.status === "completed";
+                        const isNotDone = evt.status === "not_done";
+                        const isResolved = isDone || isNotDone;
                         const effectiveTimes = getEffectiveEventTimesForDay(
                           evt,
                           dayIso,
@@ -1467,7 +1573,9 @@ export function AgendaView({
                             className={`group relative cursor-pointer rounded-lg border p-2.5 transition-colors ${
                               isDone
                                 ? "border-hairline bg-well/70 opacity-65"
-                                : "border-edge bg-panel hover:border-accent/60"
+                                : isNotDone
+                                  ? "border-rose-500/25 bg-rose-500/[0.04] opacity-80"
+                                  : "border-edge bg-panel hover:border-accent/60"
                             }`}
                           >
                             <div className="flex items-start justify-between gap-1.5">
@@ -1476,14 +1584,20 @@ export function AgendaView({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    onToggleEventDone(evt, occDate);
+                                    if (isNotDone) {
+                                      onToggleEventNotDone(evt, occDate);
+                                    } else {
+                                      onToggleEventDone(evt, occDate);
+                                    }
                                   }}
-                                  title={isDone ? "Reabrir" : "Concluir"}
+                                  title={isResolved ? "Reabrir" : "Concluir"}
                                   aria-label={`Alternar status de ${evt.title}`}
                                   className="mt-0.5 shrink-0 rounded p-0.5 text-sky-400 hover:bg-slate-800 hover:text-sky-300"
                                 >
                                   {isDone ? (
                                     <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                                  ) : isNotDone ? (
+                                    <XCircle className="h-4 w-4 text-rose-400" />
                                   ) : (
                                     <Circle className="h-4 w-4" />
                                   )}
@@ -1492,29 +1606,45 @@ export function AgendaView({
                                   className={`line-clamp-2 text-xs font-semibold ${
                                     isDone
                                       ? "text-slate-400 line-through"
-                                      : "text-slate-100"
+                                      : isNotDone
+                                        ? "text-slate-400 line-through decoration-rose-400/60"
+                                        : "text-slate-100"
                                   }`}
                                 >
                                   {evt.title}
                                 </p>
                               </div>
                               <div className="flex shrink-0 items-center gap-0.5">
-                                {!isDone && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setRescheduleTarget({
-                                        event: evt,
-                                        occurrenceDate: occDate,
-                                      });
-                                    }}
-                                    title="Reagendar em 1 clique"
-                                    aria-label={`Reagendar ${evt.title}`}
-                                    className="rounded-md border border-amber-500/30 bg-amber-500/10 p-1 text-amber-300 transition-colors hover:bg-amber-500/25"
-                                  >
-                                    <RotateCw className="h-3 w-3" />
-                                  </button>
+                                {!isResolved && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onToggleEventNotDone(evt, occDate);
+                                      }}
+                                      title="Marcar como não cumprido"
+                                      aria-label={`Marcar ${evt.title} como não cumprido`}
+                                      className="rounded-md border border-rose-500/30 bg-rose-500/10 p-1 text-rose-400 transition-colors hover:bg-rose-500/25"
+                                    >
+                                      <XCircle className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setRescheduleTarget({
+                                          event: evt,
+                                          occurrenceDate: occDate,
+                                        });
+                                      }}
+                                      title="Reagendar em 1 clique"
+                                      aria-label={`Reagendar ${evt.title}`}
+                                      className="rounded-md border border-amber-500/30 bg-amber-500/10 p-1 text-amber-300 transition-colors hover:bg-amber-500/25"
+                                    >
+                                      <RotateCw className="h-3 w-3" />
+                                    </button>
+                                  </>
                                 )}
                                 <GripVertical className="h-3.5 w-3.5 text-slate-500 opacity-60 group-hover:opacity-100" />
                               </div>
@@ -1527,6 +1657,11 @@ export function AgendaView({
                                   ? "Dia inteiro"
                                   : `${effectiveTimes.startTime}–${effectiveTimes.endTime}`}
                               </span>
+                              {isNotDone && (
+                                <span className="rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-400">
+                                  Não cumprido
+                                </span>
+                              )}
                               {wasRescheduled && evt.original_occurrence_date && (
                                 <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
                                   De {formatDateBR(evt.original_occurrence_date).slice(0, 5)}
@@ -1568,8 +1703,11 @@ export function AgendaView({
 
                       {colData.tasks.map((task) => {
                         const isDone = task.status === "done";
+                        const isNotDone = task.status === "not_done";
+                        const isResolved = isDone || isNotDone;
                         const isOverdue =
-                          !isDone && Boolean(task.due_on && task.due_on < today);
+                          !isResolved &&
+                          Boolean(task.due_on && task.due_on < today);
                         const badge = PRIORITY_STYLES[task.priority];
                         const effectiveTaskTime = getEffectiveTaskTimeForDay(
                           task,
@@ -1594,7 +1732,9 @@ export function AgendaView({
                             className={`group relative cursor-pointer rounded-xl border p-2.5 transition-colors ${
                               isDone
                                 ? "border-hairline bg-well/60 opacity-70"
-                                : "border-edge bg-panel hover:border-accent/60"
+                                : isNotDone
+                                  ? "border-rose-500/25 bg-rose-500/[0.04] opacity-80"
+                                  : "border-edge bg-panel hover:border-accent/60"
                             }`}
                           >
                             <div className="flex items-start justify-between gap-1.5">
@@ -1603,14 +1743,20 @@ export function AgendaView({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    onToggleTaskDone(task, occDate);
+                                    if (isNotDone) {
+                                      onToggleTaskNotDone(task, occDate);
+                                    } else {
+                                      onToggleTaskDone(task, occDate);
+                                    }
                                   }}
-                                  title={isDone ? "Reabrir" : "Concluir"}
+                                  title={isResolved ? "Reabrir" : "Concluir"}
                                   aria-label={`Alternar status de ${task.title}`}
                                   className="mt-0.5 shrink-0 rounded p-0.5 text-amber-400 hover:bg-slate-800 hover:text-amber-300"
                                 >
                                   {isDone ? (
                                     <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                                  ) : isNotDone ? (
+                                    <XCircle className="h-4 w-4 text-rose-400" />
                                   ) : (
                                     <Circle className="h-4 w-4" />
                                   )}
@@ -1619,13 +1765,31 @@ export function AgendaView({
                                   className={`line-clamp-2 text-xs font-semibold ${
                                     isDone
                                       ? "text-slate-400 line-through"
-                                      : "text-slate-100"
+                                      : isNotDone
+                                        ? "text-slate-400 line-through decoration-rose-400/60"
+                                        : "text-slate-100"
                                   }`}
                                 >
                                   {task.title}
                                 </p>
                               </div>
-                              <GripVertical className="h-3.5 w-3.5 shrink-0 text-slate-500 opacity-60 group-hover:opacity-100" />
+                              <div className="flex shrink-0 items-center gap-0.5">
+                                {!isResolved && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onToggleTaskNotDone(task, occDate);
+                                    }}
+                                    title="Marcar tarefa como não cumprida"
+                                    aria-label={`Marcar tarefa ${task.title} como não cumprida`}
+                                    className="rounded-md border border-rose-500/30 bg-rose-500/10 p-1 text-rose-400 transition-colors hover:bg-rose-500/25"
+                                  >
+                                    <XCircle className="h-3 w-3" />
+                                  </button>
+                                )}
+                                <GripVertical className="h-3.5 w-3.5 shrink-0 text-slate-500 opacity-60 group-hover:opacity-100" />
+                              </div>
                             </div>
 
                             {task.notes && (
@@ -1635,6 +1799,11 @@ export function AgendaView({
                             )}
 
                             <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                              {isNotDone && (
+                                <span className="rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-400">
+                                  Não cumprida
+                                </span>
+                              )}
                               <span
                                 className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.cls}`}
                               >
@@ -1773,8 +1942,10 @@ export function AgendaView({
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {visibleBacklogTasks.map((task) => {
               const isDone = task.status === "done";
+              const isNotDone = task.status === "not_done";
+              const isResolved = isDone || isNotDone;
               const ageDays = daysSinceCreated(task.created_at);
-              const isStale = !isDone && ageDays >= 7;
+              const isStale = !isResolved && ageDays >= 7;
               const badge = PRIORITY_STYLES[task.priority];
 
               return (
@@ -1789,9 +1960,11 @@ export function AgendaView({
                   className={`group flex cursor-pointer flex-col justify-between gap-2.5 rounded-xl border p-3 transition-colors ${
                     isDone
                       ? "border-hairline bg-well/65 opacity-65"
-                      : isStale
-                        ? "border-rose-500/35 bg-rose-500/5 hover:border-rose-400/60"
-                        : "border-edge bg-panel hover:border-accent/60"
+                      : isNotDone
+                        ? "border-rose-500/25 bg-rose-500/[0.04] opacity-80"
+                        : isStale
+                          ? "border-rose-500/35 bg-rose-500/5 hover:border-rose-400/60"
+                          : "border-edge bg-panel hover:border-accent/60"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -1800,13 +1973,19 @@ export function AgendaView({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onToggleTaskDone(task);
+                          if (isNotDone) {
+                            onToggleTaskNotDone(task);
+                          } else {
+                            onToggleTaskDone(task);
+                          }
                         }}
                         aria-label={`Alternar status de ${task.title}`}
                         className="hover:text-accent mt-0.5 shrink-0 text-slate-400"
                       >
                         {isDone ? (
                           <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                        ) : isNotDone ? (
+                          <XCircle className="h-4 w-4 text-rose-400" />
                         ) : (
                           <Circle className="h-4 w-4" />
                         )}
@@ -1816,7 +1995,9 @@ export function AgendaView({
                           className={`text-xs font-semibold ${
                             isDone
                               ? "text-slate-500 line-through"
-                              : "text-slate-100"
+                              : isNotDone
+                                ? "text-slate-400 line-through decoration-rose-400/60"
+                                : "text-slate-100"
                           }`}
                         >
                           {task.title}
@@ -1828,11 +2009,32 @@ export function AgendaView({
                         )}
                       </div>
                     </div>
-                    <GripVertical className="h-3.5 w-3.5 shrink-0 text-slate-600 opacity-70 group-hover:opacity-100" />
+                    <div className="flex shrink-0 items-center gap-1">
+                      {!isResolved && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleTaskNotDone(task);
+                          }}
+                          title="Marcar como não cumprida"
+                          aria-label={`Marcar ${task.title} como não cumprida`}
+                          className="rounded-md border border-rose-500/30 bg-rose-500/10 p-1 text-rose-400 transition-colors hover:bg-rose-500/25"
+                        >
+                          <XCircle className="h-3 w-3" />
+                        </button>
+                      )}
+                      <GripVertical className="h-3.5 w-3.5 shrink-0 text-slate-600 opacity-70 group-hover:opacity-100" />
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <div className="flex flex-wrap items-center gap-1">
+                      {isNotDone && (
+                        <span className="rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-400">
+                          Não cumprida
+                        </span>
+                      )}
                       <span
                         className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.cls}`}
                       >
@@ -1844,7 +2046,7 @@ export function AgendaView({
                           Há {ageDays}d
                         </span>
                       ) : (
-                        !isDone && (
+                        !isResolved && (
                           <span className="font-mono text-[10px] text-slate-500 tabular-nums">
                             {ageDays === 0 ? "Hoje" : `Há ${ageDays}d`}
                           </span>
@@ -1855,7 +2057,7 @@ export function AgendaView({
                       )}
                     </div>
 
-                    {!isDone && (
+                    {!isResolved && (
                       <button
                         type="button"
                         onClick={(e) => {

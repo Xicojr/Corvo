@@ -1089,7 +1089,8 @@ def get_agenda_dashboard_section(
             f"""
             SELECT {_TASK_COLUMNS}
             FROM public.tasks
-            WHERE status = 'pending'
+            WHERE (status = 'pending' AND is_skipped = FALSE)
+               OR (parent_task_id IS NOT NULL AND original_occurrence_date = %(ref_date)s)
             ORDER BY
                 due_on ASC NULLS LAST,
                 due_time ASC NULLS LAST,
@@ -1100,16 +1101,17 @@ def get_agenda_dashboard_section(
                     ELSE 3
                 END,
                 created_at DESC
-            LIMIT 8
-            """
+            """,
+            {"ref_date": reference_date},
         )
-        pending_task_rows = cur.fetchall()
+        candidate_task_rows = cur.fetchall()
 
         cur.execute(
             f"""
             SELECT {_TASK_COLUMNS}
             FROM public.tasks
             WHERE status = 'pending'
+              AND is_skipped = FALSE
               AND due_on IS NULL
               AND created_at <= now() - interval '7 days'
             ORDER BY
@@ -1128,18 +1130,14 @@ def get_agenda_dashboard_section(
         cur.execute(
             """
             SELECT
-                COUNT(*) FILTER (WHERE status = 'pending') AS pending_tasks_count,
-                COUNT(*) FILTER (
-                    WHERE status = 'pending' AND due_on IS NOT NULL AND due_on < %(ref_date)s
-                ) AS overdue_tasks_count,
                 COUNT(*) FILTER (
                     WHERE status = 'pending'
+                      AND is_skipped = FALSE
                       AND due_on IS NULL
                       AND created_at <= now() - interval '7 days'
                 ) AS stale_unscheduled_tasks_count
             FROM public.tasks
-            """,
-            {"ref_date": reference_date},
+            """
         )
         task_counts = cur.fetchone() or {}
 
@@ -1153,7 +1151,7 @@ def get_agenda_dashboard_section(
     today_events: list[AgendaEventRead] = []
     upcoming_events: list[AgendaEventRead] = []
     for event in candidate_events:
-        if event.is_skipped or event.status == "cancelled":
+        if event.is_skipped or event.status in ("cancelled", "not_done"):
             continue
         start_local = event.starts_at.astimezone(tz).date()
         end_local = event.ends_at.astimezone(tz).date()
@@ -1185,12 +1183,58 @@ def get_agenda_dashboard_section(
             ):
                 upcoming_events.append(event)
 
+    candidate_tasks = [TaskRead.model_validate(row) for row in candidate_task_rows]
+    task_override_keys: set[tuple[UUID, date]] = {
+        (t.parent_task_id, t.original_occurrence_date)
+        for t in candidate_tasks
+        if t.parent_task_id is not None and t.original_occurrence_date is not None
+    }
+    priority_rank: dict[str, int] = {"urgent": 0, "high": 1, "medium": 2, "low": 3}
+
+    active_pending_tasks: list[TaskRead] = []
+    for task in candidate_tasks:
+        if task.status != "pending" or task.is_skipped:
+            continue
+        if task.recurrence_pattern == "none" or task.due_on is None:
+            active_pending_tasks.append(task)
+        elif (
+            (task.id, reference_date) not in task_override_keys
+            and _recurrence_matches_date(
+                task.due_on,
+                task.recurrence_pattern,
+                reference_date,
+                task.recurrence_weekdays,
+            )
+        ):
+            exc = task.recurrence_exceptions.get(_weekday_key(reference_date))
+            eff_time = time.fromisoformat(exc.due_time) if exc is not None else task.due_time
+            active_pending_tasks.append(
+                task.model_copy(update={"due_on": reference_date, "due_time": eff_time})
+            )
+
+    active_pending_tasks.sort(
+        key=lambda item: (
+            item.due_on is None,
+            item.due_on or date.max,
+            item.due_time is None,
+            item.due_time or time.max,
+            priority_rank.get(item.priority, 3),
+            -item.created_at.timestamp(),
+        )
+    )
+
     today_events.sort(key=lambda item: item.starts_at.astimezone(tz).time())
     upcoming_events.sort(key=lambda item: item.starts_at)
     upcoming_events = upcoming_events[:5]
-    pending_tasks = [TaskRead.model_validate(row) for row in pending_task_rows]
+    pending_tasks = active_pending_tasks[:8]
     stale_unscheduled_tasks = [TaskRead.model_validate(row) for row in stale_unscheduled_rows]
     events_today_count = sum(1 for item in today_events if item.status == "scheduled")
+    pending_tasks_count = len(active_pending_tasks)
+    overdue_tasks_count = sum(
+        1
+        for item in active_pending_tasks
+        if item.due_on is not None and item.due_on < reference_date
+    )
     google_status = get_google_calendar_status(
         conn,
         google_calendar_enabled=google_calendar_enabled,
@@ -1202,8 +1246,8 @@ def get_agenda_dashboard_section(
         pending_tasks=pending_tasks,
         stale_unscheduled_tasks=stale_unscheduled_tasks,
         events_today_count=events_today_count,
-        pending_tasks_count=int(task_counts.get("pending_tasks_count") or 0),
-        overdue_tasks_count=int(task_counts.get("overdue_tasks_count") or 0),
+        pending_tasks_count=pending_tasks_count,
+        overdue_tasks_count=overdue_tasks_count,
         stale_unscheduled_tasks_count=int(task_counts.get("stale_unscheduled_tasks_count") or 0),
         google_calendar=google_status,
     )

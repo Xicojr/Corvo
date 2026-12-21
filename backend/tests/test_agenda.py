@@ -463,3 +463,85 @@ def test_hybrid_routine_occurrences_notes_completion_skip_and_reschedule(
     # Deleting master cascades and cleans up all materialized child occurrences
     assert client.delete(f"/agenda/events/{master_id}").status_code == 204
     assert client.get(f"/agenda/events/{wed_data['id']}").status_code == 404
+
+
+def test_not_done_status_hides_from_overview_but_keeps_in_agenda(
+    client: TestClient,
+) -> None:
+    """Verify 'not_done' items disappear from Overview (Hoje) while staying in Agenda."""
+    # 1. Single event & single task on 2026-12-21
+    evt = client.post(
+        "/agenda/events",
+        json={
+            "title": "Corrida no parque",
+            "starts_at": "2026-12-21T07:00:00-03:00",
+            "ends_at": "2026-12-21T08:00:00-03:00",
+        },
+    ).json()
+    task = client.post(
+        "/agenda/tasks",
+        json={
+            "title": "Ler capítulo 4",
+            "due_on": "2026-12-21",
+            "due_time": "20:00:00",
+            "priority": "high",
+        },
+    ).json()
+
+    # 2. Recurring routine task anchored earlier (2026-12-15)
+    rec_task = client.post(
+        "/agenda/tasks",
+        json={
+            "title": "Revisar flashcards",
+            "due_on": "2026-12-15",
+            "is_routine": True,
+            "recurrence_pattern": "daily",
+        },
+    ).json()
+
+    # Mark all three as 'not_done' on 2026-12-21
+    evt_patch = client.patch(f"/agenda/events/{evt['id']}", json={"status": "not_done"})
+    assert evt_patch.status_code == 200
+    assert evt_patch.json()["status"] == "not_done"
+
+    task_patch = client.patch(f"/agenda/tasks/{task['id']}", json={"status": "not_done"})
+    assert task_patch.status_code == 200
+    assert task_patch.json()["status"] == "not_done"
+    assert task_patch.json()["completed_at"] is None
+
+    rec_occ = client.put(
+        f"/agenda/tasks/{rec_task['id']}/occurrences/2026-12-21",
+        json={"status": "not_done"},
+    )
+    assert rec_occ.status_code == 200
+    assert rec_occ.json()["status"] == "not_done"
+
+    # Overview on 2026-12-21 must NOT show any of the 'not_done' items
+    dash = client.get("/dashboard/overview", params={"reference_date": "2026-12-21"})
+    assert dash.status_code == 200
+    dash_agenda = dash.json()["agenda"]
+    assert evt["id"] not in [e["id"] for e in dash_agenda["today_events"]]
+    pending_ids = [t["id"] for t in dash_agenda["pending_tasks"]]
+    assert task["id"] not in pending_ids
+    assert rec_task["id"] not in pending_ids
+    assert rec_occ.json()["id"] not in pending_ids
+
+    # Next day (2026-12-22), recurring task reappears normally as pending
+    dash_next = client.get("/dashboard/overview", params={"reference_date": "2026-12-22"})
+    assert rec_task["id"] in [
+        t["id"] for t in dash_next.json()["agenda"]["pending_tasks"]
+    ]
+
+    # Agenda list endpoints still return the 'not_done' records for that day's history
+    agenda_events = client.get(
+        "/agenda/events",
+        params={"start_date": "2026-12-21", "end_date": "2026-12-21"},
+    ).json()
+    found_evt = next((e for e in agenda_events if e["id"] == evt["id"]), None)
+    assert found_evt is not None
+    assert found_evt["status"] == "not_done"
+
+    agenda_tasks = client.get("/agenda/tasks", params={"status": "not_done"}).json()
+    not_done_task_ids = {t["id"] for t in agenda_tasks}
+    assert task["id"] in not_done_task_ids
+    assert rec_occ.json()["id"] in not_done_task_ids

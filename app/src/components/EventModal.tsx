@@ -800,6 +800,7 @@ export function EventModal({
               >
                 <option value="scheduled">Agendado</option>
                 <option value="completed">Concluído</option>
+                <option value="not_done">Não cumprido</option>
                 <option value="cancelled">Cancelado</option>
               </select>
             </div>

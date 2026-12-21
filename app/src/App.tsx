@@ -230,6 +230,9 @@ export function App() {
   const [defaultEventDate, setDefaultEventDate] = useState<string | null>(null);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [editingTaskOccDate, setEditingTaskOccDate] = useState<string | null>(
+    null,
+  );
   const [defaultTaskDate, setDefaultTaskDate] = useState<string | null>(null);
 
   useEffect(() => {
@@ -602,12 +605,14 @@ export function App() {
 
   const openCreateTask = (dateIso?: string) => {
     setEditingTask(null);
+    setEditingTaskOccDate(null);
     setDefaultTaskDate(dateIso !== undefined ? dateIso : todayIsoDate());
     setTaskModalOpen(true);
   };
 
-  const openEditTask = (task: Task) => {
+  const openEditTask = (task: Task, occDate?: string) => {
     setEditingTask(task);
+    setEditingTaskOccDate(occDate || task.original_occurrence_date || null);
     setDefaultTaskDate(null);
     setTaskModalOpen(true);
   };
@@ -843,10 +848,42 @@ export function App() {
         const masterId = event.parent_event_id || event.id;
         await agendaApi.upsertEventOccurrence(masterId, occurrenceDate, {
           status: nextStatus,
+          is_skipped: false,
         });
       } else {
         await agendaApi.updateEvent(event.id, { status: nextStatus });
       }
+      await refreshActiveTab(activeTab, true);
+    } catch (err) {
+      setToast(
+        err instanceof Error ? err.message : "Erro ao atualizar evento.",
+      );
+    }
+  };
+
+  const handleToggleEventNotDone = async (
+    event: AgendaEvent,
+    occurrenceDate?: string,
+  ) => {
+    const nextStatus = event.status === "not_done" ? "scheduled" : "not_done";
+    try {
+      if (
+        (event.recurrence_pattern !== "none" || event.parent_event_id) &&
+        occurrenceDate
+      ) {
+        const masterId = event.parent_event_id || event.id;
+        await agendaApi.upsertEventOccurrence(masterId, occurrenceDate, {
+          status: nextStatus,
+          is_skipped: false,
+        });
+      } else {
+        await agendaApi.updateEvent(event.id, { status: nextStatus });
+      }
+      setToast(
+        nextStatus === "not_done"
+          ? `"${event.title}" marcado como não cumprido.`
+          : `"${event.title}" reaberto.`,
+      );
       await refreshActiveTab(activeTab, true);
     } catch (err) {
       setToast(
@@ -868,6 +905,26 @@ export function App() {
   };
 
   const handleUpdateTask = async (id: string, payload: TaskUpdate) => {
+    if (
+      editingTask &&
+      editingTask.recurrence_pattern !== "none" &&
+      editingTaskOccDate &&
+      payload.status &&
+      payload.status !== "pending"
+    ) {
+      const { status: occStatus, ...seriesRest } = payload;
+      await agendaApi.updateTask(id, { ...seriesRest, status: "pending" });
+      await agendaApi.upsertTaskOccurrence(id, editingTaskOccDate, {
+        status: occStatus,
+        notes: payload.notes,
+        is_skipped: false,
+      });
+      setToast(
+        `Status de ${formatDateBR(editingTaskOccDate)} atualizado (rotina mantida).`,
+      );
+      await refreshActiveTab(activeTab, true);
+      return;
+    }
     await agendaApi.updateTask(id, payload);
     setToast("Tarefa atualizada.");
     await refreshActiveTab(activeTab, true);
@@ -923,6 +980,7 @@ export function App() {
         const masterId = task.parent_task_id || task.id;
         await agendaApi.upsertTaskOccurrence(masterId, occurrenceDate, {
           status: nextStatus,
+          is_skipped: false,
         });
       } else {
         await agendaApi.updateTask(task.id, { status: nextStatus });
@@ -930,6 +988,37 @@ export function App() {
       if (nextStatus === "done") {
         setToast(`Tarefa "${task.title}" concluída.`);
       }
+      await refreshActiveTab(activeTab, true);
+    } catch (err) {
+      setToast(
+        err instanceof Error ? err.message : "Erro ao atualizar tarefa.",
+      );
+    }
+  };
+
+  const handleToggleTaskNotDone = async (
+    task: Task,
+    occurrenceDate?: string,
+  ) => {
+    const nextStatus = task.status === "not_done" ? "pending" : "not_done";
+    try {
+      if (
+        (task.recurrence_pattern !== "none" || task.parent_task_id) &&
+        occurrenceDate
+      ) {
+        const masterId = task.parent_task_id || task.id;
+        await agendaApi.upsertTaskOccurrence(masterId, occurrenceDate, {
+          status: nextStatus,
+          is_skipped: false,
+        });
+      } else {
+        await agendaApi.updateTask(task.id, { status: nextStatus });
+      }
+      setToast(
+        nextStatus === "not_done"
+          ? `"${task.title}" marcada como não cumprida.`
+          : `"${task.title}" reaberta.`,
+      );
       await refreshActiveTab(activeTab, true);
     } catch (err) {
       setToast(
@@ -1250,6 +1339,8 @@ export function App() {
                 onEditJob={openEditJob}
                 onToggleEventDone={handleToggleEventDone}
                 onToggleTaskDone={handleToggleTaskDone}
+                onMarkEventNotDone={handleToggleEventNotDone}
+                onMarkTaskNotDone={handleToggleTaskNotDone}
                 onScheduleTaskToday={handleScheduleTaskToday}
                 onSmartRescheduleEvent={handleSmartRescheduleEvent}
                 onNavigateFinance={() => setActiveTab("finance")}
@@ -1331,6 +1422,8 @@ export function App() {
                 onMoveTaskToDay={handleMoveTaskToDay}
                 onToggleEventDone={handleToggleEventDone}
                 onToggleTaskDone={handleToggleTaskDone}
+                onToggleEventNotDone={handleToggleEventNotDone}
+                onToggleTaskNotDone={handleToggleTaskNotDone}
                 onSmartRescheduleEvent={handleSmartRescheduleEvent}
               />
             </div>

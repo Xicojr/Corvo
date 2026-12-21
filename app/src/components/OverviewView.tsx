@@ -14,6 +14,7 @@ import {
   Plus,
   RotateCw,
   Wallet,
+  XCircle,
 } from "lucide-react";
 
 import {
@@ -65,6 +66,11 @@ interface OverviewViewProps {
     occurrenceDate?: string,
   ) => Promise<void>;
   onToggleTaskDone: (task: Task, occurrenceDate?: string) => Promise<void>;
+  onMarkEventNotDone: (
+    event: AgendaEvent,
+    occurrenceDate?: string,
+  ) => Promise<void>;
+  onMarkTaskNotDone: (task: Task, occurrenceDate?: string) => Promise<void>;
   onScheduleTaskToday: (task: Task) => Promise<void>;
   onSmartRescheduleEvent: (
     event: AgendaEvent,
@@ -132,6 +138,8 @@ export function OverviewView({
   onEditJob,
   onToggleEventDone,
   onToggleTaskDone,
+  onMarkEventNotDone,
+  onMarkTaskNotDone,
   onScheduleTaskToday,
   onSmartRescheduleEvent,
   onNavigateFinance,
@@ -180,11 +188,20 @@ export function OverviewView({
       : null;
   }, [captureInput, captureMode]);
 
+  const visibleTodayEvents = useMemo(() => {
+    if (!overview) {
+      return [];
+    }
+    return overview.agenda.today_events.filter(
+      (evt) => evt.status !== "not_done" && evt.status !== "cancelled",
+    );
+  }, [overview]);
+
   const nextSpotlightEvent = useMemo(() => {
     if (!overview) {
       return null;
     }
-    const scheduledToday = overview.agenda.today_events.filter(
+    const scheduledToday = visibleTodayEvents.filter(
       (evt) => evt.status === "scheduled",
     );
     if (scheduledToday.length === 0) {
@@ -266,8 +283,8 @@ export function OverviewView({
     recent_active: [],
   };
 
-  const totalTodayEvents = agenda.today_events.length;
-  const completedTodayEvents = agenda.today_events.filter(
+  const totalTodayEvents = visibleTodayEvents.length;
+  const completedTodayEvents = visibleTodayEvents.filter(
     (e) => e.status === "completed",
   ).length;
   const todayCompletionPct =
@@ -573,6 +590,20 @@ export function OverviewView({
             <button
               type="button"
               onClick={() =>
+                void onMarkEventNotDone(
+                  nextSpotlightEvent,
+                  nextSpotlightEvent.original_occurrence_date || referenceDate,
+                )
+              }
+              title="Marcar como não cumprido (sai de Hoje e mantém registro na Agenda)"
+              className="border-edge bg-well hover:bg-hover inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:text-rose-400"
+            >
+              <XCircle className="h-3.5 w-3.5" />
+              Não cumpri
+            </button>
+            <button
+              type="button"
+              onClick={() =>
                 setRescheduleTarget({
                   event: nextSpotlightEvent,
                   occurrenceDate:
@@ -626,7 +657,7 @@ export function OverviewView({
               </button>
             </div>
 
-            {agenda.today_events.length === 0 &&
+            {visibleTodayEvents.length === 0 &&
             dueTodayOrOverdueTasks.length === 0 &&
             dueTodayJobFollowups.length === 0 ? (
               <div className="flex flex-wrap items-center justify-between gap-3 py-7">
@@ -680,7 +711,7 @@ export function OverviewView({
                   </div>
                 ))}
 
-                {agenda.today_events.map((evt) => {
+                {visibleTodayEvents.map((evt) => {
                   const isDone = evt.status === "completed";
                   const times = getEffectiveEventTimesForDay(
                     evt,
@@ -755,20 +786,33 @@ export function OverviewView({
                           </span>
                         )}
                         {!isDone && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setRescheduleTarget({
-                                event: evt,
-                                occurrenceDate: occDate,
-                              })
-                            }
-                            title="Reagendar compromisso"
-                            aria-label={`Reagendar ${evt.title}`}
-                            className="hover:bg-panel rounded-md p-1.5 text-slate-400 transition-colors hover:text-slate-100"
-                          >
-                            <RotateCw className="h-3.5 w-3.5" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void onMarkEventNotDone(evt, occDate)
+                              }
+                              title="Marcar como não cumprido (mantém histórico na Agenda)"
+                              aria-label={`Marcar ${evt.title} como não cumprido`}
+                              className="hover:bg-panel rounded-md p-1.5 text-slate-400 transition-colors hover:text-rose-400"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRescheduleTarget({
+                                  event: evt,
+                                  occurrenceDate: occDate,
+                                })
+                              }
+                              title="Reagendar compromisso"
+                              aria-label={`Reagendar ${evt.title}`}
+                              className="hover:bg-panel rounded-md p-1.5 text-slate-400 transition-colors hover:text-slate-100"
+                            >
+                              <RotateCw className="h-3.5 w-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -820,15 +864,33 @@ export function OverviewView({
                         </button>
                       </div>
 
-                      <span
-                        className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] ${
-                          isOverdue
-                            ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
-                            : "border-tag-edge bg-tag text-tag-fg"
-                        }`}
-                      >
-                        {isOverdue ? "Atrasada" : "Tarefa"}
-                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[11px] ${
+                            isOverdue
+                              ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                              : "border-tag-edge bg-tag text-tag-fg"
+                          }`}
+                        >
+                          {isOverdue ? "Atrasada" : "Tarefa"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void onMarkTaskNotDone(
+                              task,
+                              task.original_occurrence_date ||
+                                task.due_on ||
+                                referenceDate,
+                            )
+                          }
+                          title="Marcar como não cumprida (mantém histórico na Agenda)"
+                          aria-label={`Marcar tarefa ${task.title} como não cumprida`}
+                          className="hover:bg-panel rounded-md p-1.5 text-slate-400 transition-colors hover:text-rose-400"
+                        >
+                          <XCircle className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -1041,14 +1103,25 @@ export function OverviewView({
                     >
                       {task.title}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void onScheduleTaskToday(task)}
-                      className="border-tag-edge bg-tag text-tag-fg hover:border-edge inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors hover:text-slate-50"
-                    >
-                      <CalendarPlus className="h-3 w-3" />
-                      Hoje
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void onMarkTaskNotDone(task)}
+                        title="Marcar como não cumprida (mantém registro na Agenda)"
+                        aria-label={`Marcar ${task.title} como não cumprida`}
+                        className="hover:bg-panel rounded-md p-1 text-slate-400 transition-colors hover:text-rose-400"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void onScheduleTaskToday(task)}
+                        className="border-tag-edge bg-tag text-tag-fg hover:border-edge inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors hover:text-slate-50"
+                      >
+                        <CalendarPlus className="h-3 w-3" />
+                        Hoje
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
