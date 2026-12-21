@@ -561,6 +561,7 @@ export function TaskModal({
               >
                 <option value="pending">Pendente</option>
                 <option value="done">Concluída</option>
+                <option value="not_done">Não cumprida</option>
               </select>
             </div>
           )}

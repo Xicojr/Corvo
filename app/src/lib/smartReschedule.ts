@@ -51,6 +51,7 @@ function getBusyIntervalsForDay(
       evt.id === ignoreEventId ||
       evt.is_skipped ||
       evt.status === "cancelled" ||
+      evt.status === "not_done" ||
       evt.all_day
     ) {
       continue;

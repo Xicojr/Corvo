@@ -9,13 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.schemas.common import normalize_optional_text, normalize_required_text
 
-EventStatus = Literal["scheduled", "completed", "cancelled"]
+EventStatus = Literal["scheduled", "completed", "not_done", "cancelled"]
 AgendaSource = Literal["manual", "natural_language", "google_calendar"]
 GoogleSyncStatus = Literal["local_only", "pending_sync", "synced", "sync_error"]
 RecurrencePattern = Literal["none", "daily", "weekdays", "weekly", "custom_weekly", "monthly"]
 WeekdayKey = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 TaskPriority = Literal["low", "medium", "high", "urgent"]
-TaskStatus = Literal["pending", "done"]
+TaskStatus = Literal["pending", "done", "not_done"]
 
 WEEKDAY_ORDER: tuple[WeekdayKey, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _WEEKDAY_RANK: dict[str, int] = {day: idx for idx, day in enumerate(WEEKDAY_ORDER)}

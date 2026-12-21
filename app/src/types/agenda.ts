@@ -1,7 +1,7 @@
 import type { FinancialSummary, Transaction } from "./finance";
 import type { JobApplication, JobFunnelSummary } from "./jobs";
 
-export type EventStatus = "scheduled" | "completed" | "cancelled";
+export type EventStatus = "scheduled" | "completed" | "not_done" | "cancelled";
 export type AgendaSource = "manual" | "natural_language" | "google_calendar";
 export type GoogleSyncStatus =
   | "local_only"
@@ -27,7 +27,7 @@ export interface TaskRecurrenceException {
 }
 
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
-export type TaskStatus = "pending" | "done";
+export type TaskStatus = "pending" | "done" | "not_done";
 
 export interface AgendaEvent {
   id: string;
