@@ -24,6 +24,16 @@ from app.schemas.finance import (
     TransactionCreate,
     TransactionRead,
     TransactionUpdate,
+    WishlistImportance,
+    WishlistItemCreate,
+    WishlistItemRead,
+    WishlistItemUpdate,
+    WishlistPriceSnapshotCreate,
+    WishlistPriceSnapshotRead,
+    WishlistPurchaseRequest,
+    WishlistStatus,
+    WishlistSummary,
+    infer_store_name_from_url,
 )
 
 _CATEGORY_UPDATABLE_FIELDS = ("name", "kind", "color")
@@ -500,3 +510,441 @@ def get_financial_analytics(
         income_by_category=_build_breakdown("income"),
         monthly_trend=monthly_trend,
     )
+
+
+_WISHLIST_UPDATABLE_FIELDS = (
+    "category_id",
+    "name",
+    "current_price",
+    "target_price",
+    "currency",
+    "url",
+    "store_name",
+    "importance",
+    "status",
+    "price_track_enabled",
+    "notes",
+)
+
+_WISHLIST_SELECT = """
+    SELECT
+        w.id,
+        w.category_id,
+        c.name AS category_name,
+        c.color AS category_color,
+        w.name,
+        w.current_price,
+        w.target_price,
+        w.lowest_observed_price,
+        w.currency,
+        w.url,
+        w.store_name,
+        w.importance,
+        w.status,
+        w.price_track_enabled,
+        w.last_price_checked_at,
+        w.purchased_transaction_id,
+        w.purchased_at,
+        COALESCE(ph.snapshots_count, 0)::int AS price_snapshots_count,
+        w.notes,
+        w.created_at,
+        w.updated_at
+    FROM public.financial_wishlist_items w
+    LEFT JOIN public.financial_categories c ON c.id = w.category_id
+    LEFT JOIN (
+        SELECT wishlist_item_id, COUNT(*)::int AS snapshots_count
+        FROM public.financial_wishlist_price_history
+        GROUP BY wishlist_item_id
+    ) ph ON ph.wishlist_item_id = w.id
+"""
+
+
+def get_wishlist_item(conn: psycopg.Connection, item_id: UUID) -> WishlistItemRead:
+    """Fetch a single wishlist item by ID with joined category and snapshot count."""
+    query = _WISHLIST_SELECT + " WHERE w.id = %(id)s"
+    with conn.cursor() as cur:
+        cur.execute(query, {"id": item_id})
+        row = cur.fetchone()
+    if row is None:
+        raise NotFoundError("Item de compra futura não encontrado.")
+    return WishlistItemRead.model_validate(row)
+
+
+def create_wishlist_item(
+    conn: psycopg.Connection,
+    payload: WishlistItemCreate,
+) -> WishlistItemRead:
+    """Create a planned purchase item and record its initial price history snapshot."""
+    _validate_category_compatibility(conn, payload.category_id, "expense")
+    resolved_store = payload.store_name or infer_store_name_from_url(payload.url)
+    resolved_track = payload.price_track_enabled and bool(payload.url)
+
+    insert_item_sql = """
+        INSERT INTO public.financial_wishlist_items (
+            category_id,
+            name,
+            current_price,
+            target_price,
+            lowest_observed_price,
+            currency,
+            url,
+            store_name,
+            importance,
+            price_track_enabled,
+            notes
+        )
+        VALUES (
+            %(category_id)s,
+            %(name)s,
+            %(current_price)s,
+            %(target_price)s,
+            %(current_price)s,
+            %(currency)s,
+            %(url)s,
+            %(store_name)s,
+            %(importance)s,
+            %(price_track_enabled)s,
+            %(notes)s
+        )
+        RETURNING id
+    """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            insert_item_sql,
+            {
+                "category_id": payload.category_id,
+                "name": payload.name,
+                "current_price": payload.current_price,
+                "target_price": payload.target_price,
+                "currency": payload.currency,
+                "url": payload.url,
+                "store_name": resolved_store,
+                "importance": payload.importance,
+                "price_track_enabled": resolved_track,
+                "notes": payload.notes,
+            },
+        )
+        created = cur.fetchone()
+        assert created is not None
+        item_id = created["id"]
+        cur.execute(
+            """
+            INSERT INTO public.financial_wishlist_price_history (
+                wishlist_item_id,
+                observed_price,
+                source,
+                observed_at
+            )
+            VALUES (%(item_id)s, %(observed_price)s, 'manual', clock_timestamp())
+            """,
+            {"item_id": item_id, "observed_price": payload.current_price},
+        )
+    return get_wishlist_item(conn, item_id)
+
+
+def list_wishlist_items(
+    conn: psycopg.Connection,
+    *,
+    status: WishlistStatus | None = None,
+    importance: WishlistImportance | None = None,
+    category_id: UUID | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[WishlistItemRead]:
+    """List future purchase items ordered by planned status, importance rank, and price."""
+    conditions: list[sql.Composable] = []
+    params: dict[str, Any] = {"limit": limit, "offset": offset}
+
+    if status is not None:
+        conditions.append(sql.SQL("w.status = %(status)s"))
+        params["status"] = status
+    if importance is not None:
+        conditions.append(sql.SQL("w.importance = %(importance)s"))
+        params["importance"] = importance
+    if category_id is not None:
+        conditions.append(sql.SQL("w.category_id = %(category_id)s"))
+        params["category_id"] = category_id
+
+    where_clause = (
+        sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conditions)
+        if conditions
+        else sql.SQL("")
+    )
+    query = (
+        sql.SQL(_WISHLIST_SELECT)
+        + where_clause
+        + sql.SQL(
+            """
+            ORDER BY
+                CASE w.status
+                    WHEN 'planned' THEN 0
+                    WHEN 'purchased' THEN 1
+                    ELSE 2
+                END,
+                CASE w.importance
+                    WHEN 'essential' THEN 0
+                    WHEN 'important' THEN 1
+                    WHEN 'buy_when_possible' THEN 2
+                    WHEN 'interesting' THEN 3
+                    ELSE 4
+                END,
+                w.current_price ASC,
+                w.created_at DESC
+            LIMIT %(limit)s OFFSET %(offset)s
+            """
+        )
+    )
+    with conn.cursor() as cur:
+        cur.execute(query, params)
+        rows = cur.fetchall()
+    return [WishlistItemRead.model_validate(row) for row in rows]
+
+
+def get_wishlist_summary(conn: psycopg.Connection) -> WishlistSummary:
+    """Return aggregated counts and planned amounts for future purchases."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT
+                COUNT(*) FILTER (WHERE status = 'planned')::int AS planned_count,
+                COUNT(*) FILTER (WHERE status = 'purchased')::int AS purchased_count,
+                COALESCE(
+                    SUM(current_price) FILTER (WHERE status = 'planned'),
+                    0
+                )::numeric(12, 2) AS total_planned_amount,
+                COALESCE(
+                    SUM(current_price) FILTER (
+                        WHERE status = 'planned' AND importance IN ('essential', 'important')
+                    ),
+                    0
+                )::numeric(12, 2) AS priority_planned_amount,
+                COUNT(*) FILTER (
+                    WHERE status = 'planned'
+                      AND target_price IS NOT NULL
+                      AND current_price <= target_price
+                )::int AS target_reached_count,
+                COUNT(*) FILTER (
+                    WHERE status = 'planned' AND price_track_enabled = TRUE
+                )::int AS tracked_count
+            FROM public.financial_wishlist_items
+            """
+        )
+        row = cur.fetchone()
+    assert row is not None
+    return WishlistSummary.model_validate(row)
+
+
+def update_wishlist_item(
+    conn: psycopg.Connection,
+    item_id: UUID,
+    payload: WishlistItemUpdate,
+) -> WishlistItemRead:
+    """Partially update a wishlist item, recording a price snapshot if current_price changed."""
+    existing = get_wishlist_item(conn, item_id)
+    assignments, params = build_update_parts(payload, _WISHLIST_UPDATABLE_FIELDS)
+    if not assignments:
+        return existing
+
+    if "category_id" in params:
+        _validate_category_compatibility(conn, params["category_id"], "expense")
+
+    final_url = params.get("url", existing.url)
+    if "url" in params and "store_name" not in params and not existing.store_name:
+        inferred = infer_store_name_from_url(final_url)
+        if inferred:
+            assignments.append(sql.SQL("store_name = %(store_name)s"))
+            params["store_name"] = inferred
+
+    if not final_url and params.get("price_track_enabled", existing.price_track_enabled):
+        if "price_track_enabled" in params:
+            params["price_track_enabled"] = False
+        else:
+            assignments.append(sql.SQL("price_track_enabled = FALSE"))
+
+    price_changed = (
+        "current_price" in params and params["current_price"] != existing.current_price
+    )
+    if price_changed:
+        next_price: Decimal = params["current_price"]
+        assignments.append(
+            sql.SQL("lowest_observed_price = LEAST(lowest_observed_price, %(current_price)s)")
+        )
+        assignments.append(sql.SQL("last_price_checked_at = now()"))
+
+    params["id"] = item_id
+    query = (
+        sql.SQL("UPDATE public.financial_wishlist_items SET ")
+        + sql.SQL(", ").join(assignments)
+        + sql.SQL(" WHERE id = %(id)s")
+    )
+
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(query, params)
+        if price_changed:
+            cur.execute(
+                """
+                INSERT INTO public.financial_wishlist_price_history (
+                    wishlist_item_id,
+                    observed_price,
+                    source,
+                    observed_at
+                )
+                VALUES (%(id)s, %(observed_price)s, 'manual', clock_timestamp())
+                """,
+                {"id": item_id, "observed_price": next_price},
+            )
+    return get_wishlist_item(conn, item_id)
+
+
+def delete_wishlist_item(conn: psycopg.Connection, item_id: UUID) -> None:
+    """Delete a wishlist item by ID."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM public.financial_wishlist_items WHERE id = %(id)s RETURNING id",
+            {"id": item_id},
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise NotFoundError("Item de compra futura não encontrado.")
+
+
+def record_wishlist_price_snapshot(
+    conn: psycopg.Connection,
+    item_id: UUID,
+    payload: WishlistPriceSnapshotCreate,
+) -> WishlistItemRead:
+    """Append a price observation (manual or tracker) and refresh current/lowest prices."""
+    _ = get_wishlist_item(conn, item_id)
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO public.financial_wishlist_price_history (
+                wishlist_item_id,
+                observed_price,
+                source,
+                observed_at
+            )
+            VALUES (%(item_id)s, %(observed_price)s, %(source)s, clock_timestamp())
+            """,
+            {
+                "item_id": item_id,
+                "observed_price": payload.observed_price,
+                "source": payload.source,
+            },
+        )
+        cur.execute(
+            """
+            UPDATE public.financial_wishlist_items
+            SET current_price = %(observed_price)s,
+                lowest_observed_price = LEAST(lowest_observed_price, %(observed_price)s),
+                last_price_checked_at = now()
+            WHERE id = %(item_id)s
+            """,
+            {"item_id": item_id, "observed_price": payload.observed_price},
+        )
+    return get_wishlist_item(conn, item_id)
+
+
+def list_wishlist_price_history(
+    conn: psycopg.Connection,
+    item_id: UUID,
+    *,
+    limit: int = 30,
+) -> list[WishlistPriceSnapshotRead]:
+    """Return recent price observations for a wishlist item (newest first)."""
+    _ = get_wishlist_item(conn, item_id)
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, wishlist_item_id, observed_price, source, observed_at
+            FROM public.financial_wishlist_price_history
+            WHERE wishlist_item_id = %(item_id)s
+            ORDER BY observed_at DESC, id DESC
+            LIMIT %(limit)s
+            """,
+            {"item_id": item_id, "limit": limit},
+        )
+        rows = cur.fetchall()
+    return [WishlistPriceSnapshotRead.model_validate(row) for row in rows]
+
+
+def purchase_wishlist_item(
+    conn: psycopg.Connection,
+    item_id: UUID,
+    payload: WishlistPurchaseRequest,
+) -> WishlistItemRead:
+    """Mark a wishlist item as purchased and create the linked expense transaction."""
+    existing = get_wishlist_item(conn, item_id)
+    if existing.status == "purchased":
+        raise BusinessRuleError("Este item já foi marcado como comprado.")
+
+    final_amount = payload.paid_amount if payload.paid_amount is not None else existing.current_price
+    occurred_on = payload.occurred_on or date.today()
+    tx_notes = payload.notes if payload.notes is not None else existing.notes
+
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO public.financial_transactions (
+                category_id,
+                kind,
+                amount,
+                currency,
+                description,
+                notes,
+                occurred_on,
+                source
+            )
+            VALUES (
+                %(category_id)s,
+                'expense',
+                %(amount)s,
+                %(currency)s,
+                %(description)s,
+                %(notes)s,
+                %(occurred_on)s,
+                'manual'
+            )
+            RETURNING id
+            """,
+            {
+                "category_id": existing.category_id,
+                "amount": final_amount,
+                "currency": existing.currency,
+                "description": existing.name,
+                "notes": tx_notes,
+                "occurred_on": occurred_on,
+            },
+        )
+        tx_row = cur.fetchone()
+        assert tx_row is not None
+        tx_id = tx_row["id"]
+
+        if final_amount != existing.current_price:
+            cur.execute(
+                """
+                INSERT INTO public.financial_wishlist_price_history (
+                    wishlist_item_id,
+                    observed_price,
+                    source,
+                    observed_at
+                )
+                VALUES (%(item_id)s, %(observed_price)s, 'manual', clock_timestamp())
+                """,
+                {"item_id": item_id, "observed_price": final_amount},
+            )
+
+        cur.execute(
+            """
+            UPDATE public.financial_wishlist_items
+            SET status = 'purchased',
+                current_price = %(amount)s,
+                lowest_observed_price = LEAST(lowest_observed_price, %(amount)s),
+                purchased_transaction_id = %(tx_id)s,
+                purchased_at = now()
+            WHERE id = %(item_id)s
+            """,
+            {"item_id": item_id, "amount": final_amount, "tx_id": tx_id},
+        )
+
+    return get_wishlist_item(conn, item_id)

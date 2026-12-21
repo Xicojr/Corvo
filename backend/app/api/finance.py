@@ -19,6 +19,15 @@ from app.schemas.finance import (
     TransactionCreate,
     TransactionRead,
     TransactionUpdate,
+    WishlistImportance,
+    WishlistItemCreate,
+    WishlistItemRead,
+    WishlistItemUpdate,
+    WishlistPriceSnapshotCreate,
+    WishlistPriceSnapshotRead,
+    WishlistPurchaseRequest,
+    WishlistStatus,
+    WishlistSummary,
 )
 
 router = APIRouter(prefix="/finance", tags=["finance"])
@@ -191,3 +200,125 @@ def get_analytics(
         months=months,
         reference_date=reference_date,
     )
+
+
+@router.get(
+    "/wishlist/summary",
+    response_model=WishlistSummary,
+    summary="Resumo financeiro das compras futuras planejadas",
+)
+def get_wishlist_summary(conn: DbConn) -> WishlistSummary:
+    """Return aggregated counts and planned totals for future purchases."""
+    return finance_repo.get_wishlist_summary(conn)
+
+
+@router.post(
+    "/wishlist",
+    response_model=WishlistItemRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Cadastra um item de compra futura",
+)
+def create_wishlist_item(payload: WishlistItemCreate, conn: DbConn) -> WishlistItemRead:
+    """Create a planned future purchase item."""
+    return finance_repo.create_wishlist_item(conn, payload)
+
+
+@router.get(
+    "/wishlist",
+    response_model=list[WishlistItemRead],
+    summary="Lista compras futuras planejadas",
+)
+def list_wishlist_items(
+    conn: DbConn,
+    item_status: Annotated[WishlistStatus | None, Query(alias="status")] = None,
+    importance: WishlistImportance | None = None,
+    category_id: UUID | None = None,
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> list[WishlistItemRead]:
+    """List wishlist items filtered by status, importance, and category."""
+    return finance_repo.list_wishlist_items(
+        conn,
+        status=item_status,
+        importance=importance,
+        category_id=category_id,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/wishlist/{item_id}",
+    response_model=WishlistItemRead,
+    summary="Obtém um item de compra futura",
+)
+def get_wishlist_item(item_id: UUID, conn: DbConn) -> WishlistItemRead:
+    """Return a single wishlist item by ID."""
+    return finance_repo.get_wishlist_item(conn, item_id)
+
+
+@router.patch(
+    "/wishlist/{item_id}",
+    response_model=WishlistItemRead,
+    summary="Atualiza um item de compra futura",
+)
+def update_wishlist_item(
+    item_id: UUID,
+    payload: WishlistItemUpdate,
+    conn: DbConn,
+) -> WishlistItemRead:
+    """Partially update a wishlist item."""
+    return finance_repo.update_wishlist_item(conn, item_id, payload)
+
+
+@router.delete(
+    "/wishlist/{item_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove um item de compra futura",
+)
+def delete_wishlist_item(item_id: UUID, conn: DbConn) -> Response:
+    """Delete a wishlist item by ID."""
+    finance_repo.delete_wishlist_item(conn, item_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/wishlist/{item_id}/price-snapshots",
+    response_model=WishlistItemRead,
+    summary="Registra nova observação de preço (manual ou Price Tracker)",
+)
+def record_wishlist_price_snapshot(
+    item_id: UUID,
+    payload: WishlistPriceSnapshotCreate,
+    conn: DbConn,
+) -> WishlistItemRead:
+    """Record a new price snapshot and update current/lowest price."""
+    return finance_repo.record_wishlist_price_snapshot(conn, item_id, payload)
+
+
+@router.get(
+    "/wishlist/{item_id}/price-history",
+    response_model=list[WishlistPriceSnapshotRead],
+    summary="Histórico de preços observados do item",
+)
+def list_wishlist_price_history(
+    item_id: UUID,
+    conn: DbConn,
+    limit: int = Query(default=30, ge=1, le=120),
+) -> list[WishlistPriceSnapshotRead]:
+    """Return price snapshots for a wishlist item."""
+    return finance_repo.list_wishlist_price_history(conn, item_id, limit=limit)
+
+
+@router.post(
+    "/wishlist/{item_id}/purchase",
+    response_model=WishlistItemRead,
+    summary="Converte compra futura em lançamento de despesa realizado",
+)
+def purchase_wishlist_item(
+    item_id: UUID,
+    payload: WishlistPurchaseRequest,
+    conn: DbConn,
+) -> WishlistItemRead:
+    """Mark a wishlist item as purchased and create its financial transaction."""
+    return finance_repo.purchase_wishlist_item(conn, item_id, payload)

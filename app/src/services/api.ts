@@ -25,8 +25,17 @@ import type {
   FinanceAnalytics,
   FinancialKind,
   FinancialSummary,
+  PriceSnapshotSource,
   Transaction,
   TransactionCreate,
+  WishlistImportance,
+  WishlistItem,
+  WishlistItemCreate,
+  WishlistItemUpdate,
+  WishlistPriceSnapshot,
+  WishlistPurchasePayload,
+  WishlistStatus,
+  WishlistSummary,
 } from "../types/finance";
 import type {
   JobApplication,
@@ -215,6 +224,86 @@ export const financeApi = {
     return request<void>(`/finance/categories/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
+  },
+
+  getWishlistSummary(): Promise<WishlistSummary> {
+    return request<WishlistSummary>("/finance/wishlist/summary");
+  },
+
+  listWishlist(filters?: {
+    status?: WishlistStatus | null;
+    importance?: WishlistImportance | null;
+    category_id?: string | null;
+  }): Promise<WishlistItem[]> {
+    return request<WishlistItem[]>(
+      `/finance/wishlist${buildQuery({
+        status: filters?.status,
+        importance: filters?.importance,
+        category_id: filters?.category_id,
+      })}`,
+    );
+  },
+
+  createWishlistItem(payload: WishlistItemCreate): Promise<WishlistItem> {
+    return request<WishlistItem>("/finance/wishlist", {
+      method: "POST",
+      body: JSON.stringify({
+        ...payload,
+        currency: payload.currency ?? "BRL",
+      }),
+    });
+  },
+
+  updateWishlistItem(
+    id: string,
+    payload: WishlistItemUpdate,
+  ): Promise<WishlistItem> {
+    return request<WishlistItem>(
+      `/finance/wishlist/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  deleteWishlistItem(id: string): Promise<void> {
+    return request<void>(`/finance/wishlist/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  purchaseWishlistItem(
+    id: string,
+    payload: WishlistPurchasePayload,
+  ): Promise<WishlistItem> {
+    return request<WishlistItem>(
+      `/finance/wishlist/${encodeURIComponent(id)}/purchase`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  recordWishlistPriceSnapshot(
+    id: string,
+    observedPrice: number,
+    source: PriceSnapshotSource = "manual",
+  ): Promise<WishlistItem> {
+    return request<WishlistItem>(
+      `/finance/wishlist/${encodeURIComponent(id)}/price-snapshots`,
+      {
+        method: "POST",
+        body: JSON.stringify({ observed_price: observedPrice, source }),
+      },
+    );
+  },
+
+  listWishlistPriceHistory(id: string): Promise<WishlistPriceSnapshot[]> {
+    return request<WishlistPriceSnapshot[]>(
+      `/finance/wishlist/${encodeURIComponent(id)}/price-history`,
+    );
   },
 };
 
