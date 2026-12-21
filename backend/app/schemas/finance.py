@@ -4,6 +4,7 @@ import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
+from urllib.parse import urlparse
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -12,6 +13,15 @@ from app.schemas.common import normalize_optional_text, normalize_required_text
 
 FinancialKind = Literal["income", "expense"]
 TransactionSource = Literal["manual", "natural_language"]
+WishlistImportance = Literal[
+    "essential",
+    "important",
+    "buy_when_possible",
+    "interesting",
+    "superfluous",
+]
+WishlistStatus = Literal["planned", "purchased", "archived"]
+PriceSnapshotSource = Literal["manual", "tracker"]
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
@@ -230,3 +240,195 @@ class FinanceAnalytics(BaseModel):
     expenses_by_category: list[CategoryBreakdownItem]
     income_by_category: list[CategoryBreakdownItem]
     monthly_trend: list[MonthlyComparisonPoint]
+
+
+def _validate_optional_http_url(value: str | None) -> str | None:
+    cleaned = normalize_optional_text(value)
+    if cleaned is None:
+        return None
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("Informe uma URL válida começando com https:// ou http://.")
+    return cleaned
+
+
+def infer_store_name_from_url(url: str | None) -> str | None:
+    """Infer a concise store domain label from a product URL when store_name is omitted."""
+    if not url:
+        return None
+    host = (urlparse(url).hostname or "").lower().removeprefix("www.")
+    return host[:120] if host else None
+
+
+class WishlistItemCreate(BaseModel):
+    """Payload to register a planned future purchase."""
+
+    category_id: UUID | None = None
+    name: str = Field(min_length=1, max_length=200)
+    current_price: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    target_price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
+    currency: str = Field(default="BRL", min_length=3, max_length=3)
+    url: str | None = Field(default=None, max_length=2000)
+    store_name: str | None = Field(default=None, max_length=120)
+    importance: WishlistImportance = "buy_when_possible"
+    price_track_enabled: bool = False
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return normalize_required_text(value, "Nome do item")
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, value: str) -> str:
+        return _normalize_currency(value)
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: str | None) -> str | None:
+        return _validate_optional_http_url(value)
+
+    @field_validator("store_name", "notes")
+    @classmethod
+    def validate_optional_texts(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
+
+class WishlistItemUpdate(BaseModel):
+    """Payload for partial updates to a planned future purchase."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    category_id: UUID | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    current_price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
+    target_price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    url: str | None = Field(default=None, max_length=2000)
+    store_name: str | None = Field(default=None, max_length=120)
+    importance: WishlistImportance | None = None
+    status: WishlistStatus | None = None
+    price_track_enabled: bool | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("Nome do item não pode ser nulo.")
+        return normalize_required_text(value, "Nome do item")
+
+    @field_validator("current_price")
+    @classmethod
+    def validate_current_price(cls, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            raise ValueError("Preço atual não pode ser nulo.")
+        return value
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("Moeda não pode ser nula.")
+        return _normalize_currency(value)
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: str | None) -> str | None:
+        return _validate_optional_http_url(value)
+
+    @field_validator("store_name", "notes")
+    @classmethod
+    def validate_optional_texts(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
+    @field_validator("importance")
+    @classmethod
+    def validate_importance(
+        cls, value: WishlistImportance | None
+    ) -> WishlistImportance | None:
+        if value is None:
+            raise ValueError("Importância não pode ser nula.")
+        return value
+
+    @field_validator("status")
+    @classmethod
+    def validate_status(cls, value: WishlistStatus | None) -> WishlistStatus | None:
+        if value is None:
+            raise ValueError("Status não pode ser nulo.")
+        return value
+
+    @field_validator("price_track_enabled")
+    @classmethod
+    def validate_price_track(cls, value: bool | None) -> bool | None:
+        if value is None:
+            raise ValueError("Monitoramento de preço não pode ser nulo.")
+        return value
+
+
+class WishlistPriceSnapshotCreate(BaseModel):
+    """Payload to append a price observation (manual or automated tracker)."""
+
+    observed_price: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    source: PriceSnapshotSource = "manual"
+
+
+class WishlistPriceSnapshotRead(BaseModel):
+    """Single historical price observation for a wishlist item."""
+
+    id: UUID
+    wishlist_item_id: UUID
+    observed_price: Decimal
+    source: PriceSnapshotSource
+    observed_at: datetime
+
+
+class WishlistPurchaseRequest(BaseModel):
+    """Payload to convert a planned purchase into a real expense transaction."""
+
+    paid_amount: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
+    occurred_on: date | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("notes")
+    @classmethod
+    def validate_notes(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
+
+class WishlistItemRead(BaseModel):
+    """Serialized future purchase item returned by the API."""
+
+    id: UUID
+    category_id: UUID | None
+    category_name: str | None = None
+    category_color: str | None = None
+    name: str
+    current_price: Decimal
+    target_price: Decimal | None
+    lowest_observed_price: Decimal
+    currency: str
+    url: str | None
+    store_name: str | None
+    importance: WishlistImportance
+    status: WishlistStatus
+    price_track_enabled: bool
+    last_price_checked_at: datetime
+    purchased_transaction_id: UUID | None
+    purchased_at: datetime | None
+    price_snapshots_count: int = 1
+    notes: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class WishlistSummary(BaseModel):
+    """Aggregated totals for planned future purchases."""
+
+    planned_count: int
+    purchased_count: int
+    total_planned_amount: Decimal
+    priority_planned_amount: Decimal
+    target_reached_count: int
+    tracked_count: int

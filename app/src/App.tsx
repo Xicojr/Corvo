@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShoppingBag,
   Sun,
   Wallet,
 } from "lucide-react";
@@ -34,6 +35,8 @@ import { SummaryCards } from "./components/SummaryCards";
 import { TaskModal } from "./components/TaskModal";
 import { TransactionList } from "./components/TransactionList";
 import { TransactionModal } from "./components/TransactionModal";
+import { WishlistModal } from "./components/WishlistModal";
+import { WishlistView } from "./components/WishlistView";
 import {
   addDaysIsoDate,
   formatCurrencyBRL,
@@ -81,6 +84,11 @@ import type {
   FinancialSummary,
   Transaction,
   TransactionCreate,
+  WishlistItem,
+  WishlistItemCreate,
+  WishlistItemUpdate,
+  WishlistPurchasePayload,
+  WishlistSummary,
 } from "./types/finance";
 import type {
   JobApplication,
@@ -158,6 +166,17 @@ const EMPTY_SUMMARY: FinancialSummary = {
   transaction_count: 0,
 };
 
+const EMPTY_WISHLIST_SUMMARY: WishlistSummary = {
+  planned_count: 0,
+  purchased_count: 0,
+  total_planned_amount: 0,
+  priority_planned_amount: 0,
+  target_reached_count: 0,
+  tracked_count: 0,
+};
+
+type FinanceSubView = "ledger" | "wishlist";
+
 export function App() {
   const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
     getStoredThemePreference(),
@@ -175,11 +194,20 @@ export function App() {
   const [overviewLoading, setOverviewLoading] = useState(true);
 
   // Finance state
+  const [financeSubView, setFinanceSubView] =
+    useState<FinanceSubView>("ledger");
   const [summary, setSummary] = useState<FinancialSummary>(EMPTY_SUMMARY);
   const [analytics, setAnalytics] = useState<FinanceAnalytics | null>(null);
   const [analyticsMonths, setAnalyticsMonths] = useState<number>(6);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([]);
+  const [wishlistSummary, setWishlistSummary] = useState<WishlistSummary>(
+    EMPTY_WISHLIST_SUMMARY,
+  );
+  const [wishlistModalOpen, setWishlistModalOpen] = useState(false);
+  const [editingWishlistItem, setEditingWishlistItem] =
+    useState<WishlistItem | null>(null);
   const [txFilter, setTxFilter] = useState<FinancialKind | null>(null);
   const [financeLoading, setFinanceLoading] = useState(false);
   const [deletingTxId, setDeletingTxId] = useState<string | null>(null);
@@ -287,17 +315,27 @@ export function App() {
       if (!silent) {
         setFinanceLoading(true);
       }
-      const [summaryData, analyticsData, transactionsData, categoriesData] =
-        await Promise.all([
-          financeApi.getSummary(),
-          financeApi.getAnalytics(months),
-          financeApi.listTransactions(filter),
-          financeApi.listCategories(),
-        ]);
+      const [
+        summaryData,
+        analyticsData,
+        transactionsData,
+        categoriesData,
+        wishlistData,
+        wishlistSummaryData,
+      ] = await Promise.all([
+        financeApi.getSummary(),
+        financeApi.getAnalytics(months),
+        financeApi.listTransactions(filter),
+        financeApi.listCategories(),
+        financeApi.listWishlist(),
+        financeApi.getWishlistSummary(),
+      ]);
       setSummary(summaryData);
       setAnalytics(analyticsData);
       setTransactions(transactionsData);
       setCategories(categoriesData);
+      setWishlistItems(wishlistData);
+      setWishlistSummary(wishlistSummaryData);
       setFinanceLoading(false);
     },
     [analyticsMonths],
@@ -434,6 +472,7 @@ export function App() {
     commandOpen ||
     txModalOpen ||
     catModalOpen ||
+    wishlistModalOpen ||
     eventModalOpen ||
     taskModalOpen ||
     jobModalOpen ||
@@ -553,6 +592,8 @@ export function App() {
       setEvents([]);
       setTasks([]);
       setTransactions([]);
+      setWishlistItems([]);
+      setWishlistSummary(EMPTY_WISHLIST_SUMMARY);
       setJobs([]);
       setJobSummary(EMPTY_JOB_SUMMARY);
     }
@@ -569,6 +610,8 @@ export function App() {
       setEvents([]);
       setTasks([]);
       setTransactions([]);
+      setWishlistItems([]);
+      setWishlistSummary(EMPTY_WISHLIST_SUMMARY);
       setJobs([]);
       setJobSummary(EMPTY_JOB_SUMMARY);
     }
@@ -724,6 +767,54 @@ export function App() {
   const handleCreateCategory = async (payload: CategoryCreate) => {
     await financeApi.createCategory(payload);
     await loadFinance(txFilter, true);
+  };
+
+  const handleQuickCreateWishlistCategory = async (
+    payload: CategoryCreate,
+  ): Promise<Category> => {
+    const created = await financeApi.createCategory(payload);
+    await loadFinance(txFilter, true);
+    return created;
+  };
+
+  const openCreateWishlistItem = () => {
+    setEditingWishlistItem(null);
+    setWishlistModalOpen(true);
+  };
+
+  const openEditWishlistItem = (item: WishlistItem) => {
+    setEditingWishlistItem(item);
+    setWishlistModalOpen(true);
+  };
+
+  const handleCreateWishlistItem = async (payload: WishlistItemCreate) => {
+    await financeApi.createWishlistItem(payload);
+    setToast(`"${payload.name}" adicionada às compras futuras.`);
+    await loadFinance(txFilter, true);
+  };
+
+  const handleUpdateWishlistItem = async (
+    id: string,
+    payload: WishlistItemUpdate,
+  ) => {
+    await financeApi.updateWishlistItem(id, payload);
+    setToast("Compra futura atualizada.");
+    await loadFinance(txFilter, true);
+  };
+
+  const handleDeleteWishlistItem = async (item: WishlistItem) => {
+    await financeApi.deleteWishlistItem(item.id);
+    setToast(`"${item.name}" removida das compras futuras.`);
+    await loadFinance(txFilter, true);
+  };
+
+  const handlePurchaseWishlistItem = async (
+    item: WishlistItem,
+    payload: WishlistPurchasePayload,
+  ) => {
+    await financeApi.purchaseWishlistItem(item.id, payload);
+    setToast(`Compra de "${item.name}" registrada como despesa!`);
+    await Promise.all([loadFinance(txFilter, true), loadOverview(true)]);
   };
 
   const handleDeleteCategory = async (id: string) => {
@@ -1351,52 +1442,132 @@ export function App() {
           )}
 
           {activeTab === "finance" && (
-            <div key="tab-finance" className="corvo-surface-enter space-y-7">
-              <header className="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <h1 className="text-2xl font-bold tracking-[-0.025em] text-slate-50">
-                    Finanças
-                  </h1>
-                  <p className="mt-1 text-xs text-slate-400">
-                    Fluxo de caixa, evolução mensal e lançamentos categorizados
-                  </p>
+            <div key="tab-finance" className="corvo-surface-enter space-y-6">
+              <header className="space-y-4">
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    <h1 className="text-2xl font-bold tracking-[-0.025em] text-slate-50">
+                      Finanças
+                    </h1>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Fluxo de caixa, evolução mensal e planejamento de compras
+                      futuras
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCatModalOpen(true)}
+                      className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold text-slate-200 transition-colors"
+                    >
+                      <FolderKanban className="text-accent h-3.5 w-3.5" />
+                      Categorias
+                    </button>
+                    {financeSubView === "wishlist" ? (
+                      <button
+                        type="button"
+                        onClick={openCreateWishlistItem}
+                        className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors"
+                      >
+                        <Plus className="h-4 w-4" />
+                        Nova compra futura
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setTxModalOpen(true)}
+                        className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors"
+                      >
+                        <Plus className="h-4 w-4" />
+                        Novo lançamento
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                {/* Finance Sub-Navigation Rail */}
+                <div
+                  role="tablist"
+                  aria-label="Seções de Finanças"
+                  className="border-hairline flex flex-wrap items-center gap-1.5 border-b pb-3"
+                >
                   <button
                     type="button"
-                    onClick={() => setCatModalOpen(true)}
-                    className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold text-slate-200 transition-colors"
+                    role="tab"
+                    aria-selected={financeSubView === "ledger"}
+                    onClick={() => setFinanceSubView("ledger")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      financeSubView === "ledger"
+                        ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                        : "hover:bg-hover border border-transparent text-slate-400 hover:text-slate-100"
+                    }`}
                   >
-                    <FolderKanban className="text-accent h-3.5 w-3.5" />
-                    Categorias
+                    <Wallet className="h-3.5 w-3.5" />
+                    Extrato & Análise
                   </button>
+
                   <button
                     type="button"
-                    onClick={() => setTxModalOpen(true)}
-                    className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors"
+                    role="tab"
+                    aria-selected={financeSubView === "wishlist"}
+                    onClick={() => setFinanceSubView("wishlist")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      financeSubView === "wishlist"
+                        ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                        : "hover:bg-hover border border-transparent text-slate-400 hover:text-slate-100"
+                    }`}
                   >
-                    <Plus className="h-4 w-4" />
-                    Novo lançamento
+                    <ShoppingBag className="h-3.5 w-3.5" />
+                    Compras Futuras
+                    {wishlistSummary.planned_count > 0 && (
+                      <span className="bg-tag text-tag-fg rounded px-1.5 py-0.5 font-mono text-[10px] tabular-nums">
+                        {wishlistSummary.planned_count}
+                      </span>
+                    )}
+                    {wishlistSummary.target_reached_count > 0 && (
+                      <span
+                        title="Itens que atingiram o preço-alvo"
+                        className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-400 tabular-nums"
+                      >
+                        {wishlistSummary.target_reached_count} no alvo
+                      </span>
+                    )}
                   </button>
                 </div>
               </header>
 
-              <SummaryCards summary={summary} />
-              <FinanceCharts
-                analytics={analytics}
-                loading={financeLoading}
-                months={analyticsMonths}
-                onMonthsChange={(nextMonths) => setAnalyticsMonths(nextMonths)}
-              />
-              <TransactionList
-                transactions={transactions}
-                loading={financeLoading}
-                activeFilter={txFilter}
-                deletingId={deletingTxId}
-                onFilterChange={setTxFilter}
-                onDelete={handleDeleteTransaction}
-              />
+              {financeSubView === "ledger" ? (
+                <div className="space-y-7">
+                  <SummaryCards summary={summary} />
+                  <FinanceCharts
+                    analytics={analytics}
+                    loading={financeLoading}
+                    months={analyticsMonths}
+                    onMonthsChange={(nextMonths) =>
+                      setAnalyticsMonths(nextMonths)
+                    }
+                  />
+                  <TransactionList
+                    transactions={transactions}
+                    loading={financeLoading}
+                    activeFilter={txFilter}
+                    deletingId={deletingTxId}
+                    onFilterChange={setTxFilter}
+                    onDelete={handleDeleteTransaction}
+                  />
+                </div>
+              ) : (
+                <WishlistView
+                  items={wishlistItems}
+                  summary={wishlistSummary}
+                  categories={categories}
+                  loading={financeLoading}
+                  onOpenNewItem={openCreateWishlistItem}
+                  onEditItem={openEditWishlistItem}
+                  onPurchaseItem={handlePurchaseWishlistItem}
+                />
+              )}
             </div>
           )}
 
@@ -1523,6 +1694,18 @@ export function App() {
         onClose={() => setCatModalOpen(false)}
         onCreate={handleCreateCategory}
         onDelete={handleDeleteCategory}
+      />
+
+      <WishlistModal
+        open={wishlistModalOpen}
+        item={editingWishlistItem}
+        categories={categories}
+        onClose={() => setWishlistModalOpen(false)}
+        onCreate={handleCreateWishlistItem}
+        onUpdate={handleUpdateWishlistItem}
+        onDelete={handleDeleteWishlistItem}
+        onQuickCreateCategory={handleQuickCreateWishlistCategory}
+        onPriceSnapshotRecorded={() => loadFinance(txFilter, true)}
       />
 
       <EventModal

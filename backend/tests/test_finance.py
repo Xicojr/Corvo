@@ -334,3 +334,84 @@ def test_finance_analytics_breakdown_and_monthly_trend(client: TestClient) -> No
     cat_names = [c["category_name"] for c in data["expenses_by_category"]]
     assert "Moradia Analytics" in cat_names
     assert "Alimentação Analytics" in cat_names
+
+
+def test_wishlist_crud_price_tracker_history_and_purchase_conversion(
+    client: TestClient,
+) -> None:
+    """Verify wishlist items, importance ordering, price snapshots, and purchase -> expense."""
+    cat_home = client.post(
+        "/finance/categories",
+        json={"name": "Casa Wishlist", "kind": "expense", "color": "#EE9B1B"},
+    ).json()
+
+    created = client.post(
+        "/finance/wishlist",
+        json={
+            "name": "Cadeira Ergonômica",
+            "category_id": cat_home["id"],
+            "current_price": "1499.90",
+            "target_price": "1250.00",
+            "url": "https://www.amazon.com.br/dp/B0EXAMPLE",
+            "importance": "essential",
+            "price_track_enabled": True,
+            "notes": "Tela mesh com apoio lombar",
+        },
+    )
+    assert created.status_code == 201
+    item = created.json()
+    item_id = item["id"]
+    assert item["store_name"] == "amazon.com.br"
+    assert item["lowest_observed_price"] == "1499.90"
+    assert item["price_snapshots_count"] == 1
+    assert item["price_track_enabled"] is True
+
+    # Simulate Price Tracker recording a price drop that hits target_price
+    snap = client.post(
+        f"/finance/wishlist/{item_id}/price-snapshots",
+        json={"observed_price": "1199.00", "source": "tracker"},
+    )
+    assert snap.status_code == 200
+    updated_item = snap.json()
+    assert updated_item["current_price"] == "1199.00"
+    assert updated_item["lowest_observed_price"] == "1199.00"
+    assert updated_item["price_snapshots_count"] == 2
+
+    history = client.get(f"/finance/wishlist/{item_id}/price-history")
+    assert history.status_code == 200
+    assert len(history.json()) == 2
+    assert history.json()[0]["observed_price"] == "1199.00"
+    assert history.json()[0]["source"] == "tracker"
+
+    summary = client.get("/finance/wishlist/summary")
+    assert summary.status_code == 200
+    sum_data = summary.json()
+    assert sum_data["planned_count"] >= 1
+    assert sum_data["target_reached_count"] >= 1
+    assert sum_data["tracked_count"] >= 1
+
+    # Convert to real purchase (expense transaction)
+    purchased = client.post(
+        f"/finance/wishlist/{item_id}/purchase",
+        json={"paid_amount": "1180.00", "occurred_on": "2026-12-21"},
+    )
+    assert purchased.status_code == 200
+    p_data = purchased.json()
+    assert p_data["status"] == "purchased"
+    assert p_data["purchased_transaction_id"] is not None
+    assert p_data["lowest_observed_price"] == "1180.00"
+
+    # Double purchase is blocked
+    dup = client.post(f"/finance/wishlist/{item_id}/purchase", json={})
+    assert dup.status_code == 422
+
+    # Verify the generated expense transaction exists with matching category & amount
+    tx = client.get(f"/finance/transactions/{p_data['purchased_transaction_id']}")
+    assert tx.status_code == 200
+    assert tx.json()["kind"] == "expense"
+    assert tx.json()["amount"] == "1180.00"
+    assert tx.json()["category_id"] == cat_home["id"]
+
+    # Delete wishlist item
+    assert client.delete(f"/finance/wishlist/{item_id}").status_code == 204
+    assert client.get(f"/finance/wishlist/{item_id}").status_code == 404
