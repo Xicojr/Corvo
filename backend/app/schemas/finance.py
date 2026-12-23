@@ -15,7 +15,24 @@ FinancialKind = Literal["income", "expense"]
 PaymentMethod = Literal["pix", "credit_card", "debit", "cash", "boleto", "transfer"]
 CARD_PAYMENT_METHODS: frozenset[str] = frozenset({"credit_card", "debit"})
 InvoiceStatus = Literal["open", "closed", "paid", "overdue"]
-TransactionSource = Literal["manual", "natural_language"]
+TransactionSource = Literal["manual", "natural_language", "recurring"]
+TransactionStatus = Literal["posted", "paused"]
+RecurringMode = Literal["fixed", "variable"]
+RecurringEntryStatus = Literal["active", "paused", "cancelled"]
+RecurringMonthItemStatus = Literal[
+    "posted",
+    "paused",
+    "scheduled",
+    "pending_value",
+    "skipped",
+    "inactive",
+]
+RecurringDeleteAction = Literal[
+    "pause",
+    "resume",
+    "delete_single",
+    "cancel_future",
+]
 WishlistImportance = Literal[
     "essential",
     "important",
@@ -318,6 +335,11 @@ class TransactionRead(BaseModel):
     notes: str | None
     occurred_on: date
     source: TransactionSource
+    status: TransactionStatus = "posted"
+    recurring_entry_id: UUID | None = None
+    recurring_entry_name: str | None = None
+    recurring_entry_mode: RecurringMode | None = None
+    recurring_competence_month: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -635,3 +657,204 @@ class WishlistSummary(BaseModel):
     priority_planned_amount: Decimal
     target_reached_count: int
     tracked_count: int
+
+
+class RecurringEntryCreate(BaseModel):
+    """Payload to register a recurring monthly bill or fixed subscription."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=160)
+    mode: RecurringMode = "fixed"
+    expected_amount: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=2
+    )
+    currency: str = Field(default="BRL", min_length=3, max_length=3)
+    category_id: UUID | None = None
+    payment_method: PaymentMethod = "pix"
+    card_id: UUID | None = None
+    billing_day: int = Field(ge=1, le=31)
+    start_month: str | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return normalize_required_text(value, "Nome da conta ou assinatura")
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, value: str) -> str:
+        return _normalize_currency(value)
+
+    @field_validator("start_month")
+    @classmethod
+    def validate_start_month(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_invoice_month_str(value)
+
+    @field_validator("notes")
+    @classmethod
+    def validate_notes(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
+
+class RecurringEntryUpdate(BaseModel):
+    """Payload for partial updates to a recurring bill or subscription."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    mode: RecurringMode | None = None
+    expected_amount: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=2
+    )
+    category_id: UUID | None = None
+    payment_method: PaymentMethod | None = None
+    card_id: UUID | None = None
+    billing_day: int | None = Field(default=None, ge=1, le=31)
+    start_month: str | None = None
+    status: RecurringEntryStatus | None = None
+    notes: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("Nome da conta ou assinatura não pode ser nulo.")
+        return normalize_required_text(value, "Nome da conta ou assinatura")
+
+    @field_validator("mode")
+    @classmethod
+    def validate_mode(cls, value: RecurringMode | None) -> RecurringMode | None:
+        if value is None:
+            raise ValueError("Modo de recorrência não pode ser nulo.")
+        return value
+
+    @field_validator("payment_method")
+    @classmethod
+    def validate_payment_method(
+        cls, value: PaymentMethod | None
+    ) -> PaymentMethod | None:
+        if value is None:
+            raise ValueError("Meio de pagamento não pode ser nulo.")
+        return value
+
+    @field_validator("billing_day")
+    @classmethod
+    def validate_billing_day(cls, value: int | None) -> int | None:
+        if value is None:
+            raise ValueError("Dia de cobrança/vencimento não pode ser nulo.")
+        return value
+
+    @field_validator("start_month")
+    @classmethod
+    def validate_start_month(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("Mês inicial não pode ser nulo.")
+        return validate_invoice_month_str(value)
+
+    @field_validator("status")
+    @classmethod
+    def validate_status(
+        cls, value: RecurringEntryStatus | None
+    ) -> RecurringEntryStatus | None:
+        if value is None:
+            raise ValueError("Status não pode ser nulo.")
+        return value
+
+    @field_validator("notes")
+    @classmethod
+    def validate_notes(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
+
+class RecurringEntryRead(BaseModel):
+    """Serialized recurring bill or subscription template."""
+
+    id: UUID
+    name: str
+    mode: RecurringMode
+    expected_amount: Decimal | None
+    currency: str
+    category_id: UUID | None
+    category_name: str | None = None
+    category_color: str | None = None
+    payment_method: PaymentMethod
+    card_id: UUID | None = None
+    card_name: str | None = None
+    card_color: str | None = None
+    billing_day: int
+    start_month: str
+    end_month: str | None = None
+    status: RecurringEntryStatus
+    notes: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class RecurringMonthItem(BaseModel):
+    """Monthly state of a recurring entry for a specific competence YYYY-MM."""
+
+    entry: RecurringEntryRead
+    competence_month: str
+    due_date: date
+    month_status: RecurringMonthItemStatus
+    is_overdue: bool = False
+    transaction: TransactionRead | None = None
+
+
+class RecurringMonthSummary(BaseModel):
+    """Aggregated monthly numbers for fixed subscriptions and variable household bills."""
+
+    fixed_posted_total: Decimal
+    fixed_scheduled_total: Decimal
+    variable_posted_total: Decimal
+    variable_estimated_pending_total: Decimal
+    pending_variable_count: int
+    overdue_variable_count: int
+    paused_count: int
+    active_entries_count: int
+
+
+class RecurringOverview(BaseModel):
+    """Response payload for GET /finance/recurring."""
+
+    month: str
+    reference_date: date
+    summary: RecurringMonthSummary
+    items: list[RecurringMonthItem]
+
+
+class RecurringBillRegisterRequest(BaseModel):
+    """Payload to register a variable bill's value (or anticipate a fixed charge) in a month."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    amount: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=2
+    )
+    occurred_on: date | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("notes")
+    @classmethod
+    def validate_notes(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
+
+class TransactionRecurringActionRequest(BaseModel):
+    """Google-Calendar-style action when deleting/pausing a recurring transaction."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: RecurringDeleteAction
+
+
+class TransactionRecurringActionResult(BaseModel):
+    """Outcome of a pause/resume/single-delete/cancel-future action on a transaction."""
+
+    action: RecurringDeleteAction
+    transaction: TransactionRead | None = None
+    recurring_entry_status: RecurringEntryStatus | None = None

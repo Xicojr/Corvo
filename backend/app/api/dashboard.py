@@ -48,11 +48,13 @@ def get_dashboard_overview(
         conn,
         start_date=month_start,
         end_date=month_end,
+        reference_date=ref_date,
     )
     recent_transactions = finance_repo.list_transactions(
         conn,
         start_date=month_start,
         end_date=month_end,
+        reference_date=ref_date,
         limit=5,
         offset=0,
     )

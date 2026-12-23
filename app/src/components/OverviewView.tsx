@@ -992,25 +992,43 @@ export function OverviewView({
 
               {finance.recent_transactions.slice(0, 3).map((tx) => {
                 const isIncome = tx.kind === "income";
+                const isPaused = tx.status === "paused";
                 return (
                   <div
                     key={tx.id}
-                    className="flex items-baseline justify-between gap-2 py-2.5 text-xs"
+                    className={`flex items-baseline justify-between gap-2 py-2.5 text-xs ${
+                      isPaused ? "opacity-75" : ""
+                    }`}
                   >
-                    <div className="flex min-w-0 items-baseline gap-2.5">
+                    <div className="flex min-w-0 items-baseline gap-2">
                       <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums">
                         {formatDateBR(tx.occurred_on).slice(0, 5)}
                       </span>
-                      <span className="truncate text-slate-200">
+                      <span
+                        className={`truncate ${
+                          isPaused
+                            ? "text-slate-400 line-through"
+                            : "text-slate-200"
+                        }`}
+                      >
                         {tx.description}
                       </span>
+                      {isPaused && (
+                        <span className="shrink-0 rounded border border-amber-500/35 bg-amber-500/12 px-1 py-0.5 text-[9px] font-semibold text-amber-400">
+                          Pausada
+                        </span>
+                      )}
                     </div>
                     <span
                       className={`shrink-0 font-mono font-semibold tabular-nums ${
-                        isIncome ? "text-emerald-400" : "text-rose-400"
+                        isPaused
+                          ? "text-slate-500 line-through"
+                          : isIncome
+                            ? "text-emerald-400"
+                            : "text-rose-400"
                       }`}
                     >
-                      {isIncome ? "+" : "-"}
+                      {isPaused ? "" : isIncome ? "+" : "-"}
                       {formatCurrencyBRL(tx.amount)}
                     </span>
                   </div>

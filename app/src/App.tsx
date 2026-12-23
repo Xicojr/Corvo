@@ -14,10 +14,12 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  Repeat,
   Search,
   ShoppingBag,
   Sun,
   Wallet,
+  Zap,
 } from "lucide-react";
 
 import { AgendaView, type AgendaItemFilter } from "./components/AgendaView";
@@ -33,6 +35,9 @@ import { JobModal } from "./components/JobModal";
 import { JobsView } from "./components/JobsView";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { OverviewView } from "./components/OverviewView";
+import { RecurringDeleteModal } from "./components/RecurringDeleteModal";
+import { RecurringModal } from "./components/RecurringModal";
+import { RecurringView } from "./components/RecurringView";
 import { SecurityModal } from "./components/SecurityModal";
 import { SummaryCards } from "./components/SummaryCards";
 import { TaskModal } from "./components/TaskModal";
@@ -93,6 +98,13 @@ import type {
   FinancialKind,
   FinancialSummary,
   PaymentMethod,
+  RecurringBillRegisterPayload,
+  RecurringDeleteAction,
+  RecurringEntry,
+  RecurringEntryCreate,
+  RecurringEntryUpdate,
+  RecurringMonthItem,
+  RecurringOverview,
   Transaction,
   TransactionCreate,
   WishlistItem,
@@ -186,7 +198,7 @@ const EMPTY_WISHLIST_SUMMARY: WishlistSummary = {
   tracked_count: 0,
 };
 
-type FinanceSubView = "ledger" | "invoices" | "wishlist";
+type FinanceSubView = "ledger" | "invoices" | "recurring" | "wishlist";
 
 export function App() {
   const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
@@ -221,6 +233,16 @@ export function App() {
   const [busyInvoiceCardId, setBusyInvoiceCardId] = useState<string | null>(
     null,
   );
+  const [recurringMonth, setRecurringMonth] = useState<string>(() =>
+    currentYearMonth(),
+  );
+  const [recurringOverview, setRecurringOverview] =
+    useState<RecurringOverview | null>(null);
+  const [recurringModalOpen, setRecurringModalOpen] = useState(false);
+  const [editingRecurringEntry, setEditingRecurringEntry] =
+    useState<RecurringEntry | null>(null);
+  const [recurringDeleteTx, setRecurringDeleteTx] =
+    useState<Transaction | null>(null);
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([]);
   const [wishlistSummary, setWishlistSummary] = useState<WishlistSummary>(
     EMPTY_WISHLIST_SUMMARY,
@@ -338,10 +360,18 @@ export function App() {
       pmFilter: PaymentMethod | null = paymentMethodFilter,
       cFilter: string | null = cardFilter,
       invMonth: string = invoiceMonth,
+      recMonth: string = recurringMonth,
     ) => {
       if (!silent) {
         setFinanceLoading(true);
       }
+      const today = todayIsoDate();
+      // Fetch recurring overview first so due fixed subscriptions auto-materialize
+      // before summary, analytics, transactions, and invoices are queried.
+      const recurringData = await financeApi.getRecurringOverview(
+        recMonth,
+        today,
+      );
       const [
         summaryData,
         analyticsData,
@@ -361,10 +391,11 @@ export function App() {
         }),
         financeApi.listCategories(),
         financeApi.listCards(),
-        financeApi.getInvoices(invMonth, todayIsoDate()),
+        financeApi.getInvoices(invMonth, today),
         financeApi.listWishlist(),
         financeApi.getWishlistSummary(),
       ]);
+      setRecurringOverview(recurringData);
       setSummary(summaryData);
       setAnalytics(analyticsData);
       setTransactions(transactionsData);
@@ -375,7 +406,13 @@ export function App() {
       setWishlistSummary(wishlistSummaryData);
       setFinanceLoading(false);
     },
-    [analyticsMonths, cardFilter, invoiceMonth, paymentMethodFilter],
+    [
+      analyticsMonths,
+      cardFilter,
+      invoiceMonth,
+      paymentMethodFilter,
+      recurringMonth,
+    ],
   );
 
   const loadAgenda = useCallback(
@@ -511,6 +548,8 @@ export function App() {
     txModalOpen ||
     catModalOpen ||
     cardsModalOpen ||
+    recurringModalOpen ||
+    recurringDeleteTx !== null ||
     wishlistModalOpen ||
     eventModalOpen ||
     taskModalOpen ||
@@ -633,6 +672,7 @@ export function App() {
       setTransactions([]);
       setCards([]);
       setInvoicesOverview(null);
+      setRecurringOverview(null);
       setWishlistItems([]);
       setWishlistSummary(EMPTY_WISHLIST_SUMMARY);
       setJobs([]);
@@ -653,6 +693,7 @@ export function App() {
       setTransactions([]);
       setCards([]);
       setInvoicesOverview(null);
+      setRecurringOverview(null);
       setWishlistItems([]);
       setWishlistSummary(EMPTY_WISHLIST_SUMMARY);
       setJobs([]);
@@ -797,6 +838,10 @@ export function App() {
   };
 
   const handleDeleteTransaction = async (tx: Transaction) => {
+    if (tx.recurring_entry_id) {
+      setRecurringDeleteTx(tx);
+      return;
+    }
     setDeletingTxId(tx.id);
     try {
       await financeApi.deleteTransaction(tx.id);
@@ -809,6 +854,94 @@ export function App() {
     } finally {
       setDeletingTxId(null);
     }
+  };
+
+  const handleConfirmRecurringDeleteAction = async (
+    tx: Transaction,
+    action: RecurringDeleteAction,
+  ) => {
+    await financeApi.applyTransactionRecurringAction(tx.id, action);
+    if (action === "pause") {
+      setToast(
+        `"${tx.description}" marcada como Pausada (fora da soma de despesas e fatura).`,
+      );
+    } else if (action === "resume") {
+      setToast(`"${tx.description}" reativada.`);
+    } else if (action === "delete_single") {
+      setToast(`Lançamento de "${tx.description}" excluído apenas neste mês.`);
+    } else {
+      setToast(`"${tx.description}" excluída e recorrência encerrada.`);
+    }
+    await Promise.all([loadFinance(txFilter, true), loadOverview(true)]);
+  };
+
+  const openCreateRecurringEntry = () => {
+    setEditingRecurringEntry(null);
+    setRecurringModalOpen(true);
+  };
+
+  const openEditRecurringEntry = (entry: RecurringEntry) => {
+    setEditingRecurringEntry(entry);
+    setRecurringModalOpen(true);
+  };
+
+  const handleCreateRecurringEntry = async (payload: RecurringEntryCreate) => {
+    await financeApi.createRecurringEntry(payload, todayIsoDate());
+    setToast(`Recorrência "${payload.name}" cadastrada.`);
+    await Promise.all([loadFinance(txFilter, true), loadOverview(true)]);
+  };
+
+  const handleUpdateRecurringEntry = async (
+    id: string,
+    payload: RecurringEntryUpdate,
+  ) => {
+    await financeApi.updateRecurringEntry(id, payload, todayIsoDate());
+    setToast("Recorrência atualizada.");
+    await Promise.all([loadFinance(txFilter, true), loadOverview(true)]);
+  };
+
+  const handleTogglePauseRecurringEntry = async (entry: RecurringEntry) => {
+    const nextStatus = entry.status === "paused" ? "active" : "paused";
+    await financeApi.updateRecurringEntry(
+      entry.id,
+      { status: nextStatus },
+      todayIsoDate(),
+    );
+    setToast(
+      nextStatus === "paused"
+        ? `"${entry.name}" pausada.`
+        : `"${entry.name}" reativada.`,
+    );
+    await Promise.all([loadFinance(txFilter, true), loadOverview(true)]);
+  };
+
+  const handleDeleteRecurringEntry = async (entry: RecurringEntry) => {
+    await financeApi.deleteRecurringEntry(entry.id);
+    setToast(`Recorrência "${entry.name}" removida.`);
+    await loadFinance(txFilter, true);
+  };
+
+  const handleRegisterRecurringBill = async (
+    item: RecurringMonthItem,
+    payload: RecurringBillRegisterPayload,
+  ) => {
+    await financeApi.registerRecurringBill(
+      item.entry.id,
+      item.competence_month,
+      payload,
+    );
+    setToast(
+      `Conta "${item.entry.name}" de ${formatInvoiceMonthBR(item.competence_month)} registrada.`,
+    );
+    await Promise.all([loadFinance(txFilter, true), loadOverview(true)]);
+  };
+
+  const handleSkipRecurringMonth = async (item: RecurringMonthItem) => {
+    await financeApi.skipRecurringMonth(item.entry.id, item.competence_month);
+    setToast(
+      `"${item.entry.name}" dispensada em ${formatInvoiceMonthBR(item.competence_month)}.`,
+    );
+    await loadFinance(txFilter, true);
   };
 
   const handleCreateCategory = async (payload: CategoryCreate) => {
@@ -1598,6 +1731,15 @@ export function App() {
                         <Plus className="h-4 w-4" />
                         Nova compra futura
                       </button>
+                    ) : financeSubView === "recurring" ? (
+                      <button
+                        type="button"
+                        onClick={openCreateRecurringEntry}
+                        className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors"
+                      >
+                        <Plus className="h-4 w-4" />
+                        Nova recorrência
+                      </button>
                     ) : (
                       <button
                         type="button"
@@ -1656,6 +1798,34 @@ export function App() {
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={financeSubView === "recurring"}
+                    onClick={() => setFinanceSubView("recurring")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      financeSubView === "recurring"
+                        ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                        : "hover:bg-hover border border-transparent text-slate-400 hover:text-slate-100"
+                    }`}
+                  >
+                    <Repeat className="h-3.5 w-3.5" />
+                    Recorrentes & Assinaturas
+                    {recurringOverview &&
+                      recurringOverview.summary.pending_variable_count > 0 && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                            recurringOverview.summary.overdue_variable_count > 0
+                              ? "bg-rose-500/20 text-rose-400"
+                              : "bg-amber-500/20 text-amber-400"
+                          }`}
+                        >
+                          {recurringOverview.summary.pending_variable_count}{" "}
+                          pendente
+                        </span>
+                      )}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={financeSubView === "wishlist"}
                     onClick={() => setFinanceSubView("wishlist")}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
@@ -1685,6 +1855,29 @@ export function App() {
 
               {financeSubView === "ledger" ? (
                 <div className="space-y-7">
+                  {recurringOverview &&
+                    recurringOverview.summary.pending_variable_count > 0 && (
+                      <div className="border-hairline bg-well flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-xs">
+                        <div className="flex items-center gap-2 text-slate-200">
+                          <Zap className="text-accent h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            Você tem{" "}
+                            <strong className="font-mono font-bold tabular-nums">
+                              {recurringOverview.summary.pending_variable_count}
+                            </strong>{" "}
+                            conta(s) variável(is) aguardando o valor de{" "}
+                            {formatInvoiceMonthBR(recurringOverview.month)}.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setFinanceSubView("recurring")}
+                          className="text-accent hover:text-accent-hover font-semibold"
+                        >
+                          Registrar contas do mês →
+                        </button>
+                      </div>
+                    )}
                   <SummaryCards summary={summary} />
                   <FinanceCharts
                     analytics={analytics}
@@ -1721,6 +1914,19 @@ export function App() {
                   onDeleteTransaction={handleDeleteTransaction}
                   onOpenCards={() => setCardsModalOpen(true)}
                   onOpenNewTransaction={() => setTxModalOpen(true)}
+                />
+              ) : financeSubView === "recurring" ? (
+                <RecurringView
+                  overview={recurringOverview}
+                  month={recurringMonth}
+                  loading={financeLoading}
+                  onMonthChange={setRecurringMonth}
+                  onOpenNew={openCreateRecurringEntry}
+                  onEdit={openEditRecurringEntry}
+                  onTogglePauseEntry={handleTogglePauseRecurringEntry}
+                  onDeleteEntry={handleDeleteRecurringEntry}
+                  onRegisterBill={handleRegisterRecurringBill}
+                  onSkipMonth={handleSkipRecurringMonth}
                 />
               ) : (
                 <WishlistView
@@ -1862,6 +2068,25 @@ export function App() {
         onCreate={handleCreateCard}
         onUpdate={handleUpdateCard}
         onDelete={handleDeleteCard}
+      />
+
+      <RecurringModal
+        open={recurringModalOpen}
+        entry={editingRecurringEntry}
+        categories={categories}
+        cards={cards}
+        defaultStartMonth={recurringMonth}
+        onClose={() => setRecurringModalOpen(false)}
+        onCreate={handleCreateRecurringEntry}
+        onUpdate={handleUpdateRecurringEntry}
+        onOpenCards={() => setCardsModalOpen(true)}
+      />
+
+      <RecurringDeleteModal
+        open={recurringDeleteTx !== null}
+        transaction={recurringDeleteTx}
+        onClose={() => setRecurringDeleteTx(null)}
+        onConfirm={handleConfirmRecurringDeleteAction}
       />
 
       <CategoriesModal

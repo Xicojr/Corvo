@@ -33,8 +33,15 @@ import type {
   FinancialSummary,
   PaymentMethod,
   PriceSnapshotSource,
+  RecurringBillRegisterPayload,
+  RecurringDeleteAction,
+  RecurringEntry,
+  RecurringEntryCreate,
+  RecurringEntryUpdate,
+  RecurringOverview,
   Transaction,
   TransactionCreate,
+  TransactionRecurringActionResult,
   WishlistImportance,
   WishlistItem,
   WishlistItemCreate,
@@ -229,6 +236,19 @@ export const financeApi = {
     });
   },
 
+  applyTransactionRecurringAction(
+    id: string,
+    action: RecurringDeleteAction,
+  ): Promise<TransactionRecurringActionResult> {
+    return request<TransactionRecurringActionResult>(
+      `/finance/transactions/${encodeURIComponent(id)}/recurring-action`,
+      {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      },
+    );
+  },
+
   listCategories(kind?: FinancialKind | null): Promise<Category[]> {
     return request<Category[]>(`/finance/categories${buildQuery({ kind })}`);
   },
@@ -306,6 +326,86 @@ export const financeApi = {
       `/finance/cards/${encodeURIComponent(cardId)}/invoices/${encodeURIComponent(invoiceMonth)}/pay`,
       {
         method: "DELETE",
+      },
+    );
+  },
+
+  getRecurringOverview(
+    month?: string,
+    referenceDate?: string,
+    includeCancelled = false,
+  ): Promise<RecurringOverview> {
+    return request<RecurringOverview>(
+      `/finance/recurring${buildQuery({
+        month,
+        reference_date: referenceDate,
+        include_cancelled: includeCancelled ? "true" : null,
+      })}`,
+    );
+  },
+
+  createRecurringEntry(
+    payload: RecurringEntryCreate,
+    referenceDate?: string,
+  ): Promise<RecurringEntry> {
+    return request<RecurringEntry>(
+      `/finance/recurring${buildQuery({ reference_date: referenceDate })}`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          ...payload,
+          payment_method: payload.payment_method ?? "pix",
+          card_id: payload.card_id ?? null,
+          currency: payload.currency ?? "BRL",
+        }),
+      },
+    );
+  },
+
+  updateRecurringEntry(
+    id: string,
+    payload: RecurringEntryUpdate,
+    referenceDate?: string,
+  ): Promise<RecurringEntry> {
+    return request<RecurringEntry>(
+      `/finance/recurring/${encodeURIComponent(id)}${buildQuery({
+        reference_date: referenceDate,
+      })}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  deleteRecurringEntry(id: string): Promise<void> {
+    return request<void>(`/finance/recurring/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  registerRecurringBill(
+    entryId: string,
+    competenceMonth: string,
+    payload?: RecurringBillRegisterPayload,
+  ): Promise<Transaction> {
+    return request<Transaction>(
+      `/finance/recurring/${encodeURIComponent(entryId)}/months/${encodeURIComponent(competenceMonth)}/register`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload ?? {}),
+      },
+    );
+  },
+
+  skipRecurringMonth(
+    entryId: string,
+    competenceMonth: string,
+  ): Promise<void> {
+    return request<void>(
+      `/finance/recurring/${encodeURIComponent(entryId)}/months/${encodeURIComponent(competenceMonth)}/skip`,
+      {
+        method: "POST",
       },
     );
   },
