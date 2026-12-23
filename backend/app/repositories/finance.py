@@ -4,7 +4,7 @@ from calendar import monthrange
 from datetime import date
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 from psycopg import errors as pg_errors
@@ -14,6 +14,10 @@ from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
 from app.repositories.common import build_update_parts
 from app.schemas.finance import (
     CARD_PAYMENT_METHODS,
+    CardInvoicePaymentRead,
+    CardInvoicePayRequest,
+    CardInvoiceRead,
+    CardInvoicesOverview,
     CategoryBreakdownItem,
     CategoryCreate,
     CategoryRead,
@@ -24,6 +28,8 @@ from app.schemas.finance import (
     FinancialCardUpdate,
     FinancialKind,
     FinancialSummary,
+    InvoicesSummary,
+    InvoiceStatus,
     MonthlyComparisonPoint,
     PaymentMethod,
     PaymentMethodBreakdownItem,
@@ -40,6 +46,7 @@ from app.schemas.finance import (
     WishlistStatus,
     WishlistSummary,
     infer_store_name_from_url,
+    validate_invoice_month_str,
 )
 
 _CATEGORY_UPDATABLE_FIELDS = ("name", "kind", "color")
@@ -72,6 +79,10 @@ _TRANSACTION_SELECT = """
         fc.name AS card_name,
         fc.color AS card_color,
         t.payment_method,
+        t.invoice_month,
+        t.installment_group_id,
+        t.installment_number,
+        t.installment_total,
         t.kind,
         t.amount,
         t.currency,
@@ -87,12 +98,96 @@ _TRANSACTION_SELECT = """
 """
 
 
+def _clamped_month_date(year: int, month: int, day: int) -> date:
+    """Return a valid date in (year, month), clamping day to the month's last day."""
+    return date(year, month, min(day, monthrange(year, month)[1]))
+
+
+def _parse_invoice_month(invoice_month: str) -> tuple[int, int]:
+    """Validate and parse YYYY-MM into (year, month)."""
+    try:
+        cleaned = validate_invoice_month_str(invoice_month)
+    except ValueError as exc:
+        raise BusinessRuleError(str(exc)) from exc
+    year_str, month_str = cleaned.split("-")
+    return int(year_str), int(month_str)
+
+
+def _format_invoice_month(year: int, month: int) -> str:
+    """Format (year, month) as YYYY-MM."""
+    return f"{year:04d}-{month:02d}"
+
+
+def compute_invoice_month(occurred_on: date, closing_day: int) -> str:
+    """Compute the card invoice competence (YYYY-MM) for a purchase date."""
+    effective_closing = min(closing_day, monthrange(occurred_on.year, occurred_on.month)[1])
+    if occurred_on.day >= effective_closing:
+        year, month = _shift_month(occurred_on.year, occurred_on.month, 1)
+    else:
+        year, month = occurred_on.year, occurred_on.month
+    return _format_invoice_month(year, month)
+
+
+def compute_invoice_dates(
+    invoice_month: str,
+    closing_day: int,
+    due_day: int,
+) -> tuple[date, date]:
+    """Return (closing_date, due_date) for an invoice competence month."""
+    year, month = _parse_invoice_month(invoice_month)
+    closing_date = _clamped_month_date(year, month, closing_day)
+    if due_day > closing_day:
+        due_date = _clamped_month_date(year, month, due_day)
+    else:
+        next_year, next_month = _shift_month(year, month, 1)
+        due_date = _clamped_month_date(next_year, next_month, due_day)
+    return closing_date, due_date
+
+
+def _add_months_to_date(base: date, months: int) -> date:
+    """Shift a date forward by months, clamping day to the target month's length."""
+    year, month = _shift_month(base.year, base.month, months)
+    return _clamped_month_date(year, month, base.day)
+
+
+def _split_installment_amounts(total: Decimal, count: int) -> list[Decimal]:
+    """Split total into count positive amounts whose sum equals total exactly."""
+    total_cents = int((total * 100).to_integral_value())
+    if total_cents < count:
+        raise BusinessRuleError(
+            "Valor total insuficiente para dividir nesse número de parcelas."
+        )
+    base_cents, remainder = divmod(total_cents, count)
+    cents_list = [base_cents] * count
+    cents_list[0] += remainder
+    return [Decimal(cents) / Decimal(100) for cents in cents_list]
+
+
+def _resolve_invoice_status(
+    *,
+    has_payment: bool,
+    total_amount: Decimal,
+    closing_date: date,
+    due_date: date,
+    reference_date: date,
+) -> InvoiceStatus:
+    """Compute invoice status based on settlement, total, and closing/due dates."""
+    if has_payment:
+        return "paid"
+    if reference_date > due_date and total_amount > Decimal("0.00"):
+        return "overdue"
+    if reference_date >= closing_date:
+        return "closed"
+    return "open"
+
+
 def _build_transaction_where(
     *,
     kind: FinancialKind | None = None,
     category_id: UUID | None = None,
     payment_method: PaymentMethod | None = None,
     card_id: UUID | None = None,
+    invoice_month: str | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
 ) -> tuple[sql.Composable, dict[str, Any]]:
@@ -115,6 +210,10 @@ def _build_transaction_where(
     if card_id is not None:
         conditions.append(sql.SQL("t.card_id = %(card_id)s"))
         params["card_id"] = card_id
+    if invoice_month is not None:
+        validated_ym = _format_invoice_month(*_parse_invoice_month(invoice_month))
+        conditions.append(sql.SQL("t.invoice_month = %(invoice_month)s"))
+        params["invoice_month"] = validated_ym
     if start_date is not None:
         conditions.append(sql.SQL("t.occurred_on >= %(start_date)s"))
         params["start_date"] = start_date
@@ -132,15 +231,15 @@ def _validate_card_compatibility(
     conn: psycopg.Connection,
     payment_method: PaymentMethod,
     card_id: UUID | None,
-) -> None:
+) -> FinancialCardRead | None:
     """Ensure card_id is only used with credit/debit and references an existing card."""
     if card_id is None:
-        return
+        return None
     if payment_method not in CARD_PAYMENT_METHODS:
         raise BusinessRuleError(
             "Cartão/conta só pode ser vinculado a pagamentos no Crédito ou Débito."
         )
-    _ = get_card(conn, card_id)
+    return get_card(conn, card_id)
 
 
 def _validate_category_compatibility(
@@ -403,26 +502,82 @@ def create_transaction(
     conn: psycopg.Connection,
     payload: TransactionCreate,
 ) -> TransactionRead:
-    """Create a new financial transaction after validating category and card rules."""
+    """Create one transaction (or N installment transactions) after validating rules."""
     _validate_category_compatibility(conn, payload.category_id, payload.kind)
-    _validate_card_compatibility(conn, payload.payment_method, payload.card_id)
+    card = _validate_card_compatibility(conn, payload.payment_method, payload.card_id)
+
+    if payload.installments > 1 and (
+        payload.kind != "expense" or payload.payment_method != "credit_card"
+    ):
+        raise BusinessRuleError(
+            "Parcelamento está disponível apenas para despesas no Crédito."
+        )
+
+    base_invoice_month: str | None = None
+    if payload.payment_method == "credit_card" and card is not None:
+        base_invoice_month = compute_invoice_month(payload.occurred_on, card.closing_day)
 
     query = """
         INSERT INTO public.financial_transactions (
-            category_id, card_id, payment_method, kind, amount, currency,
-            description, notes, occurred_on, source
+            category_id, card_id, payment_method, invoice_month,
+            installment_group_id, installment_number, installment_total,
+            kind, amount, currency, description, notes, occurred_on, source
         )
         VALUES (
-            %(category_id)s, %(card_id)s, %(payment_method)s, %(kind)s, %(amount)s,
-            %(currency)s, %(description)s, %(notes)s, %(occurred_on)s, %(source)s
+            %(category_id)s, %(card_id)s, %(payment_method)s, %(invoice_month)s,
+            %(installment_group_id)s, %(installment_number)s, %(installment_total)s,
+            %(kind)s, %(amount)s, %(currency)s, %(description)s, %(notes)s,
+            %(occurred_on)s, %(source)s
         )
         RETURNING id
     """
-    with conn.cursor() as cur:
-        cur.execute(query, payload.model_dump())
-        row = cur.fetchone()
+    base_params = payload.model_dump(exclude={"installments"})
 
-    return get_transaction(conn, row["id"])
+    if payload.installments == 1:
+        row_params = {
+            **base_params,
+            "invoice_month": base_invoice_month,
+            "installment_group_id": None,
+            "installment_number": None,
+            "installment_total": None,
+        }
+        with conn.cursor() as cur:
+            cur.execute(query, row_params)
+            row = cur.fetchone()
+        return get_transaction(conn, row["id"])
+
+    amounts = _split_installment_amounts(payload.amount, payload.installments)
+    group_id = uuid4()
+    base_year_month = _parse_invoice_month(base_invoice_month) if base_invoice_month else None
+
+    first_id: UUID | None = None
+    with conn.transaction(), conn.cursor() as cur:
+        for idx, part_amount in enumerate(amounts):
+            part_invoice_month = (
+                _format_invoice_month(*_shift_month(base_year_month[0], base_year_month[1], idx))
+                if base_year_month is not None
+                else None
+            )
+            part_date = _add_months_to_date(payload.occurred_on, idx)
+            cur.execute(
+                query,
+                {
+                    **base_params,
+                    "amount": part_amount,
+                    "occurred_on": part_date,
+                    "invoice_month": part_invoice_month,
+                    "installment_group_id": group_id,
+                    "installment_number": idx + 1,
+                    "installment_total": payload.installments,
+                },
+            )
+            inserted = cur.fetchone()
+            assert inserted is not None
+            if first_id is None:
+                first_id = inserted["id"]
+
+    assert first_id is not None
+    return get_transaction(conn, first_id)
 
 
 def list_transactions(
@@ -432,6 +587,7 @@ def list_transactions(
     category_id: UUID | None = None,
     payment_method: PaymentMethod | None = None,
     card_id: UUID | None = None,
+    invoice_month: str | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
     limit: int = 50,
@@ -443,6 +599,7 @@ def list_transactions(
         category_id=category_id,
         payment_method=payment_method,
         card_id=card_id,
+        invoice_month=invoice_month,
         start_date=start_date,
         end_date=end_date,
     )
@@ -502,6 +659,7 @@ def update_transaction(
     effective_card_id = payload.card_id if card_id_explicit else existing.card_id
 
     assignments, params = build_update_parts(payload, _TRANSACTION_UPDATABLE_FIELDS)
+    resolved_card: FinancialCardRead | None = None
     if effective_payment_method not in CARD_PAYMENT_METHODS:
         if card_id_explicit and payload.card_id is not None:
             raise BusinessRuleError(
@@ -510,8 +668,32 @@ def update_transaction(
         if not card_id_explicit and existing.card_id is not None:
             assignments.append(sql.SQL("card_id = %(card_id)s"))
             params["card_id"] = None
+        if existing.invoice_month is not None:
+            assignments.append(sql.SQL("invoice_month = %(invoice_month)s"))
+            params["invoice_month"] = None
     else:
-        _validate_card_compatibility(conn, effective_payment_method, effective_card_id)
+        resolved_card = _validate_card_compatibility(
+            conn, effective_payment_method, effective_card_id
+        )
+        invoice_inputs_changed = (
+            "payment_method" in payload.model_fields_set
+            or card_id_explicit
+            or "occurred_on" in payload.model_fields_set
+        )
+        if effective_payment_method == "credit_card" and resolved_card is not None:
+            if invoice_inputs_changed or existing.invoice_month is None:
+                effective_date = (
+                    payload.occurred_on
+                    if "occurred_on" in payload.model_fields_set and payload.occurred_on is not None
+                    else existing.occurred_on
+                )
+                assignments.append(sql.SQL("invoice_month = %(invoice_month)s"))
+                params["invoice_month"] = compute_invoice_month(
+                    effective_date, resolved_card.closing_day
+                )
+        elif existing.invoice_month is not None:
+            assignments.append(sql.SQL("invoice_month = %(invoice_month)s"))
+            params["invoice_month"] = None
 
     if not assignments:
         return existing
@@ -1170,3 +1352,356 @@ def purchase_wishlist_item(
         )
 
     return get_wishlist_item(conn, item_id)
+
+
+def _fetch_single_card_invoice(
+    conn: psycopg.Connection,
+    card: FinancialCardRead,
+    invoice_month: str,
+    reference_date: date,
+) -> CardInvoiceRead:
+    """Assemble a single card's invoice read model for invoice_month."""
+    zero = Decimal("0.00")
+    closing_date, due_date = compute_invoice_dates(
+        invoice_month, card.closing_day, card.due_day
+    )
+    with conn.cursor() as cur:
+        cur.execute(
+            _TRANSACTION_SELECT
+            + """
+            WHERE t.card_id = %(card_id)s
+              AND t.payment_method = 'credit_card'
+              AND t.kind = 'expense'
+              AND t.invoice_month = %(invoice_month)s
+            ORDER BY t.occurred_on ASC, t.created_at ASC
+            """,
+            {"card_id": card.id, "invoice_month": invoice_month},
+        )
+        tx_rows = cur.fetchall()
+
+        cur.execute(
+            """
+            SELECT id, card_id, invoice_month, paid_at, paid_amount, notes, created_at, updated_at
+            FROM public.financial_card_invoices
+            WHERE card_id = %(card_id)s AND invoice_month = %(invoice_month)s
+            """,
+            {"card_id": card.id, "invoice_month": invoice_month},
+        )
+        payment_row = cur.fetchone()
+
+        cur.execute(
+            """
+            SELECT COALESCE(SUM(t.amount), 0)::numeric(12, 2) AS committed_amount
+            FROM public.financial_transactions t
+            LEFT JOIN public.financial_card_invoices fci
+              ON fci.card_id = t.card_id
+             AND fci.invoice_month = t.invoice_month
+            WHERE t.card_id = %(card_id)s
+              AND t.payment_method = 'credit_card'
+              AND t.kind = 'expense'
+              AND t.invoice_month IS NOT NULL
+              AND fci.id IS NULL
+            """,
+            {"card_id": card.id},
+        )
+        committed_row = cur.fetchone()
+
+    items = [TransactionRead.model_validate(row) for row in tx_rows]
+    total_amount = sum((item.amount for item in items), zero)
+    payment = (
+        CardInvoicePaymentRead.model_validate(payment_row) if payment_row else None
+    )
+    committed_amount = committed_row["committed_amount"] if committed_row else zero
+    limit_pct = (
+        round(float((committed_amount / card.credit_limit) * 100), 1)
+        if card.credit_limit is not None and card.credit_limit > zero
+        else None
+    )
+    invoice_status = _resolve_invoice_status(
+        has_payment=payment is not None,
+        total_amount=total_amount,
+        closing_date=closing_date,
+        due_date=due_date,
+        reference_date=reference_date,
+    )
+
+    return CardInvoiceRead(
+        card=card,
+        invoice_month=invoice_month,
+        status=invoice_status,
+        closing_date=closing_date,
+        due_date=due_date,
+        total_amount=total_amount,
+        transaction_count=len(items),
+        committed_amount=committed_amount,
+        limit_usage_percent=limit_pct,
+        payment=payment,
+        items=items,
+    )
+
+
+def get_card_invoices_overview(
+    conn: psycopg.Connection,
+    *,
+    month: str | None = None,
+    reference_date: date | None = None,
+) -> CardInvoicesOverview:
+    """Return monthly invoices across active cards (and inactive cards with activity)."""
+    ref = reference_date or date.today()
+    target_month = (
+        _format_invoice_month(*_parse_invoice_month(month))
+        if month is not None
+        else _format_invoice_month(ref.year, ref.month)
+    )
+    zero = Decimal("0.00")
+
+    all_cards = list_cards(conn, active_only=False)
+    if not all_cards:
+        return CardInvoicesOverview(
+            month=target_month,
+            reference_date=ref,
+            summary=InvoicesSummary(
+                total_amount=zero,
+                paid_amount=zero,
+                pending_amount=zero,
+                open_count=0,
+                closed_count=0,
+                overdue_count=0,
+                paid_count=0,
+            ),
+            invoices=[],
+        )
+
+    with conn.cursor() as cur:
+        cur.execute(
+            _TRANSACTION_SELECT
+            + """
+            WHERE t.card_id IS NOT NULL
+              AND t.payment_method = 'credit_card'
+              AND t.kind = 'expense'
+              AND t.invoice_month = %(invoice_month)s
+            ORDER BY t.occurred_on ASC, t.created_at ASC
+            """,
+            {"invoice_month": target_month},
+        )
+        tx_rows = cur.fetchall()
+
+        cur.execute(
+            """
+            SELECT id, card_id, invoice_month, paid_at, paid_amount, notes, created_at, updated_at
+            FROM public.financial_card_invoices
+            WHERE invoice_month = %(invoice_month)s
+            """,
+            {"invoice_month": target_month},
+        )
+        payment_rows = cur.fetchall()
+
+        cur.execute(
+            """
+            SELECT
+                t.card_id,
+                COALESCE(SUM(t.amount), 0)::numeric(12, 2) AS committed_amount
+            FROM public.financial_transactions t
+            LEFT JOIN public.financial_card_invoices fci
+              ON fci.card_id = t.card_id
+             AND fci.invoice_month = t.invoice_month
+            WHERE t.card_id IS NOT NULL
+              AND t.payment_method = 'credit_card'
+              AND t.kind = 'expense'
+              AND t.invoice_month IS NOT NULL
+              AND fci.id IS NULL
+            GROUP BY t.card_id
+            """
+        )
+        committed_rows = cur.fetchall()
+
+    items_by_card: dict[UUID, list[TransactionRead]] = {}
+    for row in tx_rows:
+        item = TransactionRead.model_validate(row)
+        if item.card_id is not None:
+            items_by_card.setdefault(item.card_id, []).append(item)
+
+    payments_by_card = {
+        row["card_id"]: CardInvoicePaymentRead.model_validate(row)
+        for row in payment_rows
+    }
+    committed_by_card = {
+        row["card_id"]: row["committed_amount"] for row in committed_rows
+    }
+
+    invoices: list[CardInvoiceRead] = []
+    total_amount_all = zero
+    paid_amount_all = zero
+    pending_amount_all = zero
+    open_count = 0
+    closed_count = 0
+    overdue_count = 0
+    paid_count = 0
+
+    for card in all_cards:
+        items = items_by_card.get(card.id, [])
+        payment = payments_by_card.get(card.id)
+        if not card.is_active and not items and payment is None:
+            continue
+
+        closing_date, due_date = compute_invoice_dates(
+            target_month, card.closing_day, card.due_day
+        )
+        total_amount = sum((item.amount for item in items), zero)
+        committed_amount = committed_by_card.get(card.id, zero)
+        limit_pct = (
+            round(float((committed_amount / card.credit_limit) * 100), 1)
+            if card.credit_limit is not None and card.credit_limit > zero
+            else None
+        )
+        status = _resolve_invoice_status(
+            has_payment=payment is not None,
+            total_amount=total_amount,
+            closing_date=closing_date,
+            due_date=due_date,
+            reference_date=ref,
+        )
+
+        total_amount_all += total_amount
+        if status == "paid":
+            paid_count += 1
+            paid_amount_all += payment.paid_amount if payment else total_amount
+        else:
+            pending_amount_all += total_amount
+            if status == "overdue":
+                overdue_count += 1
+            elif status == "closed":
+                closed_count += 1
+            else:
+                open_count += 1
+
+        invoices.append(
+            CardInvoiceRead(
+                card=card,
+                invoice_month=target_month,
+                status=status,
+                closing_date=closing_date,
+                due_date=due_date,
+                total_amount=total_amount,
+                transaction_count=len(items),
+                committed_amount=committed_amount,
+                limit_usage_percent=limit_pct,
+                payment=payment,
+                items=items,
+            )
+        )
+
+    return CardInvoicesOverview(
+        month=target_month,
+        reference_date=ref,
+        summary=InvoicesSummary(
+            total_amount=total_amount_all,
+            paid_amount=paid_amount_all,
+            pending_amount=pending_amount_all,
+            open_count=open_count,
+            closed_count=closed_count,
+            overdue_count=overdue_count,
+            paid_count=paid_count,
+        ),
+        invoices=invoices,
+    )
+
+
+def pay_card_invoice(
+    conn: psycopg.Connection,
+    card_id: UUID,
+    invoice_month: str,
+    payload: CardInvoicePayRequest,
+    *,
+    reference_date: date | None = None,
+) -> CardInvoiceRead:
+    """Record or update settlement of a card invoice without duplicating expenses."""
+    card = get_card(conn, card_id)
+    normalized_month = _format_invoice_month(*_parse_invoice_month(invoice_month))
+    ref = reference_date or date.today()
+
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT COALESCE(SUM(amount), 0)::numeric(12, 2) AS total_amount
+            FROM public.financial_transactions
+            WHERE card_id = %(card_id)s
+              AND payment_method = 'credit_card'
+              AND kind = 'expense'
+              AND invoice_month = %(invoice_month)s
+            """,
+            {"card_id": card_id, "invoice_month": normalized_month},
+        )
+        total_row = cur.fetchone()
+        computed_total = total_row["total_amount"] if total_row else Decimal("0.00")
+        final_amount = (
+            payload.paid_amount if payload.paid_amount is not None else computed_total
+        )
+
+        if payload.paid_at is not None:
+            cur.execute(
+                """
+                INSERT INTO public.financial_card_invoices (
+                    card_id, invoice_month, paid_at, paid_amount, notes
+                )
+                VALUES (
+                    %(card_id)s, %(invoice_month)s, %(paid_at)s, %(paid_amount)s, %(notes)s
+                )
+                ON CONFLICT (card_id, invoice_month) DO UPDATE
+                SET paid_at = EXCLUDED.paid_at,
+                    paid_amount = EXCLUDED.paid_amount,
+                    notes = EXCLUDED.notes
+                """,
+                {
+                    "card_id": card_id,
+                    "invoice_month": normalized_month,
+                    "paid_at": payload.paid_at,
+                    "paid_amount": final_amount,
+                    "notes": payload.notes,
+                },
+            )
+        else:
+            cur.execute(
+                """
+                INSERT INTO public.financial_card_invoices (
+                    card_id, invoice_month, paid_at, paid_amount, notes
+                )
+                VALUES (
+                    %(card_id)s, %(invoice_month)s, now(), %(paid_amount)s, %(notes)s
+                )
+                ON CONFLICT (card_id, invoice_month) DO UPDATE
+                SET paid_at = now(),
+                    paid_amount = EXCLUDED.paid_amount,
+                    notes = EXCLUDED.notes
+                """,
+                {
+                    "card_id": card_id,
+                    "invoice_month": normalized_month,
+                    "paid_amount": final_amount,
+                    "notes": payload.notes,
+                },
+            )
+
+    return _fetch_single_card_invoice(conn, card, normalized_month, ref)
+
+
+def reopen_card_invoice(
+    conn: psycopg.Connection,
+    card_id: UUID,
+    invoice_month: str,
+) -> None:
+    """Undo payment settlement and reopen a card invoice."""
+    _ = get_card(conn, card_id)
+    normalized_month = _format_invoice_month(*_parse_invoice_month(invoice_month))
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM public.financial_card_invoices
+            WHERE card_id = %(card_id)s AND invoice_month = %(invoice_month)s
+            RETURNING id
+            """,
+            {"card_id": card_id, "invoice_month": normalized_month},
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise NotFoundError("Pagamento de fatura não encontrado para esta competência.")
