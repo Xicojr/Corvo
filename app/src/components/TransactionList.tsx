@@ -2,14 +2,27 @@ import { useMemo, useState } from "react";
 import { Search, Trash2 } from "lucide-react";
 
 import { formatCurrencyBRL, formatDateBR } from "../lib/formatters";
-import type { FinancialKind, Transaction } from "../types/finance";
+import {
+  formatPaymentMethodLabel,
+  PAYMENT_METHOD_META,
+  PAYMENT_METHOD_ORDER,
+  type FinancialCard,
+  type FinancialKind,
+  type PaymentMethod,
+  type Transaction,
+} from "../types/finance";
 
 interface TransactionListProps {
   transactions: Transaction[];
+  cards: FinancialCard[];
   loading: boolean;
   activeFilter: FinancialKind | null;
+  activePaymentMethod: PaymentMethod | null;
+  activeCardId: string | null;
   deletingId: string | null;
   onFilterChange: (kind: FinancialKind | null) => void;
+  onPaymentMethodChange: (method: PaymentMethod | null) => void;
+  onCardFilterChange: (cardId: string | null) => void;
   onDelete: (tx: Transaction) => void;
 }
 
@@ -21,10 +34,15 @@ const FILTERS: Array<{ label: string; value: FinancialKind | null }> = [
 
 export function TransactionList({
   transactions,
+  cards,
   loading,
   activeFilter,
+  activePaymentMethod,
+  activeCardId,
   deletingId,
   onFilterChange,
+  onPaymentMethodChange,
+  onCardFilterChange,
   onDelete,
 }: TransactionListProps) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
@@ -35,53 +53,112 @@ export function TransactionList({
     if (!q) {
       return transactions;
     }
-    return transactions.filter(
-      (tx) =>
+    return transactions.filter((tx) => {
+      const paymentLabel = formatPaymentMethodLabel(
+        tx.payment_method,
+        tx.card_name,
+      ).toLowerCase();
+      return (
         tx.description.toLowerCase().includes(q) ||
         (tx.category_name ?? "").toLowerCase().includes(q) ||
-        (tx.notes ?? "").toLowerCase().includes(q),
-    );
+        (tx.notes ?? "").toLowerCase().includes(q) ||
+        paymentLabel.includes(q)
+      );
+    });
   }, [searchQuery, transactions]);
 
   return (
     <section aria-label="Lançamentos" className="space-y-3">
-      <div className="border-hairline flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-sm font-semibold text-slate-200">
-          Histórico de lançamentos
-        </h2>
+      <div className="border-hairline flex flex-col gap-3 border-b pb-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="text-sm font-semibold text-slate-200">
+            Histórico de lançamentos
+          </h2>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="relative min-w-[200px] flex-1 sm:w-56 sm:flex-initial">
-            <span className="sr-only">Buscar lançamento</span>
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filtrar descrição ou categoria…"
-              className="focus:border-accent border-edge bg-well w-full rounded-lg border py-1.5 pr-3 pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
-            />
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative min-w-[200px] flex-1 sm:w-56 sm:flex-initial">
+              <span className="sr-only">Buscar lançamento</span>
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar descrição, categoria ou cartão…"
+                className="focus:border-accent border-edge bg-well w-full rounded-lg border py-1.5 pr-3 pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+              />
+            </label>
 
-          <div className="bg-cover border-edge inline-flex items-center gap-0.5 rounded-lg border p-0.5">
-            {FILTERS.map((item) => {
-              const selected = activeFilter === item.value;
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => onFilterChange(item.value)}
-                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                    selected
-                      ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
-                      : "border border-transparent text-slate-400 hover:text-slate-100"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
+            <div className="bg-cover border-edge inline-flex items-center gap-0.5 rounded-lg border p-0.5">
+              {FILTERS.map((item) => {
+                const selected = activeFilter === item.value;
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => onFilterChange(item.value)}
+                    className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                      selected
+                        ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                        : "border border-transparent text-slate-400 hover:text-slate-100"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+        </div>
+
+        {/* Payment method & card filters */}
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Filtrar por meio de pagamento"
+            value={activePaymentMethod ?? ""}
+            onChange={(e) =>
+              onPaymentMethodChange(
+                (e.target.value || null) as PaymentMethod | null,
+              )
+            }
+            className="border-edge bg-well focus:border-accent rounded-lg border px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
+          >
+            <option value="">Todos os meios</option>
+            {PAYMENT_METHOD_ORDER.map((method) => (
+              <option key={method} value={method}>
+                {PAYMENT_METHOD_META[method].label}
+              </option>
+            ))}
+          </select>
+
+          {cards.length > 0 && (
+            <select
+              aria-label="Filtrar por cartão ou conta"
+              value={activeCardId ?? ""}
+              onChange={(e) => onCardFilterChange(e.target.value || null)}
+              className="border-edge bg-well focus:border-accent rounded-lg border px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
+            >
+              <option value="">Todos os cartões</option>
+              {cards.map((card) => (
+                <option key={card.id} value={card.id}>
+                  {card.name}
+                  {card.is_active ? "" : " (inativo)"}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {(activePaymentMethod || activeCardId) && (
+            <button
+              type="button"
+              onClick={() => {
+                onPaymentMethodChange(null);
+                onCardFilterChange(null);
+              }}
+              className="text-accent hover:text-accent-hover text-xs font-semibold"
+            >
+              Limpar filtros
+            </button>
+          )}
         </div>
       </div>
 
@@ -117,7 +194,7 @@ export function TransactionList({
                     {formatDateBR(tx.occurred_on).slice(0, 5)}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-baseline gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <p className="truncate text-sm font-medium text-slate-100">
                         {tx.description}
                       </p>
@@ -126,6 +203,20 @@ export function TransactionList({
                           {tx.category_name}
                         </span>
                       )}
+                      <span className="border-hairline bg-well inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                        {tx.card_name && (
+                          <span
+                            className="h-1.5 w-1.5 shrink-0 rounded-full"
+                            style={{
+                              backgroundColor: tx.card_color ?? "#75889E",
+                            }}
+                          />
+                        )}
+                        {formatPaymentMethodLabel(
+                          tx.payment_method,
+                          tx.card_name,
+                        )}
+                      </span>
                     </div>
                     {tx.notes && (
                       <p className="mt-0.5 truncate text-xs text-slate-500">

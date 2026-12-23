@@ -1,6 +1,7 @@
 """Integration tests for the /finance endpoints against PostgreSQL."""
 
 from collections.abc import Iterator
+from decimal import Decimal
 from uuid import uuid4
 
 import psycopg
@@ -218,6 +219,12 @@ def test_transaction_crud_filters_and_business_rules(client: TestClient) -> None
 
 def test_financial_summary(client: TestClient) -> None:
     """Verify period aggregation for income, expense, balance, and count."""
+    overall_before = client.get("/finance/summary").json()
+    december_before = client.get(
+        "/finance/summary",
+        params={"start_date": "2026-12-01", "end_date": "2026-12-31"},
+    ).json()
+
     client.post(
         "/finance/transactions",
         json={
@@ -248,28 +255,44 @@ def test_financial_summary(client: TestClient) -> None:
 
     overall = client.get("/finance/summary")
     assert overall.status_code == 200
-    assert overall.json() == {
-        "total_income": "3500.00",
-        "total_expense": "351.00",
-        "balance": "3149.00",
-        "transaction_count": 3,
-    }
+    overall_data = overall.json()
+    assert Decimal(overall_data["total_income"]) - Decimal(
+        overall_before["total_income"]
+    ) == Decimal("3500.00")
+    assert Decimal(overall_data["total_expense"]) - Decimal(
+        overall_before["total_expense"]
+    ) == Decimal("351.00")
+    assert Decimal(overall_data["balance"]) - Decimal(
+        overall_before["balance"]
+    ) == Decimal("3149.00")
+    assert overall_data["transaction_count"] - overall_before["transaction_count"] == 3
 
     december = client.get(
         "/finance/summary",
         params={"start_date": "2026-12-01", "end_date": "2026-12-31"},
     )
     assert december.status_code == 200
-    assert december.json() == {
-        "total_income": "3500.00",
-        "total_expense": "250.75",
-        "balance": "3249.25",
-        "transaction_count": 2,
-    }
+    december_data = december.json()
+    assert Decimal(december_data["total_income"]) - Decimal(
+        december_before["total_income"]
+    ) == Decimal("3500.00")
+    assert Decimal(december_data["total_expense"]) - Decimal(
+        december_before["total_expense"]
+    ) == Decimal("250.75")
+    assert Decimal(december_data["balance"]) - Decimal(
+        december_before["balance"]
+    ) == Decimal("3249.25")
+    assert december_data["transaction_count"] - december_before["transaction_count"] == 2
 
 
 def test_finance_analytics_breakdown_and_monthly_trend(client: TestClient) -> None:
     """Return category breakdown and continuous monthly trend for charts."""
+    before = client.get(
+        "/finance/analytics",
+        params={"months": 3, "reference_date": "2026-12-15"},
+    ).json()
+    before_by_month = {p["month"]: p for p in before["monthly_trend"]}
+
     cat_food = client.post(
         "/finance/categories",
         json={"name": "Alimentação Analytics", "kind": "expense", "color": "#F59E0B"},
@@ -324,11 +347,17 @@ def test_finance_analytics_breakdown_and_monthly_trend(client: TestClient) -> No
         "2026-12",
     ]
 
-    # Check November & December totals
+    # Check November & December deltas (safe when DB already holds real rows)
     by_month = {p["month"]: p for p in data["monthly_trend"]}
-    assert by_month["2026-11"]["total_expense"] == "1400.00"
-    assert by_month["2026-12"]["total_income"] == "5000.00"
-    assert by_month["2026-12"]["total_expense"] == "600.00"
+    assert Decimal(by_month["2026-11"]["total_expense"]) - Decimal(
+        before_by_month["2026-11"]["total_expense"]
+    ) == Decimal("1400.00")
+    assert Decimal(by_month["2026-12"]["total_income"]) - Decimal(
+        before_by_month["2026-12"]["total_income"]
+    ) == Decimal("5000.00")
+    assert Decimal(by_month["2026-12"]["total_expense"]) - Decimal(
+        before_by_month["2026-12"]["total_expense"]
+    ) == Decimal("600.00")
 
     # Check category breakdown includes both expense categories ordered by total
     cat_names = [c["category_name"] for c in data["expenses_by_category"]]
@@ -415,3 +444,227 @@ def test_wishlist_crud_price_tracker_history_and_purchase_conversion(
     # Delete wishlist item
     assert client.delete(f"/finance/wishlist/{item_id}").status_code == 204
     assert client.get(f"/finance/wishlist/{item_id}").status_code == 404
+
+
+def test_financial_cards_crud_uniqueness_and_no_sensitive_fields(
+    client: TestClient,
+) -> None:
+    """Create, list, update, validate uniqueness, reject sensitive extras, and delete cards."""
+    created = client.post(
+        "/finance/cards",
+        json={
+            "name": "  Nubank Teste ",
+            "color": "#820ad1",
+            "closing_day": 3,
+            "due_day": 10,
+            "credit_limit": "5000.00",
+        },
+    )
+    assert created.status_code == 201
+    card = created.json()
+    card_id = card["id"]
+    assert card["name"] == "Nubank Teste"
+    assert card["color"] == "#820AD1"
+    assert card["closing_day"] == 3
+    assert card["due_day"] == 10
+    assert card["credit_limit"] == "5000.00"
+    assert card["is_active"] is True
+
+    # Case-insensitive duplicate rejected with 409
+    dup = client.post(
+        "/finance/cards",
+        json={"name": "nubank teste", "closing_day": 5, "due_day": 12},
+    )
+    assert dup.status_code == 409
+
+    # Sensitive extra fields are strictly rejected
+    sensitive = client.post(
+        "/finance/cards",
+        json={
+            "name": "Cartão Inseguro",
+            "closing_day": 1,
+            "due_day": 10,
+            "card_number": "4111111111111111",
+        },
+    )
+    assert sensitive.status_code == 422
+
+    # Invalid closing day rejected
+    bad_day = client.post(
+        "/finance/cards",
+        json={"name": "Inter Teste", "closing_day": 32, "due_day": 10},
+    )
+    assert bad_day.status_code == 422
+
+    # Partial update clearing credit_limit and deactivating
+    updated = client.patch(
+        f"/finance/cards/{card_id}",
+        json={"credit_limit": None, "is_active": False, "due_day": 15},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["credit_limit"] is None
+    assert updated.json()["is_active"] is False
+    assert updated.json()["due_day"] == 15
+
+    # Active-only filter excludes deactivated card
+    active_list = client.get("/finance/cards", params={"active_only": True})
+    assert active_list.status_code == 200
+    assert card_id not in [item["id"] for item in active_list.json()]
+
+    # Delete and verify 404
+    assert client.delete(f"/finance/cards/{card_id}").status_code == 204
+    assert client.get(f"/finance/cards/{card_id}").status_code == 404
+
+
+def test_transaction_payment_methods_filters_and_analytics(
+    client: TestClient,
+) -> None:
+    """Link cards to credit/debit transactions, filter them, and aggregate analytics."""
+    nubank = client.post(
+        "/finance/cards",
+        json={
+            "name": "Nubank Analytics",
+            "color": "#820AD1",
+            "closing_day": 4,
+            "due_day": 11,
+        },
+    ).json()
+    inter = client.post(
+        "/finance/cards",
+        json={
+            "name": "Inter Analytics",
+            "color": "#FF7A00",
+            "closing_day": 10,
+            "due_day": 17,
+        },
+    ).json()
+
+    # Reject card_id on Pix or cash
+    bad_pix = client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "amount": "20.00",
+            "description": "Café",
+            "occurred_on": "2026-12-20",
+            "payment_method": "pix",
+            "card_id": nubank["id"],
+        },
+    )
+    assert bad_pix.status_code == 422
+
+    # Reject nonexistent card_id
+    missing_card = client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "amount": "20.00",
+            "description": "Café",
+            "occurred_on": "2026-12-20",
+            "payment_method": "credit_card",
+            "card_id": str(uuid4()),
+        },
+    )
+    assert missing_card.status_code == 404
+
+    tx_nu_credit = client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "amount": "300.00",
+            "description": "Supermercado Crédito",
+            "occurred_on": "2026-12-18",
+            "payment_method": "credit_card",
+            "card_id": nubank["id"],
+        },
+    ).json()
+    assert tx_nu_credit["payment_method"] == "credit_card"
+    assert tx_nu_credit["card_id"] == nubank["id"]
+    assert tx_nu_credit["card_name"] == "Nubank Analytics"
+    assert tx_nu_credit["card_color"] == "#820AD1"
+
+    tx_inter_credit = client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "amount": "150.00",
+            "description": "Farmácia Inter",
+            "occurred_on": "2026-12-19",
+            "payment_method": "credit_card",
+            "card_id": inter["id"],
+        },
+    ).json()
+
+    tx_debit = client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "amount": "80.00",
+            "description": "Padaria Débito",
+            "occurred_on": "2026-12-20",
+            "payment_method": "debit",
+            "card_id": nubank["id"],
+        },
+    ).json()
+
+    tx_pix = client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "amount": "120.00",
+            "description": "Corte de cabelo Pix",
+            "occurred_on": "2026-12-21",
+        },
+    ).json()
+    assert tx_pix["payment_method"] == "pix"
+    assert tx_pix["card_id"] is None
+
+    # Filter by payment_method and card_id
+    by_credit = client.get(
+        "/finance/transactions",
+        params={"payment_method": "credit_card"},
+    ).json()
+    credit_ids = {item["id"] for item in by_credit}
+    assert tx_nu_credit["id"] in credit_ids
+    assert tx_inter_credit["id"] in credit_ids
+    assert tx_debit["id"] not in credit_ids
+
+    by_nubank = client.get(
+        "/finance/transactions",
+        params={"card_id": nubank["id"]},
+    ).json()
+    nubank_ids = {item["id"] for item in by_nubank}
+    assert tx_nu_credit["id"] in nubank_ids
+    assert tx_debit["id"] in nubank_ids
+    assert tx_inter_credit["id"] not in nubank_ids
+
+    # Check analytics payment method breakdown
+    analytics = client.get(
+        "/finance/analytics",
+        params={"months": 1, "reference_date": "2026-12-22"},
+    ).json()
+    pm_items = analytics["expenses_by_payment_method"]
+    nu_credit_item = next(
+        item
+        for item in pm_items
+        if item["payment_method"] == "credit_card" and item["card_id"] == nubank["id"]
+    )
+    assert nu_credit_item["card_name"] == "Nubank Analytics"
+    assert nu_credit_item["total"] == "300.00"
+
+    # Switching from credit_card to pix auto-clears card_id
+    switched = client.patch(
+        f"/finance/transactions/{tx_inter_credit['id']}",
+        json={"payment_method": "pix"},
+    )
+    assert switched.status_code == 200
+    assert switched.json()["payment_method"] == "pix"
+    assert switched.json()["card_id"] is None
+    assert switched.json()["card_name"] is None
+
+    # Deleting a card preserves transaction history with card_id = None
+    assert client.delete(f"/finance/cards/{nubank['id']}").status_code == 204
+    after_del = client.get(f"/finance/transactions/{tx_nu_credit['id']}").json()
+    assert after_del["payment_method"] == "credit_card"
+    assert after_del["card_id"] is None
+    assert after_del["card_name"] is None

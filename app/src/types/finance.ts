@@ -1,6 +1,111 @@
 export type FinancialKind = "income" | "expense";
 
+export type PaymentMethod =
+  | "pix"
+  | "credit_card"
+  | "debit"
+  | "cash"
+  | "boleto"
+  | "transfer";
+
+export const CARD_PAYMENT_METHODS: readonly PaymentMethod[] = [
+  "credit_card",
+  "debit",
+];
+
+export const PAYMENT_METHOD_ORDER: PaymentMethod[] = [
+  "pix",
+  "credit_card",
+  "debit",
+  "cash",
+  "boleto",
+  "transfer",
+];
+
+export const PAYMENT_METHOD_META: Record<
+  PaymentMethod,
+  { label: string; shortLabel: string; supportsCard: boolean; isSpot: boolean }
+> = {
+  pix: {
+    label: "Pix",
+    shortLabel: "Pix",
+    supportsCard: false,
+    isSpot: true,
+  },
+  credit_card: {
+    label: "Crédito",
+    shortLabel: "Crédito",
+    supportsCard: true,
+    isSpot: false,
+  },
+  debit: {
+    label: "Débito",
+    shortLabel: "Débito",
+    supportsCard: true,
+    isSpot: true,
+  },
+  cash: {
+    label: "Dinheiro",
+    shortLabel: "Dinheiro",
+    supportsCard: false,
+    isSpot: true,
+  },
+  boleto: {
+    label: "Boleto",
+    shortLabel: "Boleto",
+    supportsCard: false,
+    isSpot: false,
+  },
+  transfer: {
+    label: "Transferência",
+    shortLabel: "Transf.",
+    supportsCard: false,
+    isSpot: false,
+  },
+};
+
+export function formatPaymentMethodLabel(
+  method: PaymentMethod,
+  cardName?: string | null,
+): string {
+  const base = PAYMENT_METHOD_META[method]?.label ?? method;
+  if (cardName && PAYMENT_METHOD_META[method]?.supportsCard) {
+    return `${base} · ${cardName}`;
+  }
+  return base;
+}
+
 export type TransactionSource = "manual" | "natural_language";
+
+export interface FinancialCard {
+  id: string;
+  name: string;
+  color: string | null;
+  closing_day: number;
+  due_day: number;
+  credit_limit: string | number | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinancialCardCreate {
+  name: string;
+  color?: string | null;
+  closing_day: number;
+  due_day: number;
+  credit_limit?: number | null;
+  is_active?: boolean;
+}
+
+export interface FinancialCardUpdate {
+  name?: string;
+  color?: string | null;
+  closing_day?: number;
+  due_day?: number;
+  credit_limit?: number | null;
+  is_active?: boolean;
+}
 
 export interface Category {
   id: string;
@@ -21,6 +126,10 @@ export interface Transaction {
   id: string;
   category_id: string | null;
   category_name: string | null;
+  card_id: string | null;
+  card_name: string | null;
+  card_color: string | null;
+  payment_method: PaymentMethod;
   kind: FinancialKind;
   amount: string | number;
   currency: string;
@@ -34,6 +143,8 @@ export interface Transaction {
 
 export interface TransactionCreate {
   category_id: string | null;
+  card_id?: string | null;
+  payment_method?: PaymentMethod;
   kind: FinancialKind;
   amount: number;
   currency?: string;
@@ -67,12 +178,23 @@ export interface MonthlyComparisonPoint {
   balance: string | number;
 }
 
+export interface PaymentMethodBreakdownItem {
+  payment_method: PaymentMethod;
+  card_id: string | null;
+  card_name: string | null;
+  card_color: string | null;
+  total: string | number;
+  percentage: number;
+  transaction_count: number;
+}
+
 export interface FinanceAnalytics {
   months: number;
   start_date: string;
   end_date: string;
   expenses_by_category: CategoryBreakdownItem[];
   income_by_category: CategoryBreakdownItem[];
+  expenses_by_payment_method: PaymentMethodBreakdownItem[];
   monthly_trend: MonthlyComparisonPoint[];
 }
 

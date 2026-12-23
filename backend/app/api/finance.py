@@ -14,8 +14,12 @@ from app.schemas.finance import (
     CategoryRead,
     CategoryUpdate,
     FinanceAnalytics,
+    FinancialCardCreate,
+    FinancialCardRead,
+    FinancialCardUpdate,
     FinancialKind,
     FinancialSummary,
+    PaymentMethod,
     TransactionCreate,
     TransactionRead,
     TransactionUpdate,
@@ -95,6 +99,65 @@ def delete_category(category_id: UUID, conn: DbConn) -> Response:
 
 
 @router.post(
+    "/cards",
+    response_model=FinancialCardRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Cadastra um cartão ou conta (sem dados sensíveis)",
+)
+def create_card(payload: FinancialCardCreate, conn: DbConn) -> FinancialCardRead:
+    """Create a non-sensitive financial card or bank account."""
+    return finance_repo.create_card(conn, payload)
+
+
+@router.get(
+    "/cards",
+    response_model=list[FinancialCardRead],
+    summary="Lista cartões e contas cadastrados",
+)
+def list_cards(
+    conn: DbConn,
+    active_only: bool = False,
+) -> list[FinancialCardRead]:
+    """List registered financial cards."""
+    return finance_repo.list_cards(conn, active_only=active_only)
+
+
+@router.get(
+    "/cards/{card_id}",
+    response_model=FinancialCardRead,
+    summary="Obtém um cartão ou conta",
+)
+def get_card(card_id: UUID, conn: DbConn) -> FinancialCardRead:
+    """Return a single financial card by ID."""
+    return finance_repo.get_card(conn, card_id)
+
+
+@router.patch(
+    "/cards/{card_id}",
+    response_model=FinancialCardRead,
+    summary="Atualiza um cartão ou conta",
+)
+def update_card(
+    card_id: UUID,
+    payload: FinancialCardUpdate,
+    conn: DbConn,
+) -> FinancialCardRead:
+    """Update fields of a financial card."""
+    return finance_repo.update_card(conn, card_id, payload)
+
+
+@router.delete(
+    "/cards/{card_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove um cartão ou conta",
+)
+def delete_card(card_id: UUID, conn: DbConn) -> Response:
+    """Delete a financial card by ID (keeps linked transactions)."""
+    finance_repo.delete_card(conn, card_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
     "/transactions",
     response_model=TransactionRead,
     status_code=status.HTTP_201_CREATED,
@@ -114,6 +177,8 @@ def list_transactions(
     conn: DbConn,
     kind: FinancialKind | None = None,
     category_id: UUID | None = None,
+    payment_method: PaymentMethod | None = None,
+    card_id: UUID | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
     limit: int = Query(default=50, ge=1, le=200),
@@ -124,6 +189,8 @@ def list_transactions(
         conn,
         kind=kind,
         category_id=category_id,
+        payment_method=payment_method,
+        card_id=card_id,
         start_date=start_date,
         end_date=end_date,
         limit=limit,

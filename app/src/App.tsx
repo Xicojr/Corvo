@@ -4,6 +4,7 @@ import {
   Briefcase,
   CalendarDays,
   Command,
+  CreditCard,
   Download,
   Fingerprint,
   FolderKanban,
@@ -21,6 +22,7 @@ import {
 
 import { AgendaView, type AgendaItemFilter } from "./components/AgendaView";
 import { AuthGate } from "./components/AuthGate";
+import { CardsModal } from "./components/CardsModal";
 import { CategoriesModal } from "./components/CategoriesModal";
 import { CommandPalette } from "./components/CommandPalette";
 import { CorvoMark } from "./components/CorvoMark";
@@ -80,8 +82,12 @@ import type {
   Category,
   CategoryCreate,
   FinanceAnalytics,
+  FinancialCard,
+  FinancialCardCreate,
+  FinancialCardUpdate,
   FinancialKind,
   FinancialSummary,
+  PaymentMethod,
   Transaction,
   TransactionCreate,
   WishlistItem,
@@ -201,6 +207,7 @@ export function App() {
   const [analyticsMonths, setAnalyticsMonths] = useState<number>(6);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [cards, setCards] = useState<FinancialCard[]>([]);
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([]);
   const [wishlistSummary, setWishlistSummary] = useState<WishlistSummary>(
     EMPTY_WISHLIST_SUMMARY,
@@ -209,6 +216,9 @@ export function App() {
   const [editingWishlistItem, setEditingWishlistItem] =
     useState<WishlistItem | null>(null);
   const [txFilter, setTxFilter] = useState<FinancialKind | null>(null);
+  const [paymentMethodFilter, setPaymentMethodFilter] =
+    useState<PaymentMethod | null>(null);
+  const [cardFilter, setCardFilter] = useState<string | null>(null);
   const [financeLoading, setFinanceLoading] = useState(false);
   const [deletingTxId, setDeletingTxId] = useState<string | null>(null);
 
@@ -250,6 +260,7 @@ export function App() {
   // Modals
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [catModalOpen, setCatModalOpen] = useState(false);
+  const [cardsModalOpen, setCardsModalOpen] = useState(false);
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<AgendaEvent | null>(null);
   const [editingEventOccDate, setEditingEventOccDate] = useState<string | null>(
@@ -311,6 +322,8 @@ export function App() {
       filter: FinancialKind | null,
       silent = false,
       months = analyticsMonths,
+      pmFilter: PaymentMethod | null = paymentMethodFilter,
+      cFilter: string | null = cardFilter,
     ) => {
       if (!silent) {
         setFinanceLoading(true);
@@ -320,13 +333,19 @@ export function App() {
         analyticsData,
         transactionsData,
         categoriesData,
+        cardsData,
         wishlistData,
         wishlistSummaryData,
       ] = await Promise.all([
         financeApi.getSummary(),
         financeApi.getAnalytics(months),
-        financeApi.listTransactions(filter),
+        financeApi.listTransactions({
+          kind: filter,
+          payment_method: pmFilter,
+          card_id: cFilter,
+        }),
         financeApi.listCategories(),
+        financeApi.listCards(),
         financeApi.listWishlist(),
         financeApi.getWishlistSummary(),
       ]);
@@ -334,11 +353,12 @@ export function App() {
       setAnalytics(analyticsData);
       setTransactions(transactionsData);
       setCategories(categoriesData);
+      setCards(cardsData);
       setWishlistItems(wishlistData);
       setWishlistSummary(wishlistSummaryData);
       setFinanceLoading(false);
     },
-    [analyticsMonths],
+    [analyticsMonths, cardFilter, paymentMethodFilter],
   );
 
   const loadAgenda = useCallback(
@@ -392,6 +412,7 @@ export function App() {
           await Promise.all([
             loadOverview(isManualRefresh),
             financeApi.listCategories().then(setCategories),
+            financeApi.listCards().then(setCards),
           ]);
         } else if (tab === "finance") {
           await loadFinance(txFilter, isManualRefresh);
@@ -472,6 +493,7 @@ export function App() {
     commandOpen ||
     txModalOpen ||
     catModalOpen ||
+    cardsModalOpen ||
     wishlistModalOpen ||
     eventModalOpen ||
     taskModalOpen ||
@@ -592,6 +614,7 @@ export function App() {
       setEvents([]);
       setTasks([]);
       setTransactions([]);
+      setCards([]);
       setWishlistItems([]);
       setWishlistSummary(EMPTY_WISHLIST_SUMMARY);
       setJobs([]);
@@ -610,6 +633,7 @@ export function App() {
       setEvents([]);
       setTasks([]);
       setTransactions([]);
+      setCards([]);
       setWishlistItems([]);
       setWishlistSummary(EMPTY_WISHLIST_SUMMARY);
       setJobs([]);
@@ -820,6 +844,34 @@ export function App() {
   const handleDeleteCategory = async (id: string) => {
     await financeApi.deleteCategory(id);
     await loadFinance(txFilter, true);
+  };
+
+  const handleCreateCard = async (payload: FinancialCardCreate) => {
+    await financeApi.createCard(payload);
+    setToast(`Cartão "${payload.name}" adicionado.`);
+    await loadFinance(txFilter, true);
+  };
+
+  const handleUpdateCard = async (id: string, payload: FinancialCardUpdate) => {
+    await financeApi.updateCard(id, payload);
+    setToast("Cartão atualizado.");
+    await loadFinance(txFilter, true);
+  };
+
+  const handleDeleteCard = async (card: FinancialCard) => {
+    const nextCardFilter = cardFilter === card.id ? null : cardFilter;
+    await financeApi.deleteCard(card.id);
+    if (cardFilter === card.id) {
+      setCardFilter(null);
+    }
+    setToast(`Cartão "${card.name}" removido (histórico mantido).`);
+    await loadFinance(
+      txFilter,
+      true,
+      analyticsMonths,
+      paymentMethodFilter,
+      nextCardFilter,
+    );
   };
 
   const handleCreateEvent = async (payload: AgendaEventCreate) => {
@@ -1458,6 +1510,14 @@ export function App() {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      onClick={() => setCardsModalOpen(true)}
+                      className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold text-slate-200 transition-colors"
+                    >
+                      <CreditCard className="text-accent h-3.5 w-3.5" />
+                      Cartões
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setCatModalOpen(true)}
                       className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold text-slate-200 transition-colors"
                     >
@@ -1550,10 +1610,15 @@ export function App() {
                   />
                   <TransactionList
                     transactions={transactions}
+                    cards={cards}
                     loading={financeLoading}
                     activeFilter={txFilter}
+                    activePaymentMethod={paymentMethodFilter}
+                    activeCardId={cardFilter}
                     deletingId={deletingTxId}
                     onFilterChange={setTxFilter}
+                    onPaymentMethodChange={setPaymentMethodFilter}
+                    onCardFilterChange={setCardFilter}
                     onDelete={handleDeleteTransaction}
                   />
                 </div>
@@ -1683,8 +1748,20 @@ export function App() {
       <TransactionModal
         open={txModalOpen}
         categories={categories}
+        cards={cards}
         onClose={() => setTxModalOpen(false)}
         onSubmit={handleCreateTransaction}
+        onOpenCards={() => setCardsModalOpen(true)}
+      />
+
+      <CardsModal
+        open={cardsModalOpen}
+        cards={cards}
+        loading={financeLoading}
+        onClose={() => setCardsModalOpen(false)}
+        onCreate={handleCreateCard}
+        onUpdate={handleUpdateCard}
+        onDelete={handleDeleteCard}
       />
 
       <CategoriesModal
