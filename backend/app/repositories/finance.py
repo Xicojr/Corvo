@@ -33,8 +33,20 @@ from app.schemas.finance import (
     MonthlyComparisonPoint,
     PaymentMethod,
     PaymentMethodBreakdownItem,
+    RecurringBillRegisterRequest,
+    RecurringEntryCreate,
+    RecurringEntryRead,
+    RecurringEntryStatus,
+    RecurringEntryUpdate,
+    RecurringMonthItem,
+    RecurringMonthItemStatus,
+    RecurringMonthSummary,
+    RecurringOverview,
     TransactionCreate,
     TransactionRead,
+    TransactionRecurringActionRequest,
+    TransactionRecurringActionResult,
+    TransactionStatus,
     TransactionUpdate,
     WishlistImportance,
     WishlistItemCreate,
@@ -90,11 +102,17 @@ _TRANSACTION_SELECT = """
         t.notes,
         t.occurred_on,
         t.source,
+        t.status,
+        t.recurring_entry_id,
+        re.name AS recurring_entry_name,
+        re.mode AS recurring_entry_mode,
+        t.recurring_competence_month,
         t.created_at,
         t.updated_at
     FROM public.financial_transactions t
     LEFT JOIN public.financial_categories c ON c.id = t.category_id
     LEFT JOIN public.financial_cards fc ON fc.id = t.card_id
+    LEFT JOIN public.financial_recurring_entries re ON re.id = t.recurring_entry_id
 """
 
 
@@ -188,6 +206,7 @@ def _build_transaction_where(
     payment_method: PaymentMethod | None = None,
     card_id: UUID | None = None,
     invoice_month: str | None = None,
+    status_filter: TransactionStatus | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
 ) -> tuple[sql.Composable, dict[str, Any]]:
@@ -214,6 +233,9 @@ def _build_transaction_where(
         validated_ym = _format_invoice_month(*_parse_invoice_month(invoice_month))
         conditions.append(sql.SQL("t.invoice_month = %(invoice_month)s"))
         params["invoice_month"] = validated_ym
+    if status_filter is not None:
+        conditions.append(sql.SQL("t.status = %(status_filter)s"))
+        params["status_filter"] = status_filter
     if start_date is not None:
         conditions.append(sql.SQL("t.occurred_on >= %(start_date)s"))
         params["start_date"] = start_date
@@ -590,10 +612,12 @@ def list_transactions(
     invoice_month: str | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
+    reference_date: date | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> list[TransactionRead]:
     """List financial transactions with optional filters and pagination."""
+    materialize_due_fixed_recurring_entries(conn, reference_date=reference_date)
     where_clause, params = _build_transaction_where(
         kind=kind,
         category_id=category_id,
@@ -719,16 +743,34 @@ def update_transaction(
 
 
 def delete_transaction(conn: psycopg.Connection, transaction_id: UUID) -> None:
-    """Delete a financial transaction by ID."""
-    with conn.cursor() as cur:
+    """Delete a financial transaction by ID (recording a recurring skip if linked)."""
+    with conn.transaction(), conn.cursor() as cur:
         cur.execute(
-            "DELETE FROM public.financial_transactions WHERE id = %(id)s RETURNING id",
+            """
+            DELETE FROM public.financial_transactions
+            WHERE id = %(id)s
+            RETURNING id, recurring_entry_id, recurring_competence_month, occurred_on
+            """,
             {"id": transaction_id},
         )
         row = cur.fetchone()
+        if row is None:
+            raise NotFoundError("Lançamento financeiro não encontrado.")
 
-    if row is None:
-        raise NotFoundError("Lançamento financeiro não encontrado.")
+        if row["recurring_entry_id"] is not None:
+            ym = row["recurring_competence_month"] or _format_invoice_month(
+                row["occurred_on"].year, row["occurred_on"].month
+            )
+            cur.execute(
+                """
+                INSERT INTO public.financial_recurring_skips (
+                    recurring_entry_id, competence_month
+                )
+                VALUES (%(entry_id)s, %(ym)s)
+                ON CONFLICT (recurring_entry_id, competence_month) DO NOTHING
+                """,
+                {"entry_id": row["recurring_entry_id"], "ym": ym},
+            )
 
 
 def get_financial_summary(
@@ -736,9 +778,12 @@ def get_financial_summary(
     *,
     start_date: date | None = None,
     end_date: date | None = None,
+    reference_date: date | None = None,
 ) -> FinancialSummary:
-    """Compute income, expense, balance, and transaction count for a date window."""
+    """Compute income, expense, balance, and transaction count (excluding paused rows)."""
+    materialize_due_fixed_recurring_entries(conn, reference_date=reference_date)
     where_clause, params = _build_transaction_where(
+        status_filter="posted",
         start_date=start_date,
         end_date=end_date,
     )
@@ -783,6 +828,7 @@ def get_financial_analytics(
 ) -> FinanceAnalytics:
     """Return category breakdown and monthly income/expense comparison."""
     ref = reference_date or date.today()
+    materialize_due_fixed_recurring_entries(conn, reference_date=ref)
     start_year, start_month = _shift_month(ref.year, ref.month, -(months - 1))
     start_date = date(start_year, start_month, 1)
     end_day = monthrange(ref.year, ref.month)[1]
@@ -805,7 +851,9 @@ def get_financial_analytics(
                 COALESCE(SUM(CASE WHEN t.kind = 'expense' THEN t.amount ELSE 0 END), 0)::numeric(12, 2)
                     AS total_expense
             FROM public.financial_transactions t
-            WHERE t.occurred_on >= %(start_date)s AND t.occurred_on <= %(end_date)s
+            WHERE t.status = 'posted'
+              AND t.occurred_on >= %(start_date)s
+              AND t.occurred_on <= %(end_date)s
             GROUP BY month_key
             ORDER BY month_key ASC
             """,
@@ -824,7 +872,9 @@ def get_financial_analytics(
                 COUNT(*)::int AS transaction_count
             FROM public.financial_transactions t
             LEFT JOIN public.financial_categories c ON c.id = t.category_id
-            WHERE t.occurred_on >= %(start_date)s AND t.occurred_on <= %(end_date)s
+            WHERE t.status = 'posted'
+              AND t.occurred_on >= %(start_date)s
+              AND t.occurred_on <= %(end_date)s
             GROUP BY t.kind, t.category_id, c.name, c.color
             ORDER BY t.kind ASC, total DESC, category_name ASC
             """,
@@ -844,6 +894,7 @@ def get_financial_analytics(
             FROM public.financial_transactions t
             LEFT JOIN public.financial_cards fc ON fc.id = t.card_id
             WHERE t.kind = 'expense'
+              AND t.status = 'posted'
               AND t.occurred_on >= %(start_date)s
               AND t.occurred_on <= %(end_date)s
             GROUP BY t.payment_method, t.card_id, fc.name, fc.color
@@ -1399,6 +1450,7 @@ def _fetch_single_card_invoice(
             WHERE t.card_id = %(card_id)s
               AND t.payment_method = 'credit_card'
               AND t.kind = 'expense'
+              AND t.status = 'posted'
               AND t.invoice_month IS NOT NULL
               AND fci.id IS NULL
             """,
@@ -1407,7 +1459,8 @@ def _fetch_single_card_invoice(
         committed_row = cur.fetchone()
 
     items = [TransactionRead.model_validate(row) for row in tx_rows]
-    total_amount = sum((item.amount for item in items), zero)
+    posted_items = [item for item in items if item.status == "posted"]
+    total_amount = sum((item.amount for item in posted_items), zero)
     payment = (
         CardInvoicePaymentRead.model_validate(payment_row) if payment_row else None
     )
@@ -1432,7 +1485,7 @@ def _fetch_single_card_invoice(
         closing_date=closing_date,
         due_date=due_date,
         total_amount=total_amount,
-        transaction_count=len(items),
+        transaction_count=len(posted_items),
         committed_amount=committed_amount,
         limit_usage_percent=limit_pct,
         payment=payment,
@@ -1448,6 +1501,7 @@ def get_card_invoices_overview(
 ) -> CardInvoicesOverview:
     """Return monthly invoices across active cards (and inactive cards with activity)."""
     ref = reference_date or date.today()
+    materialize_due_fixed_recurring_entries(conn, reference_date=ref)
     target_month = (
         _format_invoice_month(*_parse_invoice_month(month))
         if month is not None
@@ -1508,6 +1562,7 @@ def get_card_invoices_overview(
             WHERE t.card_id IS NOT NULL
               AND t.payment_method = 'credit_card'
               AND t.kind = 'expense'
+              AND t.status = 'posted'
               AND t.invoice_month IS NOT NULL
               AND fci.id IS NULL
             GROUP BY t.card_id
@@ -1547,7 +1602,8 @@ def get_card_invoices_overview(
         closing_date, due_date = compute_invoice_dates(
             target_month, card.closing_day, card.due_day
         )
-        total_amount = sum((item.amount for item in items), zero)
+        posted_items = [item for item in items if item.status == "posted"]
+        total_amount = sum((item.amount for item in posted_items), zero)
         committed_amount = committed_by_card.get(card.id, zero)
         limit_pct = (
             round(float((committed_amount / card.credit_limit) * 100), 1)
@@ -1583,7 +1639,7 @@ def get_card_invoices_overview(
                 closing_date=closing_date,
                 due_date=due_date,
                 total_amount=total_amount,
-                transaction_count=len(items),
+                transaction_count=len(posted_items),
                 committed_amount=committed_amount,
                 limit_usage_percent=limit_pct,
                 payment=payment,
@@ -1628,6 +1684,7 @@ def pay_card_invoice(
             WHERE card_id = %(card_id)s
               AND payment_method = 'credit_card'
               AND kind = 'expense'
+              AND status = 'posted'
               AND invoice_month = %(invoice_month)s
             """,
             {"card_id": card_id, "invoice_month": normalized_month},
@@ -1705,3 +1762,743 @@ def reopen_card_invoice(
         row = cur.fetchone()
     if row is None:
         raise NotFoundError("Pagamento de fatura não encontrado para esta competência.")
+
+
+_RECURRING_UPDATABLE_FIELDS = (
+    "name",
+    "mode",
+    "expected_amount",
+    "category_id",
+    "payment_method",
+    "card_id",
+    "billing_day",
+    "start_month",
+    "status",
+    "notes",
+)
+
+_RECURRING_SELECT = """
+    SELECT
+        r.id,
+        r.name,
+        r.mode,
+        r.expected_amount,
+        r.currency,
+        r.category_id,
+        c.name AS category_name,
+        c.color AS category_color,
+        r.payment_method,
+        r.card_id,
+        fc.name AS card_name,
+        fc.color AS card_color,
+        r.billing_day,
+        r.start_month,
+        r.end_month,
+        r.status,
+        r.notes,
+        r.created_at,
+        r.updated_at
+    FROM public.financial_recurring_entries r
+    LEFT JOIN public.financial_categories c ON c.id = r.category_id
+    LEFT JOIN public.financial_cards fc ON fc.id = r.card_id
+"""
+
+
+def _iter_competence_months(start_ym: str, end_ym: str) -> list[str]:
+    """Return inclusive chronological list of YYYY-MM strings from start_ym to end_ym."""
+    if start_ym > end_ym:
+        return []
+    sy, sm = _parse_invoice_month(start_ym)
+    ey, em = _parse_invoice_month(end_ym)
+    count = (ey * 12 + (em - 1)) - (sy * 12 + (sm - 1)) + 1
+    return [
+        _format_invoice_month(*_shift_month(sy, sm, offset))
+        for offset in range(count)
+    ]
+
+
+def materialize_due_fixed_recurring_entries(
+    conn: psycopg.Connection,
+    *,
+    reference_date: date | None = None,
+) -> int:
+    """Idempotently auto-create transactions for active fixed subscriptions due up to reference_date."""
+    ref = reference_date or date.today()
+    ref_ym = _format_invoice_month(ref.year, ref.month)
+    floor_ym = _format_invoice_month(*_shift_month(ref.year, ref.month, -24))
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT
+                r.id,
+                r.name,
+                r.expected_amount,
+                r.currency,
+                r.category_id,
+                r.payment_method,
+                r.card_id,
+                fc.closing_day AS card_closing_day,
+                r.billing_day,
+                r.start_month,
+                r.end_month,
+                r.notes
+            FROM public.financial_recurring_entries r
+            LEFT JOIN public.financial_cards fc ON fc.id = r.card_id
+            WHERE r.status = 'active'
+              AND r.mode = 'fixed'
+              AND r.expected_amount IS NOT NULL
+              AND r.start_month <= %(ref_ym)s
+              AND (r.end_month IS NULL OR r.end_month >= %(floor_ym)s)
+            """,
+            {"ref_ym": ref_ym, "floor_ym": floor_ym},
+        )
+        entries = cur.fetchall()
+
+    if not entries:
+        return 0
+
+    entry_ids = [row["id"] for row in entries]
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT recurring_entry_id, recurring_competence_month
+            FROM public.financial_transactions
+            WHERE recurring_entry_id = ANY(%(ids)s)
+              AND recurring_competence_month IS NOT NULL
+            """,
+            {"ids": entry_ids},
+        )
+        existing_pairs = {
+            (r["recurring_entry_id"], r["recurring_competence_month"].strip())
+            for r in cur.fetchall()
+        }
+
+        cur.execute(
+            """
+            SELECT recurring_entry_id, competence_month
+            FROM public.financial_recurring_skips
+            WHERE recurring_entry_id = ANY(%(ids)s)
+            """,
+            {"ids": entry_ids},
+        )
+        skipped_pairs = {
+            (r["recurring_entry_id"], r["competence_month"].strip())
+            for r in cur.fetchall()
+        }
+
+    to_insert: list[dict[str, Any]] = []
+    for entry in entries:
+        start_ym = max(entry["start_month"].strip(), floor_ym)
+        end_ym = (
+            min(entry["end_month"].strip(), ref_ym)
+            if entry["end_month"] is not None
+            else ref_ym
+        )
+        for ym in _iter_competence_months(start_ym, end_ym):
+            key = (entry["id"], ym)
+            if key in existing_pairs or key in skipped_pairs:
+                continue
+            y, m = _parse_invoice_month(ym)
+            due_on = _clamped_month_date(y, m, entry["billing_day"])
+            if due_on > ref:
+                continue
+            inv_month = (
+                compute_invoice_month(due_on, entry["card_closing_day"])
+                if entry["payment_method"] == "credit_card"
+                and entry["card_id"] is not None
+                and entry["card_closing_day"] is not None
+                else None
+            )
+            to_insert.append(
+                {
+                    "category_id": entry["category_id"],
+                    "card_id": entry["card_id"],
+                    "payment_method": entry["payment_method"],
+                    "invoice_month": inv_month,
+                    "amount": entry["expected_amount"],
+                    "currency": entry["currency"],
+                    "description": entry["name"],
+                    "notes": entry["notes"],
+                    "occurred_on": due_on,
+                    "recurring_entry_id": entry["id"],
+                    "recurring_competence_month": ym,
+                }
+            )
+
+    if not to_insert:
+        return 0
+
+    insert_sql = """
+        INSERT INTO public.financial_transactions (
+            category_id, card_id, payment_method, invoice_month,
+            kind, amount, currency, description, notes, occurred_on,
+            source, status, recurring_entry_id, recurring_competence_month
+        )
+        VALUES (
+            %(category_id)s, %(card_id)s, %(payment_method)s, %(invoice_month)s,
+            'expense', %(amount)s, %(currency)s, %(description)s, %(notes)s, %(occurred_on)s,
+            'recurring', 'posted', %(recurring_entry_id)s, %(recurring_competence_month)s
+        )
+        ON CONFLICT (recurring_entry_id, recurring_competence_month)
+        WHERE recurring_entry_id IS NOT NULL AND recurring_competence_month IS NOT NULL
+        DO NOTHING
+    """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany(insert_sql, to_insert)
+
+    return len(to_insert)
+
+
+def get_recurring_entry(conn: psycopg.Connection, entry_id: UUID) -> RecurringEntryRead:
+    """Fetch a single recurring entry by ID."""
+    with conn.cursor() as cur:
+        cur.execute(_RECURRING_SELECT + " WHERE r.id = %(id)s", {"id": entry_id})
+        row = cur.fetchone()
+    if row is None:
+        raise NotFoundError("Conta recorrente ou assinatura não encontrada.")
+    return RecurringEntryRead.model_validate(row)
+
+
+def create_recurring_entry(
+    conn: psycopg.Connection,
+    payload: RecurringEntryCreate,
+    *,
+    reference_date: date | None = None,
+) -> RecurringEntryRead:
+    """Create a fixed subscription or variable recurring bill and materialize if due."""
+    ref = reference_date or date.today()
+    if payload.mode == "fixed" and payload.expected_amount is None:
+        raise BusinessRuleError(
+            "Informe o valor mensal para assinaturas ou contas fixas."
+        )
+
+    _validate_category_compatibility(conn, payload.category_id, "expense")
+    _validate_card_compatibility(conn, payload.payment_method, payload.card_id)
+
+    start_month = (
+        _format_invoice_month(*_parse_invoice_month(payload.start_month))
+        if payload.start_month is not None
+        else _format_invoice_month(ref.year, ref.month)
+    )
+
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO public.financial_recurring_entries (
+                name, mode, expected_amount, currency, category_id,
+                payment_method, card_id, billing_day, start_month, notes
+            )
+            VALUES (
+                %(name)s, %(mode)s, %(expected_amount)s, %(currency)s, %(category_id)s,
+                %(payment_method)s, %(card_id)s, %(billing_day)s, %(start_month)s, %(notes)s
+            )
+            RETURNING id
+            """,
+            {
+                **payload.model_dump(exclude={"start_month"}),
+                "start_month": start_month,
+            },
+        )
+        created = cur.fetchone()
+        assert created is not None
+        entry_id = created["id"]
+
+    materialize_due_fixed_recurring_entries(conn, reference_date=ref)
+    return get_recurring_entry(conn, entry_id)
+
+
+def update_recurring_entry(
+    conn: psycopg.Connection,
+    entry_id: UUID,
+    payload: RecurringEntryUpdate,
+    *,
+    reference_date: date | None = None,
+) -> RecurringEntryRead:
+    """Partially update a recurring bill or subscription."""
+    ref = reference_date or date.today()
+    existing = get_recurring_entry(conn, entry_id)
+
+    effective_mode = payload.mode if "mode" in payload.model_fields_set else existing.mode
+    effective_amount = (
+        payload.expected_amount
+        if "expected_amount" in payload.model_fields_set
+        else existing.expected_amount
+    )
+    if effective_mode == "fixed" and effective_amount is None:
+        raise BusinessRuleError(
+            "Assinaturas ou contas fixas exigem um valor mensal definido."
+        )
+
+    effective_category_id = (
+        payload.category_id
+        if "category_id" in payload.model_fields_set
+        else existing.category_id
+    )
+    _validate_category_compatibility(conn, effective_category_id, "expense")
+
+    effective_payment_method = (
+        payload.payment_method
+        if "payment_method" in payload.model_fields_set and payload.payment_method is not None
+        else existing.payment_method
+    )
+    card_id_explicit = "card_id" in payload.model_fields_set
+    effective_card_id = payload.card_id if card_id_explicit else existing.card_id
+
+    assignments, params = build_update_parts(payload, _RECURRING_UPDATABLE_FIELDS)
+    if effective_payment_method not in CARD_PAYMENT_METHODS:
+        if card_id_explicit and payload.card_id is not None:
+            raise BusinessRuleError(
+                "Cartão/conta só pode ser vinculado a pagamentos no Crédito ou Débito."
+            )
+        if not card_id_explicit and existing.card_id is not None:
+            assignments.append(sql.SQL("card_id = %(card_id)s"))
+            params["card_id"] = None
+    else:
+        _validate_card_compatibility(conn, effective_payment_method, effective_card_id)
+
+    resuming = (
+        "status" in payload.model_fields_set
+        and payload.status == "active"
+        and existing.status != "active"
+    )
+    if resuming and existing.end_month is not None:
+        assignments.append(sql.SQL("end_month = NULL"))
+
+    if not assignments:
+        return existing
+
+    params["id"] = entry_id
+    query = (
+        sql.SQL("UPDATE public.financial_recurring_entries SET ")
+        + sql.SQL(", ").join(assignments)
+        + sql.SQL(" WHERE id = %(id)s")
+    )
+    ref_ym = _format_invoice_month(ref.year, ref.month)
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(query, params)
+        if resuming:
+            cur.execute(
+                """
+                UPDATE public.financial_transactions
+                SET status = 'posted'
+                WHERE recurring_entry_id = %(id)s
+                  AND recurring_competence_month = %(ref_ym)s
+                  AND status = 'paused'
+                """,
+                {"id": entry_id, "ref_ym": ref_ym},
+            )
+
+    materialize_due_fixed_recurring_entries(conn, reference_date=ref)
+    return get_recurring_entry(conn, entry_id)
+
+
+def delete_recurring_entry(conn: psycopg.Connection, entry_id: UUID) -> None:
+    """Delete a recurring entry template while keeping past posted transactions."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM public.financial_recurring_entries WHERE id = %(id)s RETURNING id",
+            {"id": entry_id},
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise NotFoundError("Conta recorrente ou assinatura não encontrada.")
+
+
+def register_recurring_bill_for_month(
+    conn: psycopg.Connection,
+    entry_id: UUID,
+    competence_month: str,
+    payload: RecurringBillRegisterRequest,
+) -> TransactionRead:
+    """Register a variable monthly bill (or anticipate/re-post a fixed subscription) for competence_month."""
+    entry = get_recurring_entry(conn, entry_id)
+    ym = _format_invoice_month(*_parse_invoice_month(competence_month))
+    y, m = _parse_invoice_month(ym)
+
+    amount = payload.amount if payload.amount is not None else entry.expected_amount
+    if amount is None:
+        raise BusinessRuleError("Informe o valor que veio na conta deste mês.")
+
+    occurred_on = payload.occurred_on or _clamped_month_date(y, m, entry.billing_day)
+    notes = payload.notes if payload.notes is not None else entry.notes
+
+    card = (
+        get_card(conn, entry.card_id)
+        if entry.card_id is not None and entry.payment_method in CARD_PAYMENT_METHODS
+        else None
+    )
+    inv_month = (
+        compute_invoice_month(occurred_on, card.closing_day)
+        if entry.payment_method == "credit_card" and card is not None
+        else None
+    )
+
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM public.financial_recurring_skips
+            WHERE recurring_entry_id = %(entry_id)s AND competence_month = %(ym)s
+            """,
+            {"entry_id": entry_id, "ym": ym},
+        )
+        cur.execute(
+            """
+            INSERT INTO public.financial_transactions (
+                category_id, card_id, payment_method, invoice_month,
+                kind, amount, currency, description, notes, occurred_on,
+                source, status, recurring_entry_id, recurring_competence_month
+            )
+            VALUES (
+                %(category_id)s, %(card_id)s, %(payment_method)s, %(invoice_month)s,
+                'expense', %(amount)s, %(currency)s, %(description)s, %(notes)s, %(occurred_on)s,
+                'recurring', 'posted', %(recurring_entry_id)s, %(ym)s
+            )
+            ON CONFLICT (recurring_entry_id, recurring_competence_month)
+            WHERE recurring_entry_id IS NOT NULL AND recurring_competence_month IS NOT NULL
+            DO UPDATE SET
+                amount = EXCLUDED.amount,
+                occurred_on = EXCLUDED.occurred_on,
+                notes = EXCLUDED.notes,
+                invoice_month = EXCLUDED.invoice_month,
+                status = 'posted'
+            RETURNING id
+            """,
+            {
+                "category_id": entry.category_id,
+                "card_id": entry.card_id,
+                "payment_method": entry.payment_method,
+                "invoice_month": inv_month,
+                "amount": amount,
+                "currency": entry.currency,
+                "description": entry.name,
+                "notes": notes,
+                "occurred_on": occurred_on,
+                "recurring_entry_id": entry.id,
+                "ym": ym,
+            },
+        )
+        tx_row = cur.fetchone()
+        assert tx_row is not None
+        tx_id = tx_row["id"]
+
+        if entry.mode == "variable" and entry.expected_amount is None:
+            cur.execute(
+                """
+                UPDATE public.financial_recurring_entries
+                SET expected_amount = %(amount)s
+                WHERE id = %(entry_id)s
+                """,
+                {"amount": amount, "entry_id": entry.id},
+            )
+
+    return get_transaction(conn, tx_id)
+
+
+def skip_recurring_month(
+    conn: psycopg.Connection,
+    entry_id: UUID,
+    competence_month: str,
+) -> None:
+    """Dismiss/skip a recurring entry for a single competence month."""
+    _ = get_recurring_entry(conn, entry_id)
+    ym = _format_invoice_month(*_parse_invoice_month(competence_month))
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM public.financial_transactions
+            WHERE recurring_entry_id = %(entry_id)s
+              AND recurring_competence_month = %(ym)s
+            """,
+            {"entry_id": entry_id, "ym": ym},
+        )
+        cur.execute(
+            """
+            INSERT INTO public.financial_recurring_skips (recurring_entry_id, competence_month)
+            VALUES (%(entry_id)s, %(ym)s)
+            ON CONFLICT (recurring_entry_id, competence_month) DO NOTHING
+            """,
+            {"entry_id": entry_id, "ym": ym},
+        )
+
+
+def apply_transaction_recurring_action(
+    conn: psycopg.Connection,
+    transaction_id: UUID,
+    payload: TransactionRecurringActionRequest,
+) -> TransactionRecurringActionResult:
+    """Execute Google-Calendar-style pause / resume / single-delete / cancel-future on a recurring transaction."""
+    tx = get_transaction(conn, transaction_id)
+    if tx.recurring_entry_id is None:
+        raise BusinessRuleError(
+            "Este lançamento não está vinculado a uma conta recorrente ou assinatura."
+        )
+
+    entry = get_recurring_entry(conn, tx.recurring_entry_id)
+    ym = tx.recurring_competence_month or _format_invoice_month(
+        tx.occurred_on.year, tx.occurred_on.month
+    )
+    action = payload.action
+
+    if action == "pause":
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE public.financial_recurring_entries
+                SET status = 'paused'
+                WHERE id = %(entry_id)s
+                """,
+                {"entry_id": entry.id},
+            )
+            cur.execute(
+                """
+                UPDATE public.financial_transactions
+                SET status = 'paused'
+                WHERE id = %(tx_id)s
+                """,
+                {"tx_id": tx.id},
+            )
+        return TransactionRecurringActionResult(
+            action="pause",
+            transaction=get_transaction(conn, tx.id),
+            recurring_entry_status="paused",
+        )
+
+    if action == "resume":
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE public.financial_recurring_entries
+                SET status = 'active',
+                    end_month = NULL
+                WHERE id = %(entry_id)s
+                """,
+                {"entry_id": entry.id},
+            )
+            cur.execute(
+                """
+                UPDATE public.financial_transactions
+                SET status = 'posted'
+                WHERE id = %(tx_id)s
+                """,
+                {"tx_id": tx.id},
+            )
+        return TransactionRecurringActionResult(
+            action="resume",
+            transaction=get_transaction(conn, tx.id),
+            recurring_entry_status="active",
+        )
+
+    if action == "delete_single":
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO public.financial_recurring_skips (recurring_entry_id, competence_month)
+                VALUES (%(entry_id)s, %(ym)s)
+                ON CONFLICT (recurring_entry_id, competence_month) DO NOTHING
+                """,
+                {"entry_id": entry.id, "ym": ym},
+            )
+            cur.execute(
+                "DELETE FROM public.financial_transactions WHERE id = %(tx_id)s",
+                {"tx_id": tx.id},
+            )
+        return TransactionRecurringActionResult(
+            action="delete_single",
+            transaction=None,
+            recurring_entry_status=entry.status,
+        )
+
+    # action == "cancel_future"
+    y, m = _parse_invoice_month(ym)
+    prev_ym = _format_invoice_month(*_shift_month(y, m, -1))
+    end_month: str | None = max(prev_ym, entry.start_month)
+    next_status: RecurringEntryStatus = "cancelled"
+
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO public.financial_recurring_skips (recurring_entry_id, competence_month)
+            VALUES (%(entry_id)s, %(ym)s)
+            ON CONFLICT (recurring_entry_id, competence_month) DO NOTHING
+            """,
+            {"entry_id": entry.id, "ym": ym},
+        )
+        cur.execute(
+            """
+            DELETE FROM public.financial_transactions
+            WHERE id = %(tx_id)s
+               OR (
+                   recurring_entry_id = %(entry_id)s
+                   AND (
+                       (recurring_competence_month IS NOT NULL AND recurring_competence_month >= %(ym)s)
+                       OR (recurring_competence_month IS NULL AND occurred_on >= %(occurred_on)s)
+                   )
+               )
+            """,
+            {
+                "tx_id": tx.id,
+                "entry_id": entry.id,
+                "ym": ym,
+                "occurred_on": tx.occurred_on,
+            },
+        )
+        cur.execute(
+            """
+            UPDATE public.financial_recurring_entries
+            SET status = %(status)s,
+                end_month = %(end_month)s
+            WHERE id = %(entry_id)s
+            """,
+            {"status": next_status, "end_month": end_month, "entry_id": entry.id},
+        )
+
+    return TransactionRecurringActionResult(
+        action="cancel_future",
+        transaction=None,
+        recurring_entry_status=next_status,
+    )
+
+
+def get_recurring_overview(
+    conn: psycopg.Connection,
+    *,
+    month: str | None = None,
+    reference_date: date | None = None,
+    include_cancelled: bool = False,
+) -> RecurringOverview:
+    """Return monthly status for all recurring entries and variable bill reminders."""
+    ref = reference_date or date.today()
+    materialize_due_fixed_recurring_entries(conn, reference_date=ref)
+
+    target_month = (
+        _format_invoice_month(*_parse_invoice_month(month))
+        if month is not None
+        else _format_invoice_month(ref.year, ref.month)
+    )
+    target_year, target_m = _parse_invoice_month(target_month)
+    zero = Decimal("0.00")
+
+    query = _RECURRING_SELECT
+    if not include_cancelled:
+        query += " WHERE r.status <> 'cancelled'"
+    query += """
+        ORDER BY
+            CASE r.status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END,
+            r.billing_day ASC,
+            lower(r.name) ASC
+    """
+
+    with conn.cursor() as cur:
+        cur.execute(query)
+        entry_rows = cur.fetchall()
+
+        cur.execute(
+            _TRANSACTION_SELECT
+            + """
+            WHERE t.recurring_entry_id IS NOT NULL
+              AND t.recurring_competence_month = %(ym)s
+            """,
+            {"ym": target_month},
+        )
+        tx_rows = cur.fetchall()
+
+        cur.execute(
+            """
+            SELECT recurring_entry_id
+            FROM public.financial_recurring_skips
+            WHERE competence_month = %(ym)s
+            """,
+            {"ym": target_month},
+        )
+        skipped_ids = {r["recurring_entry_id"] for r in cur.fetchall()}
+
+    tx_by_entry = {
+        row["recurring_entry_id"]: TransactionRead.model_validate(row)
+        for row in tx_rows
+    }
+
+    items: list[RecurringMonthItem] = []
+    fixed_posted_total = zero
+    fixed_scheduled_total = zero
+    variable_posted_total = zero
+    variable_estimated_pending_total = zero
+    pending_variable_count = 0
+    overdue_variable_count = 0
+    paused_count = 0
+    active_entries_count = 0
+
+    for row in entry_rows:
+        entry = RecurringEntryRead.model_validate(row)
+        tx = tx_by_entry.get(entry.id)
+        due_date = _clamped_month_date(target_year, target_m, entry.billing_day)
+
+        if entry.status == "active":
+            active_entries_count += 1
+
+        in_range = entry.start_month <= target_month and (
+            entry.end_month is None or entry.end_month >= target_month
+        )
+
+        month_status: RecurringMonthItemStatus
+        is_overdue = False
+
+        if tx is not None:
+            if tx.status == "paused":
+                month_status = "paused"
+                paused_count += 1
+            else:
+                month_status = "posted"
+                if entry.mode == "fixed":
+                    fixed_posted_total += tx.amount
+                else:
+                    variable_posted_total += tx.amount
+        elif not in_range or entry.status == "cancelled":
+            if not in_range and tx is None and entry.start_month > target_month:
+                month_status = "inactive"
+            else:
+                continue
+        elif entry.status == "paused":
+            month_status = "paused"
+            paused_count += 1
+        elif entry.id in skipped_ids:
+            month_status = "skipped"
+        elif entry.mode == "fixed":
+            month_status = "scheduled"
+            if entry.expected_amount is not None:
+                fixed_scheduled_total += entry.expected_amount
+        else:
+            month_status = "pending_value"
+            pending_variable_count += 1
+            if entry.expected_amount is not None:
+                variable_estimated_pending_total += entry.expected_amount
+            if ref > due_date:
+                is_overdue = True
+                overdue_variable_count += 1
+
+        items.append(
+            RecurringMonthItem(
+                entry=entry,
+                competence_month=target_month,
+                due_date=due_date,
+                month_status=month_status,
+                is_overdue=is_overdue,
+                transaction=tx,
+            )
+        )
+
+    return RecurringOverview(
+        month=target_month,
+        reference_date=ref,
+        summary=RecurringMonthSummary(
+            fixed_posted_total=fixed_posted_total,
+            fixed_scheduled_total=fixed_scheduled_total,
+            variable_posted_total=variable_posted_total,
+            variable_estimated_pending_total=variable_estimated_pending_total,
+            pending_variable_count=pending_variable_count,
+            overdue_variable_count=overdue_variable_count,
+            paused_count=paused_count,
+            active_entries_count=active_entries_count,
+        ),
+        items=items,
+    )

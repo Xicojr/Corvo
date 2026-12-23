@@ -48,13 +48,17 @@ def client(db_conn: psycopg.Connection) -> TestClient:
 
 def test_category_crud_and_uniqueness(client: TestClient) -> None:
     """Create, list, update, enforce uniqueness, and delete categories."""
+    suffix = uuid4().hex[:8]
+    base_name = f"Alimentação Teste {suffix}"
+    updated_name = f"Mercado Teste {suffix}"
+
     res = client.post(
         "/finance/categories",
-        json={"name": "  Alimentação ", "kind": "expense", "color": "#2e7d32"},
+        json={"name": f"  {base_name} ", "kind": "expense", "color": "#2e7d32"},
     )
     assert res.status_code == 201
     created = res.json()
-    assert created["name"] == "Alimentação"
+    assert created["name"] == base_name
     assert created["kind"] == "expense"
     assert created["color"] == "#2E7D32"
     cat_id = created["id"]
@@ -62,29 +66,32 @@ def test_category_crud_and_uniqueness(client: TestClient) -> None:
     # Case-insensitive duplicate in the same kind must fail with 409
     dup = client.post(
         "/finance/categories",
-        json={"name": "alimentação", "kind": "expense"},
+        json={"name": base_name.lower(), "kind": "expense"},
     )
     assert dup.status_code == 409
 
     # Same name in a different kind is allowed
     income_cat = client.post(
         "/finance/categories",
-        json={"name": "Alimentação", "kind": "income"},
+        json={"name": base_name, "kind": "income"},
     )
     assert income_cat.status_code == 201
+    income_cat_id = income_cat.json()["id"]
 
     # Filter by kind
     listed = client.get("/finance/categories", params={"kind": "expense"})
     assert listed.status_code == 200
-    assert [item["id"] for item in listed.json()] == [cat_id]
+    listed_ids = {item["id"] for item in listed.json()}
+    assert cat_id in listed_ids
+    assert income_cat_id not in listed_ids
 
     # Partial update clearing color
     updated = client.patch(
         f"/finance/categories/{cat_id}",
-        json={"name": "Mercado", "color": None},
+        json={"name": updated_name, "color": None},
     )
     assert updated.status_code == 200
-    assert updated.json()["name"] == "Mercado"
+    assert updated.json()["name"] == updated_name
     assert updated.json()["color"] is None
 
     # Delete and verify 404 afterwards
@@ -96,13 +103,17 @@ def test_category_crud_and_uniqueness(client: TestClient) -> None:
 
 def test_transaction_crud_filters_and_business_rules(client: TestClient) -> None:
     """Verify transaction CRUD, category compatibility, filtering, and null clearing."""
+    suffix = uuid4().hex[:8]
+    expense_name = f"Transporte Teste {suffix}"
+    income_name = f"Salário Teste {suffix}"
+
     expense_cat = client.post(
         "/finance/categories",
-        json={"name": "Transporte", "kind": "expense"},
+        json={"name": expense_name, "kind": "expense"},
     ).json()
     income_cat = client.post(
         "/finance/categories",
-        json={"name": "Salário", "kind": "income"},
+        json={"name": income_name, "kind": "income"},
     ).json()
 
     # Incompatible category kind -> 422
@@ -158,7 +169,7 @@ def test_transaction_crud_filters_and_business_rules(client: TestClient) -> None
     assert created.status_code == 201
     tx = created.json()
     tx_id = tx["id"]
-    assert tx["category_name"] == "Transporte"
+    assert tx["category_name"] == expense_name
     assert tx["amount"] == "42.90"
     assert tx["currency"] == "BRL"
     assert tx["source"] == "manual"
@@ -171,7 +182,7 @@ def test_transaction_crud_filters_and_business_rules(client: TestClient) -> None
     assert conflict_cat.status_code == 409
 
     # Create second transaction on another date
-    client.post(
+    income_tx = client.post(
         "/finance/transactions",
         json={
             "category_id": income_cat["id"],
@@ -180,7 +191,7 @@ def test_transaction_crud_filters_and_business_rules(client: TestClient) -> None
             "description": "Salário mensal",
             "occurred_on": "2026-12-01",
         },
-    )
+    ).json()
 
     # Filter by kind and date window
     filtered = client.get(
@@ -192,7 +203,9 @@ def test_transaction_crud_filters_and_business_rules(client: TestClient) -> None
         },
     )
     assert filtered.status_code == 200
-    assert [item["id"] for item in filtered.json()] == [tx_id]
+    filtered_ids = {item["id"] for item in filtered.json()}
+    assert tx_id in filtered_ids
+    assert income_tx["id"] not in filtered_ids
 
     # Invalid date range -> 422
     invalid_range = client.get(
@@ -895,3 +908,268 @@ def test_installments_and_card_invoice_lifecycle_no_duplication(
         client.delete(f"/finance/cards/{card['id']}/invoices/2026-12/pay").status_code
         == 404
     )
+
+
+def test_recurring_fixed_subscription_auto_post_invoice_and_pause_exclusion(
+    client: TestClient,
+) -> None:
+    """Auto-materialize fixed subscription onto card invoice and exclude paused from sums."""
+    nubank = client.post(
+        "/finance/cards",
+        json={
+            "name": "Nubank Assinaturas Teste",
+            "color": "#820AD1",
+            "closing_day": 20,
+            "due_day": 27,
+            "credit_limit": "1000.00",
+        },
+    ).json()
+
+    # Reject sensitive extra fields
+    bad_rec = client.post(
+        "/finance/recurring",
+        json={
+            "name": "Spotify",
+            "mode": "fixed",
+            "expected_amount": "21.90",
+            "billing_day": 10,
+            "card_number": "4111111111111111",
+        },
+    )
+    assert bad_rec.status_code == 422
+
+    # Fixed mode requires expected_amount
+    missing_amt = client.post(
+        "/finance/recurring",
+        json={"name": "Netflix Sem Valor", "mode": "fixed", "billing_day": 10},
+    )
+    assert missing_amt.status_code == 422
+
+    summary_before = client.get(
+        "/finance/summary",
+        params={
+            "start_date": "2026-12-01",
+            "end_date": "2026-12-31",
+            "reference_date": "2026-12-05",
+        },
+    ).json()
+
+    # Create fixed subscription starting 2026-12 with billing_day=10, while ref is 2026-12-05 (not yet due)
+    created = client.post(
+        "/finance/recurring",
+        params={"reference_date": "2026-12-05"},
+        json={
+            "name": "Spotify Duo Teste",
+            "mode": "fixed",
+            "expected_amount": "27.90",
+            "payment_method": "credit_card",
+            "card_id": nubank["id"],
+            "billing_day": 10,
+            "start_month": "2026-12",
+        },
+    )
+    assert created.status_code == 201
+    entry = created.json()
+
+    # On Dec 5 (before billing_day=10), it is 'scheduled', not posted yet
+    early_view = client.get(
+        "/finance/recurring",
+        params={"month": "2026-12", "reference_date": "2026-12-05"},
+    ).json()
+    early_item = next(
+        i for i in early_view["items"] if i["entry"]["id"] == entry["id"]
+    )
+    assert early_item["month_status"] == "scheduled"
+    assert early_item["transaction"] is None
+
+    # On Dec 12 (>= billing_day=10), GET /finance/invoices auto-materializes it onto Nubank 2026-12 invoice!
+    inv_view = client.get(
+        "/finance/invoices",
+        params={"month": "2026-12", "reference_date": "2026-12-12"},
+    ).json()
+    nu_inv = next(i for i in inv_view["invoices"] if i["card"]["id"] == nubank["id"])
+    assert nu_inv["total_amount"] == "27.90"
+    assert nu_inv["committed_amount"] == "27.90"
+    assert len(nu_inv["items"]) == 1
+    tx = nu_inv["items"][0]
+    assert tx["recurring_entry_id"] == entry["id"]
+    assert tx["status"] == "posted"
+    assert tx["source"] == "recurring"
+
+    summary_posted = client.get(
+        "/finance/summary",
+        params={
+            "start_date": "2026-12-01",
+            "end_date": "2026-12-31",
+            "reference_date": "2026-12-12",
+        },
+    ).json()
+    assert Decimal(summary_posted["total_expense"]) - Decimal(
+        summary_before["total_expense"]
+    ) == Decimal("27.90")
+
+    # Option (a): Pause via Google-Calendar-style recurring action
+    paused_res = client.post(
+        f"/finance/transactions/{tx['id']}/recurring-action",
+        json={"action": "pause"},
+    )
+    assert paused_res.status_code == 200
+    assert paused_res.json()["recurring_entry_status"] == "paused"
+    assert paused_res.json()["transaction"]["status"] == "paused"
+
+    # Transaction remains visible in list AND invoice items, but EXCLUDED from summary & invoice total!
+    tx_list = client.get(
+        "/finance/transactions",
+        params={"card_id": nubank["id"], "reference_date": "2026-12-12"},
+    ).json()
+    paused_tx = next(t for t in tx_list if t["id"] == tx["id"])
+    assert paused_tx["status"] == "paused"
+
+    inv_after_pause = client.get(
+        "/finance/invoices",
+        params={"month": "2026-12", "reference_date": "2026-12-12"},
+    ).json()
+    nu_inv_paused = next(
+        i for i in inv_after_pause["invoices"] if i["card"]["id"] == nubank["id"]
+    )
+    assert nu_inv_paused["total_amount"] == "0.00"
+    assert nu_inv_paused["committed_amount"] == "0.00"
+    assert nu_inv_paused["transaction_count"] == 0
+    assert len(nu_inv_paused["items"]) == 1
+    assert nu_inv_paused["items"][0]["status"] == "paused"
+
+    summary_after_pause = client.get(
+        "/finance/summary",
+        params={
+            "start_date": "2026-12-01",
+            "end_date": "2026-12-31",
+            "reference_date": "2026-12-12",
+        },
+    ).json()
+    assert Decimal(summary_after_pause["total_expense"]) == Decimal(
+        summary_before["total_expense"]
+    )
+
+    # Next month (2027-01) does NOT auto-generate while subscription is paused
+    jan_view = client.get(
+        "/finance/recurring",
+        params={"month": "2027-01", "reference_date": "2027-01-15"},
+    ).json()
+    jan_item = next(i for i in jan_view["items"] if i["entry"]["id"] == entry["id"])
+    assert jan_item["month_status"] == "paused"
+    assert jan_item["transaction"] is None
+
+
+def test_recurring_variable_bills_single_delete_and_cancel_future(
+    client: TestClient,
+) -> None:
+    """Verify variable household bill reminder/registration, single-month delete, and cancel_future."""
+    # 1. Variable household bill (Conta de Luz) without initial expected_amount
+    luz = client.post(
+        "/finance/recurring",
+        params={"reference_date": "2026-12-15"},
+        json={
+            "name": "Conta de Luz Teste",
+            "mode": "variable",
+            "payment_method": "pix",
+            "billing_day": 10,
+            "start_month": "2026-12",
+        },
+    ).json()
+
+    rec_dec = client.get(
+        "/finance/recurring",
+        params={"month": "2026-12", "reference_date": "2026-12-15"},
+    ).json()
+    luz_item = next(i for i in rec_dec["items"] if i["entry"]["id"] == luz["id"])
+    assert luz_item["month_status"] == "pending_value"
+    assert luz_item["is_overdue"] is True
+
+    # Registering without amount when expected_amount is None fails with 422
+    assert (
+        client.post(
+            f"/finance/recurring/{luz['id']}/months/2026-12/register",
+            json={},
+        ).status_code
+        == 422
+    )
+
+    # Register exact bill value for 2026-12
+    reg = client.post(
+        f"/finance/recurring/{luz['id']}/months/2026-12/register",
+        json={"amount": "184.50", "occurred_on": "2026-12-10"},
+    )
+    assert reg.status_code == 200
+    luz_tx = reg.json()
+    assert luz_tx["amount"] == "184.50"
+    assert luz_tx["recurring_entry_id"] == luz["id"]
+    assert luz_tx["status"] == "posted"
+
+    # Option (b): Delete ONLY this month's transaction -> does NOT respawn in 2026-12, stays active for 2027-01
+    net = client.post(
+        "/finance/recurring",
+        params={"reference_date": "2026-12-20"},
+        json={
+            "name": "Fibra Casa Teste",
+            "mode": "fixed",
+            "expected_amount": "119.90",
+            "payment_method": "boleto",
+            "billing_day": 15,
+            "start_month": "2026-12",
+        },
+    ).json()
+    dec_after_net = client.get(
+        "/finance/recurring",
+        params={"month": "2026-12", "reference_date": "2026-12-20"},
+    ).json()
+    net_dec_tx = next(
+        i["transaction"]
+        for i in dec_after_net["items"]
+        if i["entry"]["id"] == net["id"]
+    )
+    assert net_dec_tx is not None
+
+    del_single = client.post(
+        f"/finance/transactions/{net_dec_tx['id']}/recurring-action",
+        json={"action": "delete_single"},
+    )
+    assert del_single.status_code == 200
+
+    # Re-querying 2026-12 shows 'skipped' (no zombie recreation!)
+    dec_recheck = client.get(
+        "/finance/recurring",
+        params={"month": "2026-12", "reference_date": "2026-12-25"},
+    ).json()
+    net_dec_item = next(
+        i for i in dec_recheck["items"] if i["entry"]["id"] == net["id"]
+    )
+    assert net_dec_item["month_status"] == "skipped"
+    assert net_dec_item["transaction"] is None
+
+    # Querying 2027-01 on 2027-01-16 auto-creates January normally!
+    jan_check = client.get(
+        "/finance/recurring",
+        params={"month": "2027-01", "reference_date": "2027-01-16"},
+    ).json()
+    net_jan_tx = next(
+        i["transaction"]
+        for i in jan_check["items"]
+        if i["entry"]["id"] == net["id"]
+    )
+    assert net_jan_tx is not None
+    assert net_jan_tx["amount"] == "119.90"
+
+    # Option (c): Cancel future from January transaction -> deletes Jan tx and cancels series
+    cancel_res = client.post(
+        f"/finance/transactions/{net_jan_tx['id']}/recurring-action",
+        json={"action": "cancel_future"},
+    )
+    assert cancel_res.status_code == 200
+    assert cancel_res.json()["recurring_entry_status"] == "cancelled"
+
+    # February 2027 will NOT auto-generate because series is cancelled
+    feb_check = client.get(
+        "/finance/recurring",
+        params={"month": "2027-02", "reference_date": "2027-02-20"},
+    ).json()
+    assert all(i["entry"]["id"] != net["id"] for i in feb_check["items"])

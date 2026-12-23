@@ -75,7 +75,22 @@ export function formatPaymentMethodLabel(
   return base;
 }
 
-export type TransactionSource = "manual" | "natural_language";
+export type TransactionSource = "manual" | "natural_language" | "recurring";
+export type TransactionStatus = "posted" | "paused";
+export type RecurringMode = "fixed" | "variable";
+export type RecurringEntryStatus = "active" | "paused" | "cancelled";
+export type RecurringMonthItemStatus =
+  | "posted"
+  | "paused"
+  | "scheduled"
+  | "pending_value"
+  | "skipped"
+  | "inactive";
+export type RecurringDeleteAction =
+  | "pause"
+  | "resume"
+  | "delete_single"
+  | "cancel_future";
 
 export interface FinancialCard {
   id: string;
@@ -141,6 +156,11 @@ export interface Transaction {
   notes: string | null;
   occurred_on: string;
   source: TransactionSource;
+  status?: TransactionStatus;
+  recurring_entry_id?: string | null;
+  recurring_entry_name?: string | null;
+  recurring_entry_mode?: RecurringMode | null;
+  recurring_competence_month?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -395,4 +415,91 @@ export interface CardInvoicesOverview {
   reference_date: string;
   summary: InvoicesSummary;
   invoices: CardInvoice[];
+}
+
+export interface RecurringEntry {
+  id: string;
+  name: string;
+  mode: RecurringMode;
+  expected_amount: string | number | null;
+  currency: string;
+  category_id: string | null;
+  category_name: string | null;
+  category_color: string | null;
+  payment_method: PaymentMethod;
+  card_id: string | null;
+  card_name: string | null;
+  card_color: string | null;
+  billing_day: number;
+  start_month: string;
+  end_month: string | null;
+  status: RecurringEntryStatus;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RecurringEntryCreate {
+  name: string;
+  mode: RecurringMode;
+  expected_amount?: number | null;
+  currency?: string;
+  category_id?: string | null;
+  payment_method?: PaymentMethod;
+  card_id?: string | null;
+  billing_day: number;
+  start_month?: string;
+  notes?: string | null;
+}
+
+export interface RecurringEntryUpdate {
+  name?: string;
+  mode?: RecurringMode;
+  expected_amount?: number | null;
+  category_id?: string | null;
+  payment_method?: PaymentMethod;
+  card_id?: string | null;
+  billing_day?: number;
+  start_month?: string;
+  status?: RecurringEntryStatus;
+  notes?: string | null;
+}
+
+export interface RecurringMonthItem {
+  entry: RecurringEntry;
+  competence_month: string;
+  due_date: string;
+  month_status: RecurringMonthItemStatus;
+  is_overdue: boolean;
+  transaction: Transaction | null;
+}
+
+export interface RecurringMonthSummary {
+  fixed_posted_total: string | number;
+  fixed_scheduled_total: string | number;
+  variable_posted_total: string | number;
+  variable_estimated_pending_total: string | number;
+  pending_variable_count: number;
+  overdue_variable_count: number;
+  paused_count: number;
+  active_entries_count: number;
+}
+
+export interface RecurringOverview {
+  month: string;
+  reference_date: string;
+  summary: RecurringMonthSummary;
+  items: RecurringMonthItem[];
+}
+
+export interface RecurringBillRegisterPayload {
+  amount?: number;
+  occurred_on?: string;
+  notes?: string | null;
+}
+
+export interface TransactionRecurringActionResult {
+  action: RecurringDeleteAction;
+  transaction: Transaction | null;
+  recurring_entry_status: RecurringEntryStatus | null;
 }

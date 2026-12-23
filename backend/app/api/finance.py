@@ -23,8 +23,15 @@ from app.schemas.finance import (
     FinancialKind,
     FinancialSummary,
     PaymentMethod,
+    RecurringBillRegisterRequest,
+    RecurringEntryCreate,
+    RecurringEntryRead,
+    RecurringEntryUpdate,
+    RecurringOverview,
     TransactionCreate,
     TransactionRead,
+    TransactionRecurringActionRequest,
+    TransactionRecurringActionResult,
     TransactionUpdate,
     WishlistImportance,
     WishlistItemCreate,
@@ -185,6 +192,7 @@ def list_transactions(
     invoice_month: str | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
+    reference_date: date | None = None,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> list[TransactionRead]:
@@ -198,6 +206,7 @@ def list_transactions(
         invoice_month=invoice_month,
         start_date=start_date,
         end_date=end_date,
+        reference_date=reference_date,
         limit=limit,
         offset=offset,
     )
@@ -238,6 +247,22 @@ def delete_transaction(transaction_id: UUID, conn: DbConn) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.post(
+    "/transactions/{transaction_id}/recurring-action",
+    response_model=TransactionRecurringActionResult,
+    summary="Pausa, reativa, exclui só este mês ou encerra recorrência de um lançamento",
+)
+def apply_transaction_recurring_action(
+    transaction_id: UUID,
+    payload: TransactionRecurringActionRequest,
+    conn: DbConn,
+) -> TransactionRecurringActionResult:
+    """Apply Google-Calendar-style recurring action on a linked transaction."""
+    return finance_repo.apply_transaction_recurring_action(
+        conn, transaction_id, payload
+    )
+
+
 @router.get(
     "/summary",
     response_model=FinancialSummary,
@@ -247,12 +272,14 @@ def get_summary(
     conn: DbConn,
     start_date: date | None = None,
     end_date: date | None = None,
+    reference_date: date | None = None,
 ) -> FinancialSummary:
     """Return total income, total expense, balance, and count for a period."""
     return finance_repo.get_financial_summary(
         conn,
         start_date=start_date,
         end_date=end_date,
+        reference_date=reference_date,
     )
 
 
@@ -326,6 +353,116 @@ def reopen_card_invoice(
 ) -> Response:
     """Undo settlement and reopen a card invoice."""
     finance_repo.reopen_card_invoice(conn, card_id, invoice_month)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/recurring",
+    response_model=RecurringOverview,
+    summary="Visão mensal de contas recorrentes (variáveis) e assinaturas (fixas)",
+)
+def get_recurring_overview(
+    conn: DbConn,
+    month: str | None = None,
+    reference_date: date | None = None,
+    include_cancelled: bool = False,
+) -> RecurringOverview:
+    """Auto-materialize due fixed subscriptions and return monthly recurring overview."""
+    return finance_repo.get_recurring_overview(
+        conn,
+        month=month,
+        reference_date=reference_date,
+        include_cancelled=include_cancelled,
+    )
+
+
+@router.post(
+    "/recurring",
+    response_model=RecurringEntryRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Cadastra uma assinatura fixa ou conta variável recorrente",
+)
+def create_recurring_entry(
+    payload: RecurringEntryCreate,
+    conn: DbConn,
+    reference_date: date | None = None,
+) -> RecurringEntryRead:
+    """Create a recurring entry and auto-post if fixed and already due."""
+    return finance_repo.create_recurring_entry(
+        conn, payload, reference_date=reference_date
+    )
+
+
+@router.get(
+    "/recurring/{entry_id}",
+    response_model=RecurringEntryRead,
+    summary="Obtém uma conta recorrente ou assinatura",
+)
+def get_recurring_entry(entry_id: UUID, conn: DbConn) -> RecurringEntryRead:
+    """Return a single recurring entry by ID."""
+    return finance_repo.get_recurring_entry(conn, entry_id)
+
+
+@router.patch(
+    "/recurring/{entry_id}",
+    response_model=RecurringEntryRead,
+    summary="Atualiza uma conta recorrente ou assinatura",
+)
+def update_recurring_entry(
+    entry_id: UUID,
+    payload: RecurringEntryUpdate,
+    conn: DbConn,
+    reference_date: date | None = None,
+) -> RecurringEntryRead:
+    """Partially update a recurring entry."""
+    return finance_repo.update_recurring_entry(
+        conn, entry_id, payload, reference_date=reference_date
+    )
+
+
+@router.delete(
+    "/recurring/{entry_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove uma conta recorrente ou assinatura (mantém lançamentos passados)",
+)
+def delete_recurring_entry(entry_id: UUID, conn: DbConn) -> Response:
+    """Delete a recurring entry template."""
+    finance_repo.delete_recurring_entry(conn, entry_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/recurring/{entry_id}/months/{competence_month}/register",
+    response_model=TransactionRead,
+    summary="Registra o valor da conta variável (ou antecipa assinatura) no mês",
+)
+def register_recurring_bill_for_month(
+    entry_id: UUID,
+    competence_month: str,
+    conn: DbConn,
+    payload: RecurringBillRegisterRequest | None = None,
+) -> TransactionRead:
+    """Create or update the monthly expense transaction for a recurring entry."""
+    return finance_repo.register_recurring_bill_for_month(
+        conn,
+        entry_id,
+        competence_month,
+        payload or RecurringBillRegisterRequest(),
+    )
+
+
+@router.post(
+    "/recurring/{entry_id}/months/{competence_month}/skip",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Dispensa/pula uma conta recorrente apenas na competência informada",
+)
+def skip_recurring_month(
+    entry_id: UUID,
+    competence_month: str,
+    conn: DbConn,
+) -> Response:
+    """Skip a single competence month for a recurring entry."""
+    finance_repo.skip_recurring_month(conn, entry_id, competence_month)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

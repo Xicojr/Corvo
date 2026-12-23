@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Search, Trash2 } from "lucide-react";
+import { Repeat, Search, Trash2 } from "lucide-react";
 
 import {
   formatCurrencyBRL,
@@ -185,13 +185,17 @@ export function TransactionList({
         <ul className="divide-hairline divide-y">
           {visibleTransactions.map((tx) => {
             const isIncome = tx.kind === "income";
+            const isPaused = tx.status === "paused";
+            const isRecurring = Boolean(tx.recurring_entry_id);
             const amountPrefix = isIncome ? "+" : "-";
             const isConfirming = confirmingId === tx.id;
 
             return (
               <li
                 key={tx.id}
-                className="hover:bg-hover -mx-2 flex flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-3 transition-colors"
+                className={`hover:bg-hover -mx-2 flex flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-3 transition-colors ${
+                  isPaused ? "opacity-75" : ""
+                }`}
               >
                 <div className="flex min-w-0 flex-1 items-baseline gap-3">
                   <span className="w-11 shrink-0 font-mono text-xs text-slate-500 tabular-nums">
@@ -199,9 +203,26 @@ export function TransactionList({
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-medium text-slate-100">
+                      <p
+                        className={`truncate text-sm font-medium ${
+                          isPaused
+                            ? "text-slate-400 line-through"
+                            : "text-slate-100"
+                        }`}
+                      >
                         {tx.description}
                       </p>
+                      {isPaused && (
+                        <span className="rounded-md border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-amber-400">
+                          Pausada
+                        </span>
+                      )}
+                      {isRecurring && !isPaused && (
+                        <span className="border-edge bg-well inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                          <Repeat className="h-2.5 w-2.5 text-slate-400" />
+                          Recorrente
+                        </span>
+                      )}
                       {tx.category_name && (
                         <span className="border-tag-edge bg-tag text-tag-fg rounded-md border px-1.5 py-0.5 text-[10px]">
                           {tx.category_name}
@@ -244,10 +265,14 @@ export function TransactionList({
                 <div className="flex shrink-0 items-center gap-2.5">
                   <span
                     className={`font-mono text-sm font-semibold whitespace-nowrap tabular-nums ${
-                      isIncome ? "text-emerald-400" : "text-rose-400"
+                      isPaused
+                        ? "text-slate-500 line-through"
+                        : isIncome
+                          ? "text-emerald-400"
+                          : "text-rose-400"
                     }`}
                   >
-                    {amountPrefix}
+                    {isPaused ? "" : amountPrefix}
                     {formatCurrencyBRL(tx.amount)}
                   </span>
 
@@ -276,9 +301,19 @@ export function TransactionList({
                     <button
                       type="button"
                       disabled={deletingId === tx.id}
-                      onClick={() => setConfirmingId(tx.id)}
+                      onClick={() => {
+                        if (isRecurring) {
+                          onDelete(tx);
+                        } else {
+                          setConfirmingId(tx.id);
+                        }
+                      }}
                       aria-label={`Remover lançamento ${tx.description}`}
-                      title="Remover lançamento"
+                      title={
+                        isRecurring
+                          ? "Opções da assinatura/recorrência"
+                          : "Remover lançamento"
+                      }
                       className="rounded-md p-1.5 text-slate-500 transition-colors hover:bg-rose-500/15 hover:text-rose-400 disabled:opacity-40"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
