@@ -1,7 +1,11 @@
 import { useMemo, useState } from "react";
 import { Search, Trash2 } from "lucide-react";
 
-import { formatCurrencyBRL, formatDateBR } from "../lib/formatters";
+import {
+  formatCurrencyBRL,
+  formatDateBR,
+  formatInvoiceMonthShortBR,
+} from "../lib/formatters";
 import {
   formatPaymentMethodLabel,
   PAYMENT_METHOD_META,
@@ -217,6 +221,17 @@ export function TransactionList({
                           tx.card_name,
                         )}
                       </span>
+                      {tx.installment_number && tx.installment_total && (
+                        <span className="border-edge bg-well rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-300 tabular-nums">
+                          {tx.installment_number}/{tx.installment_total}
+                        </span>
+                      )}
+                      {tx.payment_method === "credit_card" &&
+                        tx.invoice_month && (
+                          <span className="border-hairline bg-well rounded-md border px-1.5 py-0.5 font-mono text-[10px] text-slate-400 tabular-nums">
+                            Fat. {formatInvoiceMonthShortBR(tx.invoice_month)}
+                          </span>
+                        )}
                     </div>
                     {tx.notes && (
                       <p className="mt-0.5 truncate text-xs text-slate-500">

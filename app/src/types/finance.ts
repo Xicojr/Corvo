@@ -130,6 +130,10 @@ export interface Transaction {
   card_name: string | null;
   card_color: string | null;
   payment_method: PaymentMethod;
+  invoice_month: string | null;
+  installment_group_id: string | null;
+  installment_number: number | null;
+  installment_total: number | null;
   kind: FinancialKind;
   amount: string | number;
   currency: string;
@@ -145,6 +149,7 @@ export interface TransactionCreate {
   category_id: string | null;
   card_id?: string | null;
   payment_method?: PaymentMethod;
+  installments?: number;
   kind: FinancialKind;
   amount: number;
   currency?: string;
@@ -318,4 +323,76 @@ export interface WishlistSummary {
   priority_planned_amount: string | number;
   target_reached_count: number;
   tracked_count: number;
+}
+
+export type InvoiceStatus = "open" | "closed" | "paid" | "overdue";
+
+export const INVOICE_STATUS_META: Record<
+  InvoiceStatus,
+  { label: string; badgeClass: string }
+> = {
+  open: {
+    label: "Aberta",
+    badgeClass: "border-sky-500/35 bg-sky-500/12 text-sky-400",
+  },
+  closed: {
+    label: "Fechada",
+    badgeClass: "border-amber-500/35 bg-amber-500/12 text-amber-400",
+  },
+  paid: {
+    label: "Paga",
+    badgeClass: "border-emerald-500/35 bg-emerald-500/12 text-emerald-400",
+  },
+  overdue: {
+    label: "Vencida",
+    badgeClass: "border-rose-500/35 bg-rose-500/12 text-rose-400",
+  },
+};
+
+export interface CardInvoicePayment {
+  id: string;
+  card_id: string;
+  invoice_month: string;
+  paid_at: string;
+  paid_amount: string | number;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CardInvoicePayPayload {
+  paid_amount?: number;
+  paid_at?: string;
+  notes?: string | null;
+}
+
+export interface CardInvoice {
+  card: FinancialCard;
+  invoice_month: string;
+  status: InvoiceStatus;
+  closing_date: string;
+  due_date: string;
+  total_amount: string | number;
+  transaction_count: number;
+  committed_amount: string | number;
+  limit_usage_percent: number | null;
+  payment: CardInvoicePayment | null;
+  items: Transaction[];
+}
+
+export interface InvoicesSummary {
+  total_amount: string | number;
+  paid_amount: string | number;
+  pending_amount: string | number;
+  open_count: number;
+  closed_count: number;
+  overdue_count: number;
+  paid_count: number;
+}
+
+export interface CardInvoicesOverview {
+  month: string;
+  reference_date: string;
+  summary: InvoicesSummary;
+  invoices: CardInvoice[];
 }

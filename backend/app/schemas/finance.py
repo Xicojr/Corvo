@@ -14,6 +14,7 @@ from app.schemas.common import normalize_optional_text, normalize_required_text
 FinancialKind = Literal["income", "expense"]
 PaymentMethod = Literal["pix", "credit_card", "debit", "cash", "boleto", "transfer"]
 CARD_PAYMENT_METHODS: frozenset[str] = frozenset({"credit_card", "debit"})
+InvoiceStatus = Literal["open", "closed", "paid", "overdue"]
 TransactionSource = Literal["manual", "natural_language"]
 WishlistImportance = Literal[
     "essential",
@@ -26,6 +27,15 @@ WishlistStatus = Literal["planned", "purchased", "archived"]
 PriceSnapshotSource = Literal["manual", "tracker"]
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_INVOICE_MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+def validate_invoice_month_str(value: str) -> str:
+    """Validate and normalize a YYYY-MM invoice competence string."""
+    cleaned = value.strip()
+    if not _INVOICE_MONTH_RE.match(cleaned):
+        raise ValueError("Competência da fatura deve estar no formato YYYY-MM.")
+    return cleaned
 
 
 def _validate_hex_color(value: str | None) -> str | None:
@@ -204,6 +214,7 @@ class TransactionCreate(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     occurred_on: date
     source: TransactionSource = "manual"
+    installments: int = Field(default=1, ge=1, le=36)
 
     @field_validator("currency")
     @classmethod
@@ -296,6 +307,10 @@ class TransactionRead(BaseModel):
     card_name: str | None = None
     card_color: str | None = None
     payment_method: PaymentMethod = "pix"
+    invoice_month: str | None = None
+    installment_group_id: UUID | None = None
+    installment_number: int | None = None
+    installment_total: int | None = None
     kind: FinancialKind
     amount: Decimal
     currency: str
@@ -361,6 +376,73 @@ class FinanceAnalytics(BaseModel):
         default_factory=list
     )
     monthly_trend: list[MonthlyComparisonPoint]
+
+
+class CardInvoicePaymentRead(BaseModel):
+    """Recorded settlement/payment for a card's monthly invoice."""
+
+    id: UUID
+    card_id: UUID
+    invoice_month: str
+    paid_at: datetime
+    paid_amount: Decimal
+    notes: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CardInvoicePayRequest(BaseModel):
+    """Payload to mark a card's monthly invoice as paid (no sensitive card data)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    paid_amount: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
+    paid_at: datetime | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("notes")
+    @classmethod
+    def validate_notes(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
+
+class CardInvoiceRead(BaseModel):
+    """Consolidated invoice view for a single card and competence month."""
+
+    card: FinancialCardRead
+    invoice_month: str
+    status: InvoiceStatus
+    closing_date: date
+    due_date: date
+    total_amount: Decimal
+    transaction_count: int
+    committed_amount: Decimal
+    limit_usage_percent: float | None = None
+    payment: CardInvoicePaymentRead | None = None
+    items: list[TransactionRead] = Field(default_factory=list)
+
+
+class InvoicesSummary(BaseModel):
+    """Monthly aggregated summary across all card invoices."""
+
+    total_amount: Decimal
+    paid_amount: Decimal
+    pending_amount: Decimal
+    open_count: int
+    closed_count: int
+    overdue_count: int
+    paid_count: int
+
+
+class CardInvoicesOverview(BaseModel):
+    """Response payload for GET /finance/invoices."""
+
+    month: str
+    reference_date: date
+    summary: InvoicesSummary
+    invoices: list[CardInvoiceRead]
 
 
 def _validate_optional_http_url(value: str | None) -> str | None:

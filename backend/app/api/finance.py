@@ -10,6 +10,9 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from app.core.db import get_db
 from app.repositories import finance as finance_repo
 from app.schemas.finance import (
+    CardInvoicePayRequest,
+    CardInvoiceRead,
+    CardInvoicesOverview,
     CategoryCreate,
     CategoryRead,
     CategoryUpdate,
@@ -179,6 +182,7 @@ def list_transactions(
     category_id: UUID | None = None,
     payment_method: PaymentMethod | None = None,
     card_id: UUID | None = None,
+    invoice_month: str | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
     limit: int = Query(default=50, ge=1, le=200),
@@ -191,6 +195,7 @@ def list_transactions(
         category_id=category_id,
         payment_method=payment_method,
         card_id=card_id,
+        invoice_month=invoice_month,
         start_date=start_date,
         end_date=end_date,
         limit=limit,
@@ -267,6 +272,61 @@ def get_analytics(
         months=months,
         reference_date=reference_date,
     )
+
+
+@router.get(
+    "/invoices",
+    response_model=CardInvoicesOverview,
+    summary="Faturas mensais consolidadas por cartão",
+)
+def get_invoices(
+    conn: DbConn,
+    month: str | None = None,
+    reference_date: date | None = None,
+) -> CardInvoicesOverview:
+    """Return monthly credit card invoices, status, limit usage, and items."""
+    return finance_repo.get_card_invoices_overview(
+        conn,
+        month=month,
+        reference_date=reference_date,
+    )
+
+
+@router.post(
+    "/cards/{card_id}/invoices/{invoice_month}/pay",
+    response_model=CardInvoiceRead,
+    summary="Marca a fatura de um cartão como paga (sem duplicar despesas)",
+)
+def pay_card_invoice(
+    card_id: UUID,
+    invoice_month: str,
+    conn: DbConn,
+    payload: CardInvoicePayRequest | None = None,
+    reference_date: date | None = None,
+) -> CardInvoiceRead:
+    """Record payment settlement for a card's monthly invoice."""
+    return finance_repo.pay_card_invoice(
+        conn,
+        card_id,
+        invoice_month,
+        payload or CardInvoicePayRequest(),
+        reference_date=reference_date,
+    )
+
+
+@router.delete(
+    "/cards/{card_id}/invoices/{invoice_month}/pay",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Estorna/reabre uma fatura marcada como paga",
+)
+def reopen_card_invoice(
+    card_id: UUID,
+    invoice_month: str,
+    conn: DbConn,
+) -> Response:
+    """Undo settlement and reopen a card invoice."""
+    finance_repo.reopen_card_invoice(conn, card_id, invoice_month)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

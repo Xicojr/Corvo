@@ -28,6 +28,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { CorvoMark } from "./components/CorvoMark";
 import { EventModal } from "./components/EventModal";
 import { FinanceCharts } from "./components/FinanceCharts";
+import { InvoicesView } from "./components/InvoicesView";
 import { JobModal } from "./components/JobModal";
 import { JobsView } from "./components/JobsView";
 import { OfflineBanner } from "./components/OfflineBanner";
@@ -41,8 +42,10 @@ import { WishlistModal } from "./components/WishlistModal";
 import { WishlistView } from "./components/WishlistView";
 import {
   addDaysIsoDate,
+  currentYearMonth,
   formatCurrencyBRL,
   formatDateBR,
+  formatInvoiceMonthBR,
   formatMonthYearBR,
   getWeekStartIso,
   localIsoDateFromDateTime,
@@ -79,6 +82,8 @@ import type {
   TaskUpdate,
 } from "./types/agenda";
 import type {
+  CardInvoice,
+  CardInvoicesOverview,
   Category,
   CategoryCreate,
   FinanceAnalytics,
@@ -181,7 +186,7 @@ const EMPTY_WISHLIST_SUMMARY: WishlistSummary = {
   tracked_count: 0,
 };
 
-type FinanceSubView = "ledger" | "wishlist";
+type FinanceSubView = "ledger" | "invoices" | "wishlist";
 
 export function App() {
   const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
@@ -208,6 +213,14 @@ export function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [cards, setCards] = useState<FinancialCard[]>([]);
+  const [invoiceMonth, setInvoiceMonth] = useState<string>(() =>
+    currentYearMonth(),
+  );
+  const [invoicesOverview, setInvoicesOverview] =
+    useState<CardInvoicesOverview | null>(null);
+  const [busyInvoiceCardId, setBusyInvoiceCardId] = useState<string | null>(
+    null,
+  );
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([]);
   const [wishlistSummary, setWishlistSummary] = useState<WishlistSummary>(
     EMPTY_WISHLIST_SUMMARY,
@@ -324,6 +337,7 @@ export function App() {
       months = analyticsMonths,
       pmFilter: PaymentMethod | null = paymentMethodFilter,
       cFilter: string | null = cardFilter,
+      invMonth: string = invoiceMonth,
     ) => {
       if (!silent) {
         setFinanceLoading(true);
@@ -334,6 +348,7 @@ export function App() {
         transactionsData,
         categoriesData,
         cardsData,
+        invoicesData,
         wishlistData,
         wishlistSummaryData,
       ] = await Promise.all([
@@ -346,6 +361,7 @@ export function App() {
         }),
         financeApi.listCategories(),
         financeApi.listCards(),
+        financeApi.getInvoices(invMonth, todayIsoDate()),
         financeApi.listWishlist(),
         financeApi.getWishlistSummary(),
       ]);
@@ -354,11 +370,12 @@ export function App() {
       setTransactions(transactionsData);
       setCategories(categoriesData);
       setCards(cardsData);
+      setInvoicesOverview(invoicesData);
       setWishlistItems(wishlistData);
       setWishlistSummary(wishlistSummaryData);
       setFinanceLoading(false);
     },
-    [analyticsMonths, cardFilter, paymentMethodFilter],
+    [analyticsMonths, cardFilter, invoiceMonth, paymentMethodFilter],
   );
 
   const loadAgenda = useCallback(
@@ -615,6 +632,7 @@ export function App() {
       setTasks([]);
       setTransactions([]);
       setCards([]);
+      setInvoicesOverview(null);
       setWishlistItems([]);
       setWishlistSummary(EMPTY_WISHLIST_SUMMARY);
       setJobs([]);
@@ -634,6 +652,7 @@ export function App() {
       setTasks([]);
       setTransactions([]);
       setCards([]);
+      setInvoicesOverview(null);
       setWishlistItems([]);
       setWishlistSummary(EMPTY_WISHLIST_SUMMARY);
       setJobs([]);
@@ -769,7 +788,11 @@ export function App() {
 
   const handleCreateTransaction = async (payload: TransactionCreate) => {
     await financeApi.createTransaction(payload);
-    setToast(`Lançamento "${payload.description}" salvo.`);
+    const installmentSuffix =
+      payload.installments && payload.installments > 1
+        ? ` em ${payload.installments}x`
+        : "";
+    setToast(`Lançamento "${payload.description}"${installmentSuffix} salvo.`);
     await refreshActiveTab(activeTab, true);
   };
 
@@ -872,6 +895,48 @@ export function App() {
       paymentMethodFilter,
       nextCardFilter,
     );
+  };
+
+  const handlePayCardInvoice = async (invoice: CardInvoice) => {
+    setBusyInvoiceCardId(invoice.card.id);
+    try {
+      await financeApi.payCardInvoice(
+        invoice.card.id,
+        invoice.invoice_month,
+        { paid_amount: toNumericAmount(invoice.total_amount) },
+        todayIsoDate(),
+      );
+      setToast(
+        `Fatura ${invoice.card.name} de ${formatInvoiceMonthBR(invoice.invoice_month)} marcada como paga.`,
+      );
+      await loadFinance(txFilter, true);
+    } catch (err) {
+      setToast(
+        err instanceof Error ? err.message : "Erro ao dar baixa na fatura.",
+      );
+    } finally {
+      setBusyInvoiceCardId(null);
+    }
+  };
+
+  const handleReopenCardInvoice = async (invoice: CardInvoice) => {
+    setBusyInvoiceCardId(invoice.card.id);
+    try {
+      await financeApi.reopenCardInvoice(
+        invoice.card.id,
+        invoice.invoice_month,
+      );
+      setToast(
+        `Fatura ${invoice.card.name} de ${formatInvoiceMonthBR(invoice.invoice_month)} reaberta.`,
+      );
+      await loadFinance(txFilter, true);
+    } catch (err) {
+      setToast(
+        err instanceof Error ? err.message : "Erro ao reabrir fatura.",
+      );
+    } finally {
+      setBusyInvoiceCardId(null);
+    }
   };
 
   const handleCreateEvent = async (payload: AgendaEventCreate) => {
@@ -1570,6 +1635,27 @@ export function App() {
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={financeSubView === "invoices"}
+                    onClick={() => setFinanceSubView("invoices")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      financeSubView === "invoices"
+                        ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                        : "hover:bg-hover border border-transparent text-slate-400 hover:text-slate-100"
+                    }`}
+                  >
+                    <CreditCard className="h-3.5 w-3.5" />
+                    Faturas
+                    {invoicesOverview &&
+                      invoicesOverview.summary.overdue_count > 0 && (
+                        <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-400 tabular-nums">
+                          {invoicesOverview.summary.overdue_count} vencida
+                        </span>
+                      )}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={financeSubView === "wishlist"}
                     onClick={() => setFinanceSubView("wishlist")}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
@@ -1622,6 +1708,20 @@ export function App() {
                     onDelete={handleDeleteTransaction}
                   />
                 </div>
+              ) : financeSubView === "invoices" ? (
+                <InvoicesView
+                  overview={invoicesOverview}
+                  month={invoiceMonth}
+                  loading={financeLoading}
+                  busyCardId={busyInvoiceCardId}
+                  deletingTxId={deletingTxId}
+                  onMonthChange={setInvoiceMonth}
+                  onPayInvoice={handlePayCardInvoice}
+                  onReopenInvoice={handleReopenCardInvoice}
+                  onDeleteTransaction={handleDeleteTransaction}
+                  onOpenCards={() => setCardsModalOpen(true)}
+                  onOpenNewTransaction={() => setTxModalOpen(true)}
+                />
               ) : (
                 <WishlistView
                   items={wishlistItems}

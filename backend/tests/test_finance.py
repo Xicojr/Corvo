@@ -668,3 +668,230 @@ def test_transaction_payment_methods_filters_and_analytics(
     assert after_del["payment_method"] == "credit_card"
     assert after_del["card_id"] is None
     assert after_del["card_name"] is None
+
+
+def test_card_invoice_competence_short_month_and_recomputation(
+    client: TestClient,
+) -> None:
+    """Compute invoice_month by closing_day, clamp short months, and update on edits."""
+    card = client.post(
+        "/finance/cards",
+        json={
+            "name": "Nubank Fatura Teste",
+            "color": "#820AD1",
+            "closing_day": 31,
+            "due_day": 7,
+            "credit_limit": "2000.00",
+        },
+    ).json()
+
+    # Feb 2026 has 28 days: closing_day=31 clamps to Feb 28
+    before_close = client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "amount": "120.00",
+            "description": "Compra dia 27/02",
+            "occurred_on": "2026-02-27",
+            "payment_method": "credit_card",
+            "card_id": card["id"],
+        },
+    )
+    assert before_close.status_code == 201
+    assert before_close.json()["invoice_month"] == "2026-02"
+
+    on_close = client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "amount": "80.00",
+            "description": "Compra dia 28/02",
+            "occurred_on": "2026-02-28",
+            "payment_method": "credit_card",
+            "card_id": card["id"],
+        },
+    )
+    assert on_close.status_code == 201
+    assert on_close.json()["invoice_month"] == "2026-03"
+
+    # Moving purchase date recomputes invoice_month
+    moved = client.patch(
+        f"/finance/transactions/{on_close.json()['id']}",
+        json={"occurred_on": "2026-02-20"},
+    )
+    assert moved.status_code == 200
+    assert moved.json()["invoice_month"] == "2026-02"
+
+    # Switching from credit_card to pix clears invoice_month
+    switched = client.patch(
+        f"/finance/transactions/{on_close.json()['id']}",
+        json={"payment_method": "pix"},
+    )
+    assert switched.status_code == 200
+    assert switched.json()["invoice_month"] is None
+    assert switched.json()["card_id"] is None
+
+
+def test_installments_and_card_invoice_lifecycle_no_duplication(
+    client: TestClient,
+) -> None:
+    """Create 3x installments, inspect statuses/limits, pay & reopen without duplicating expenses."""
+    card = client.post(
+        "/finance/cards",
+        json={
+            "name": "Inter Fatura Teste",
+            "color": "#FF7A00",
+            "closing_day": 10,
+            "due_day": 17,
+            "credit_limit": "500.00",
+        },
+    ).json()
+
+    # Reject installments on Pix
+    bad_inst = client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "amount": "150.00",
+            "description": "Pix parcelado inválido",
+            "occurred_on": "2026-12-05",
+            "payment_method": "pix",
+            "installments": 3,
+        },
+    )
+    assert bad_inst.status_code == 422
+
+    # Record baseline summary before creating 3x purchase
+    summary_before = client.get("/finance/summary").json()
+
+    # R$ 100,00 in 3x on 2026-12-05 (before closing_day=10) -> 2026-12, 2027-01, 2027-02
+    created = client.post(
+        "/finance/transactions",
+        json={
+            "kind": "expense",
+            "amount": "100.00",
+            "description": "Livro Técnico",
+            "occurred_on": "2026-12-05",
+            "payment_method": "credit_card",
+            "card_id": card["id"],
+            "installments": 3,
+        },
+    )
+    assert created.status_code == 201
+    first = created.json()
+    assert first["invoice_month"] == "2026-12"
+    assert first["installment_number"] == 1
+    assert first["installment_total"] == 3
+    assert first["amount"] == "33.34"
+    assert first["installment_group_id"] is not None
+
+    group_txs = [
+        tx
+        for tx in client.get(
+            "/finance/transactions", params={"card_id": card["id"]}
+        ).json()
+        if tx["installment_group_id"] == first["installment_group_id"]
+    ]
+    assert len(group_txs) == 3
+    assert sorted(tx["invoice_month"] for tx in group_txs) == [
+        "2026-12",
+        "2027-01",
+        "2027-02",
+    ]
+    assert sum(Decimal(tx["amount"]) for tx in group_txs) == Decimal("100.00")
+
+    # Open status when ref_date < closing_date (2026-12-10)
+    open_view = client.get(
+        "/finance/invoices",
+        params={"month": "2026-12", "reference_date": "2026-12-08"},
+    ).json()
+    open_inv = next(i for i in open_view["invoices"] if i["card"]["id"] == card["id"])
+    assert open_inv["status"] == "open"
+    assert open_inv["closing_date"] == "2026-12-10"
+    assert open_inv["due_date"] == "2026-12-17"
+    assert open_inv["total_amount"] == "33.34"
+    assert open_inv["committed_amount"] == "100.00"
+    assert open_inv["limit_usage_percent"] == 20.0
+
+    # Closed status when closing_date <= ref_date <= due_date
+    closed_view = client.get(
+        "/finance/invoices",
+        params={"month": "2026-12", "reference_date": "2026-12-12"},
+    ).json()
+    closed_inv = next(
+        i for i in closed_view["invoices"] if i["card"]["id"] == card["id"]
+    )
+    assert closed_inv["status"] == "closed"
+
+    # Overdue status when ref_date > due_date and unpaid
+    overdue_view = client.get(
+        "/finance/invoices",
+        params={"month": "2026-12", "reference_date": "2026-12-20"},
+    ).json()
+    overdue_inv = next(
+        i for i in overdue_view["invoices"] if i["card"]["id"] == card["id"]
+    )
+    assert overdue_inv["status"] == "overdue"
+
+    # Reject sensitive extra fields when paying an invoice
+    bad_pay = client.post(
+        f"/finance/cards/{card['id']}/invoices/2026-12/pay",
+        json={"cvv": "123"},
+    )
+    assert bad_pay.status_code == 422
+
+    # Mark 2026-12 invoice as paid
+    summary_after_purchase = client.get("/finance/summary").json()
+    paid = client.post(
+        f"/finance/cards/{card['id']}/invoices/2026-12/pay",
+        params={"reference_date": "2026-12-20"},
+        json={"notes": "Pago via app"},
+    )
+    assert paid.status_code == 200
+    paid_data = paid.json()
+    assert paid_data["status"] == "paid"
+    assert paid_data["payment"]["paid_amount"] == "33.34"
+    assert paid_data["committed_amount"] == "66.66"
+    assert paid_data["limit_usage_percent"] == 13.3
+
+    # Paying an invoice MUST NOT create a duplicate transaction or change expense summary
+    summary_after_pay = client.get("/finance/summary").json()
+    assert summary_after_pay == summary_after_purchase
+    assert Decimal(summary_after_purchase["total_expense"]) - Decimal(
+        summary_before["total_expense"]
+    ) == Decimal("100.00")
+    assert (
+        summary_after_purchase["transaction_count"]
+        - summary_before["transaction_count"]
+        == 3
+    )
+
+    # Filter transactions by invoice_month
+    dec_txs = client.get(
+        "/finance/transactions",
+        params={"card_id": card["id"], "invoice_month": "2026-12"},
+    ).json()
+    assert len(dec_txs) == 1
+    assert dec_txs[0]["id"] == first["id"]
+
+    # Reopen invoice restores overdue status and committed limit
+    assert (
+        client.delete(f"/finance/cards/{card['id']}/invoices/2026-12/pay").status_code
+        == 204
+    )
+    reopened_view = client.get(
+        "/finance/invoices",
+        params={"month": "2026-12", "reference_date": "2026-12-20"},
+    ).json()
+    reopened_inv = next(
+        i for i in reopened_view["invoices"] if i["card"]["id"] == card["id"]
+    )
+    assert reopened_inv["status"] == "overdue"
+    assert reopened_inv["committed_amount"] == "100.00"
+    assert reopened_inv["payment"] is None
+
+    # Deleting a non-existent payment returns 404
+    assert (
+        client.delete(f"/finance/cards/{card['id']}/invoices/2026-12/pay").status_code
+        == 404
+    )

@@ -20,6 +20,9 @@ import type {
   TaskUpdate,
 } from "../types/agenda";
 import type {
+  CardInvoice,
+  CardInvoicePayPayload,
+  CardInvoicesOverview,
   Category,
   CategoryCreate,
   FinanceAnalytics,
@@ -194,12 +197,14 @@ export const financeApi = {
     kind?: FinancialKind | null;
     payment_method?: PaymentMethod | null;
     card_id?: string | null;
+    invoice_month?: string | null;
   }): Promise<Transaction[]> {
     return request<Transaction[]>(
       `/finance/transactions${buildQuery({
         kind: filters?.kind,
         payment_method: filters?.payment_method,
         card_id: filters?.card_id,
+        invoice_month: filters?.invoice_month,
       })}`,
     );
   },
@@ -211,6 +216,7 @@ export const financeApi = {
         ...payload,
         payment_method: payload.payment_method ?? "pix",
         card_id: payload.card_id ?? null,
+        installments: payload.installments ?? 1,
         currency: payload.currency ?? "BRL",
         source: payload.source ?? "manual",
       }),
@@ -264,6 +270,44 @@ export const financeApi = {
     return request<void>(`/finance/cards/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
+  },
+
+  getInvoices(
+    month?: string,
+    referenceDate?: string,
+  ): Promise<CardInvoicesOverview> {
+    return request<CardInvoicesOverview>(
+      `/finance/invoices${buildQuery({
+        month,
+        reference_date: referenceDate,
+      })}`,
+    );
+  },
+
+  payCardInvoice(
+    cardId: string,
+    invoiceMonth: string,
+    payload?: CardInvoicePayPayload,
+    referenceDate?: string,
+  ): Promise<CardInvoice> {
+    return request<CardInvoice>(
+      `/finance/cards/${encodeURIComponent(cardId)}/invoices/${encodeURIComponent(invoiceMonth)}/pay${buildQuery({
+        reference_date: referenceDate,
+      })}`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload ?? {}),
+      },
+    );
+  },
+
+  reopenCardInvoice(cardId: string, invoiceMonth: string): Promise<void> {
+    return request<void>(
+      `/finance/cards/${encodeURIComponent(cardId)}/invoices/${encodeURIComponent(invoiceMonth)}/pay`,
+      {
+        method: "DELETE",
+      },
+    );
   },
 
   getWishlistSummary(): Promise<WishlistSummary> {

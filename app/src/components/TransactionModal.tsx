@@ -1,7 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { ArrowDownLeft, ArrowUpRight, CreditCard, X } from "lucide-react";
 
-import { parsePtBrAmount, todayIsoDate } from "../lib/formatters";
+import {
+  computeInvoiceMonthForPurchase,
+  formatCurrencyBRL,
+  formatInvoiceMonthShortBR,
+  parsePtBrAmount,
+  todayIsoDate,
+} from "../lib/formatters";
 import {
   PAYMENT_METHOD_META,
   PAYMENT_METHOD_ORDER,
@@ -35,6 +41,7 @@ export function TransactionModal({
   const [categoryId, setCategoryId] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("pix");
   const [cardId, setCardId] = useState<string>("");
+  const [installments, setInstallments] = useState<number>(1);
   const [occurredOn, setOccurredOn] = useState<string>(todayIsoDate());
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -58,6 +65,7 @@ export function TransactionModal({
     if (nextKind === "income" && paymentMethod === "credit_card") {
       setPaymentMethod("pix");
       setCardId("");
+      setInstallments(1);
     }
   };
 
@@ -65,6 +73,9 @@ export function TransactionModal({
     setPaymentMethod(nextMethod);
     if (!PAYMENT_METHOD_META[nextMethod].supportsCard) {
       setCardId("");
+    }
+    if (nextMethod !== "credit_card") {
+      setInstallments(1);
     }
   };
 
@@ -97,6 +108,10 @@ export function TransactionModal({
         category_id: categoryId || null,
         payment_method: paymentMethod,
         card_id: supportsCard && cardId ? cardId : null,
+        installments:
+          kind === "expense" && paymentMethod === "credit_card"
+            ? installments
+            : 1,
         occurred_on: occurredOn,
         notes: notes.trim() || null,
         source: "manual",
@@ -106,6 +121,7 @@ export function TransactionModal({
       setCategoryId("");
       setPaymentMethod("pix");
       setCardId("");
+      setInstallments(1);
       setNotes("");
       setOccurredOn(todayIsoDate());
       onClose();
@@ -117,6 +133,17 @@ export function TransactionModal({
   };
 
   const selectedCard = activeCards.find((c) => c.id === cardId);
+  const parsedAmountPreview = parsePtBrAmount(amountRaw);
+  const estimatedInvoiceMonth =
+    selectedCard && paymentMethod === "credit_card"
+      ? computeInvoiceMonthForPurchase(occurredOn, selectedCard.closing_day)
+      : null;
+  const installmentPreview =
+    installments > 1 &&
+    parsedAmountPreview !== null &&
+    parsedAmountPreview > 0
+      ? parsedAmountPreview / installments
+      : null;
 
   return (
     <div
@@ -311,7 +338,7 @@ export function TransactionModal({
                 </select>
               )}
               {selectedCard && paymentMethod === "credit_card" && (
-                <p className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-slate-400 tabular-nums">
+                <p className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-slate-400 tabular-nums">
                   <span
                     className="h-2 w-2 rounded-full"
                     style={{
@@ -320,8 +347,51 @@ export function TransactionModal({
                   />
                   Fecha dia {String(selectedCard.closing_day).padStart(2, "0")}{" "}
                   · Vence dia {String(selectedCard.due_day).padStart(2, "0")}
+                  {estimatedInvoiceMonth
+                    ? ` · Fatura ${formatInvoiceMonthShortBR(estimatedInvoiceMonth)}`
+                    : ""}
                 </p>
               )}
+            </div>
+          )}
+
+          {/* Optional Installments selector for Credit Card expenses */}
+          {kind === "expense" && paymentMethod === "credit_card" && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[120px_1fr] sm:items-end">
+              <div>
+                <label
+                  htmlFor="tx-installments"
+                  className="mb-1 block text-xs font-medium text-slate-400"
+                >
+                  Parcelas
+                </label>
+                <select
+                  id="tx-installments"
+                  value={installments}
+                  onChange={(e) => setInstallments(Number(e.target.value))}
+                  disabled={submitting}
+                  className="border-edge bg-well focus:border-accent w-full rounded-lg border px-3 py-2 font-mono text-sm text-slate-100 tabular-nums focus:outline-none"
+                >
+                  {Array.from({ length: 24 }, (_, idx) => idx + 1).map(
+                    (num) => (
+                      <option key={num} value={num}>
+                        {num}x
+                      </option>
+                    ),
+                  )}
+                </select>
+              </div>
+              <p className="pb-2 font-mono text-[11px] text-slate-400 tabular-nums">
+                {installments === 1
+                  ? "À vista na fatura"
+                  : installmentPreview !== null
+                    ? `${installments}x de ~${formatCurrencyBRL(installmentPreview)}${
+                        estimatedInvoiceMonth
+                          ? ` · 1ª em ${formatInvoiceMonthShortBR(estimatedInvoiceMonth)}`
+                          : ""
+                      }`
+                    : `${installments} parcelas mensais consecutivas`}
+              </p>
             </div>
           )}
 

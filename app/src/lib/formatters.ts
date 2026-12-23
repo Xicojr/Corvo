@@ -379,3 +379,83 @@ export function parsePtBrAmount(raw: string): number | null {
   const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : null;
 }
+
+const MONTH_NAMES_PT_SHORT = [
+  "Jan",
+  "Fev",
+  "Mar",
+  "Abr",
+  "Mai",
+  "Jun",
+  "Jul",
+  "Ago",
+  "Set",
+  "Out",
+  "Nov",
+  "Dez",
+];
+
+const MONTH_NAMES_PT_LONG = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+];
+
+export function currentYearMonth(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export function shiftYearMonth(yearMonth: string, deltaMonths: number): string {
+  const [y, m] = yearMonth.split("-").map(Number);
+  if (!y || !m) {
+    return currentYearMonth();
+  }
+  const total = y * 12 + (m - 1) + deltaMonths;
+  const nextYear = Math.floor(total / 12);
+  const nextMonth = (total % 12) + 1;
+  return `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}`;
+}
+
+export function formatInvoiceMonthBR(yearMonth: string): string {
+  const [y, m] = yearMonth.split("-").map(Number);
+  if (!y || !m || m < 1 || m > 12) {
+    return yearMonth;
+  }
+  return `${MONTH_NAMES_PT_LONG[m - 1]}/${y}`;
+}
+
+export function formatInvoiceMonthShortBR(yearMonth: string): string {
+  const [y, m] = yearMonth.split("-").map(Number);
+  if (!y || !m || m < 1 || m > 12) {
+    return yearMonth;
+  }
+  return `${MONTH_NAMES_PT_SHORT[m - 1]}/${String(y).slice(-2)}`;
+}
+
+export function computeInvoiceMonthForPurchase(
+  occurredOn: string,
+  closingDay: number,
+): string | null {
+  const parts = occurredOn.split("T")[0]?.split("-").map(Number);
+  if (!parts || parts.length !== 3) {
+    return null;
+  }
+  const [year, month, day] = parts;
+  if (!year || !month || !day) {
+    return null;
+  }
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const effectiveClosing = Math.min(closingDay, daysInMonth);
+  const baseYm = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
+  return day >= effectiveClosing ? shiftYearMonth(baseYm, 1) : baseYm;
+}
