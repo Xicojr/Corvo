@@ -13,14 +13,20 @@ from psycopg import sql
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
 from app.repositories.common import build_update_parts
 from app.schemas.finance import (
+    CARD_PAYMENT_METHODS,
     CategoryBreakdownItem,
     CategoryCreate,
     CategoryRead,
     CategoryUpdate,
     FinanceAnalytics,
+    FinancialCardCreate,
+    FinancialCardRead,
+    FinancialCardUpdate,
     FinancialKind,
     FinancialSummary,
     MonthlyComparisonPoint,
+    PaymentMethod,
+    PaymentMethodBreakdownItem,
     TransactionCreate,
     TransactionRead,
     TransactionUpdate,
@@ -37,8 +43,18 @@ from app.schemas.finance import (
 )
 
 _CATEGORY_UPDATABLE_FIELDS = ("name", "kind", "color")
+_CARD_UPDATABLE_FIELDS = (
+    "name",
+    "color",
+    "closing_day",
+    "due_day",
+    "credit_limit",
+    "is_active",
+)
 _TRANSACTION_UPDATABLE_FIELDS = (
     "category_id",
+    "card_id",
+    "payment_method",
     "kind",
     "amount",
     "currency",
@@ -52,6 +68,10 @@ _TRANSACTION_SELECT = """
         t.id,
         t.category_id,
         c.name AS category_name,
+        t.card_id,
+        fc.name AS card_name,
+        fc.color AS card_color,
+        t.payment_method,
         t.kind,
         t.amount,
         t.currency,
@@ -63,6 +83,7 @@ _TRANSACTION_SELECT = """
         t.updated_at
     FROM public.financial_transactions t
     LEFT JOIN public.financial_categories c ON c.id = t.category_id
+    LEFT JOIN public.financial_cards fc ON fc.id = t.card_id
 """
 
 
@@ -70,6 +91,8 @@ def _build_transaction_where(
     *,
     kind: FinancialKind | None = None,
     category_id: UUID | None = None,
+    payment_method: PaymentMethod | None = None,
+    card_id: UUID | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
 ) -> tuple[sql.Composable, dict[str, Any]]:
@@ -86,6 +109,12 @@ def _build_transaction_where(
     if category_id is not None:
         conditions.append(sql.SQL("t.category_id = %(category_id)s"))
         params["category_id"] = category_id
+    if payment_method is not None:
+        conditions.append(sql.SQL("t.payment_method = %(payment_method)s"))
+        params["payment_method"] = payment_method
+    if card_id is not None:
+        conditions.append(sql.SQL("t.card_id = %(card_id)s"))
+        params["card_id"] = card_id
     if start_date is not None:
         conditions.append(sql.SQL("t.occurred_on >= %(start_date)s"))
         params["start_date"] = start_date
@@ -97,6 +126,21 @@ def _build_transaction_where(
         return sql.SQL(""), params
 
     return sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conditions), params
+
+
+def _validate_card_compatibility(
+    conn: psycopg.Connection,
+    payment_method: PaymentMethod,
+    card_id: UUID | None,
+) -> None:
+    """Ensure card_id is only used with credit/debit and references an existing card."""
+    if card_id is None:
+        return
+    if payment_method not in CARD_PAYMENT_METHODS:
+        raise BusinessRuleError(
+            "Cartão/conta só pode ser vinculado a pagamentos no Crédito ou Débito."
+        )
+    _ = get_card(conn, card_id)
 
 
 def _validate_category_compatibility(
@@ -241,20 +285,136 @@ def delete_category(conn: psycopg.Connection, category_id: UUID) -> None:
         raise NotFoundError("Categoria não encontrada.")
 
 
+def create_card(conn: psycopg.Connection, payload: FinancialCardCreate) -> FinancialCardRead:
+    """Insert a new non-sensitive financial card or bank account."""
+    query = """
+        INSERT INTO public.financial_cards (
+            name, color, closing_day, due_day, credit_limit, is_active
+        )
+        VALUES (
+            %(name)s, %(color)s, %(closing_day)s, %(due_day)s, %(credit_limit)s, %(is_active)s
+        )
+        RETURNING
+            id, name, color, closing_day, due_day, credit_limit,
+            is_active, created_at, updated_at
+    """
+    try:
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute(query, payload.model_dump())
+            row = cur.fetchone()
+    except pg_errors.UniqueViolation as exc:
+        raise ConflictError("Já existe um cartão ou conta com este nome.") from exc
+
+    return FinancialCardRead.model_validate(row)
+
+
+def list_cards(
+    conn: psycopg.Connection,
+    *,
+    active_only: bool = False,
+) -> list[FinancialCardRead]:
+    """List financial cards ordered by active status and name."""
+    query = """
+        SELECT
+            id, name, color, closing_day, due_day, credit_limit,
+            is_active, created_at, updated_at
+        FROM public.financial_cards
+    """
+    if active_only:
+        query += " WHERE is_active = TRUE"
+    query += " ORDER BY is_active DESC, lower(name) ASC"
+
+    with conn.cursor() as cur:
+        cur.execute(query)
+        rows = cur.fetchall()
+
+    return [FinancialCardRead.model_validate(row) for row in rows]
+
+
+def get_card(conn: psycopg.Connection, card_id: UUID) -> FinancialCardRead:
+    """Fetch a single financial card by ID."""
+    query = """
+        SELECT
+            id, name, color, closing_day, due_day, credit_limit,
+            is_active, created_at, updated_at
+        FROM public.financial_cards
+        WHERE id = %(id)s
+    """
+    with conn.cursor() as cur:
+        cur.execute(query, {"id": card_id})
+        row = cur.fetchone()
+
+    if row is None:
+        raise NotFoundError("Cartão ou conta não encontrado.")
+
+    return FinancialCardRead.model_validate(row)
+
+
+def update_card(
+    conn: psycopg.Connection,
+    card_id: UUID,
+    payload: FinancialCardUpdate,
+) -> FinancialCardRead:
+    """Apply partial updates to an existing financial card."""
+    existing = get_card(conn, card_id)
+    assignments, params = build_update_parts(payload, _CARD_UPDATABLE_FIELDS)
+    if not assignments:
+        return existing
+
+    params["id"] = card_id
+    query = sql.SQL(
+        """
+        UPDATE public.financial_cards
+        SET {assignments}
+        WHERE id = %(id)s
+        RETURNING
+            id, name, color, closing_day, due_day, credit_limit,
+            is_active, created_at, updated_at
+        """
+    ).format(assignments=sql.SQL(", ").join(assignments))
+
+    try:
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute(query, params)
+            row = cur.fetchone()
+    except pg_errors.UniqueViolation as exc:
+        raise ConflictError("Já existe um cartão ou conta com este nome.") from exc
+
+    if row is None:
+        raise NotFoundError("Cartão ou conta não encontrado.")
+
+    return FinancialCardRead.model_validate(row)
+
+
+def delete_card(conn: psycopg.Connection, card_id: UUID) -> None:
+    """Delete a financial card by ID (keeps linked transactions with card_id = NULL)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM public.financial_cards WHERE id = %(id)s RETURNING id",
+            {"id": card_id},
+        )
+        row = cur.fetchone()
+
+    if row is None:
+        raise NotFoundError("Cartão ou conta não encontrado.")
+
+
 def create_transaction(
     conn: psycopg.Connection,
     payload: TransactionCreate,
 ) -> TransactionRead:
-    """Create a new financial transaction after validating category compatibility."""
+    """Create a new financial transaction after validating category and card rules."""
     _validate_category_compatibility(conn, payload.category_id, payload.kind)
+    _validate_card_compatibility(conn, payload.payment_method, payload.card_id)
 
     query = """
         INSERT INTO public.financial_transactions (
-            category_id, kind, amount, currency, description, notes, occurred_on, source
+            category_id, card_id, payment_method, kind, amount, currency,
+            description, notes, occurred_on, source
         )
         VALUES (
-            %(category_id)s, %(kind)s, %(amount)s, %(currency)s,
-            %(description)s, %(notes)s, %(occurred_on)s, %(source)s
+            %(category_id)s, %(card_id)s, %(payment_method)s, %(kind)s, %(amount)s,
+            %(currency)s, %(description)s, %(notes)s, %(occurred_on)s, %(source)s
         )
         RETURNING id
     """
@@ -270,6 +430,8 @@ def list_transactions(
     *,
     kind: FinancialKind | None = None,
     category_id: UUID | None = None,
+    payment_method: PaymentMethod | None = None,
+    card_id: UUID | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
     limit: int = 50,
@@ -279,6 +441,8 @@ def list_transactions(
     where_clause, params = _build_transaction_where(
         kind=kind,
         category_id=category_id,
+        payment_method=payment_method,
+        card_id=card_id,
         start_date=start_date,
         end_date=end_date,
     )
@@ -329,7 +493,26 @@ def update_transaction(
 
     _validate_category_compatibility(conn, effective_category_id, effective_kind)
 
+    effective_payment_method = (
+        payload.payment_method
+        if "payment_method" in payload.model_fields_set and payload.payment_method is not None
+        else existing.payment_method
+    )
+    card_id_explicit = "card_id" in payload.model_fields_set
+    effective_card_id = payload.card_id if card_id_explicit else existing.card_id
+
     assignments, params = build_update_parts(payload, _TRANSACTION_UPDATABLE_FIELDS)
+    if effective_payment_method not in CARD_PAYMENT_METHODS:
+        if card_id_explicit and payload.card_id is not None:
+            raise BusinessRuleError(
+                "Cartão/conta só pode ser vinculado a pagamentos no Crédito ou Débito."
+            )
+        if not card_id_explicit and existing.card_id is not None:
+            assignments.append(sql.SQL("card_id = %(card_id)s"))
+            params["card_id"] = None
+    else:
+        _validate_card_compatibility(conn, effective_payment_method, effective_card_id)
+
     if not assignments:
         return existing
 
@@ -467,6 +650,27 @@ def get_financial_analytics(
         )
         category_rows = cur.fetchall()
 
+        cur.execute(
+            """
+            SELECT
+                t.payment_method,
+                t.card_id,
+                fc.name AS card_name,
+                fc.color AS card_color,
+                COALESCE(SUM(t.amount), 0)::numeric(12, 2) AS total,
+                COUNT(*)::int AS transaction_count
+            FROM public.financial_transactions t
+            LEFT JOIN public.financial_cards fc ON fc.id = t.card_id
+            WHERE t.kind = 'expense'
+              AND t.occurred_on >= %(start_date)s
+              AND t.occurred_on <= %(end_date)s
+            GROUP BY t.payment_method, t.card_id, fc.name, fc.color
+            ORDER BY total DESC, t.payment_method ASC, fc.name ASC NULLS LAST
+            """,
+            params,
+        )
+        payment_rows = cur.fetchall()
+
     monthly_map = {row["month_key"]: row for row in monthly_rows}
     zero = Decimal("0.00")
     monthly_trend: list[MonthlyComparisonPoint] = []
@@ -502,12 +706,30 @@ def get_financial_analytics(
             )
         return items
 
+    payment_total = sum((r["total"] for r in payment_rows), zero)
+    expenses_by_payment_method = [
+        PaymentMethodBreakdownItem(
+            payment_method=r["payment_method"],
+            card_id=r["card_id"],
+            card_name=r["card_name"],
+            card_color=r["card_color"],
+            total=r["total"],
+            percentage=round(
+                float((r["total"] / payment_total) * 100) if payment_total > 0 else 0.0,
+                1,
+            ),
+            transaction_count=r["transaction_count"],
+        )
+        for r in payment_rows
+    ]
+
     return FinanceAnalytics(
         months=months,
         start_date=start_date,
         end_date=end_date,
         expenses_by_category=_build_breakdown("expense"),
         income_by_category=_build_breakdown("income"),
+        expenses_by_payment_method=expenses_by_payment_method,
         monthly_trend=monthly_trend,
     )
 

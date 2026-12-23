@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.schemas.common import normalize_optional_text, normalize_required_text
 
 FinancialKind = Literal["income", "expense"]
+PaymentMethod = Literal["pix", "credit_card", "debit", "cash", "boleto", "transfer"]
+CARD_PAYMENT_METHODS: frozenset[str] = frozenset({"credit_card", "debit"})
 TransactionSource = Literal["manual", "natural_language"]
 WishlistImportance = Literal[
     "essential",
@@ -102,10 +104,99 @@ class CategoryRead(BaseModel):
     updated_at: datetime
 
 
+class FinancialCardCreate(BaseModel):
+    """Payload to register a card or bank account without sensitive details."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=80)
+    color: str | None = None
+    closing_day: int = Field(ge=1, le=31)
+    due_day: int = Field(ge=1, le=31)
+    credit_limit: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=2
+    )
+    is_active: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return normalize_required_text(value, "Nome do cartão/conta")
+
+    @field_validator("color")
+    @classmethod
+    def validate_color(cls, value: str | None) -> str | None:
+        return _validate_hex_color(value)
+
+
+class FinancialCardUpdate(BaseModel):
+    """Payload for partial updates to a card or bank account."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    color: str | None = None
+    closing_day: int | None = Field(default=None, ge=1, le=31)
+    due_day: int | None = Field(default=None, ge=1, le=31)
+    credit_limit: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=2
+    )
+    is_active: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("Nome do cartão/conta não pode ser nulo.")
+        return normalize_required_text(value, "Nome do cartão/conta")
+
+    @field_validator("color")
+    @classmethod
+    def validate_color(cls, value: str | None) -> str | None:
+        return _validate_hex_color(value)
+
+    @field_validator("closing_day")
+    @classmethod
+    def validate_closing_day(cls, value: int | None) -> int | None:
+        if value is None:
+            raise ValueError("Dia de fechamento não pode ser nulo.")
+        return value
+
+    @field_validator("due_day")
+    @classmethod
+    def validate_due_day(cls, value: int | None) -> int | None:
+        if value is None:
+            raise ValueError("Dia de vencimento não pode ser nulo.")
+        return value
+
+    @field_validator("is_active")
+    @classmethod
+    def validate_is_active(cls, value: bool | None) -> bool | None:
+        if value is None:
+            raise ValueError("Status ativo não pode ser nulo.")
+        return value
+
+
+class FinancialCardRead(BaseModel):
+    """Serialized non-sensitive card or bank account returned by the API."""
+
+    id: UUID
+    name: str
+    color: str | None
+    closing_day: int
+    due_day: int
+    credit_limit: Decimal | None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
 class TransactionCreate(BaseModel):
     """Payload to create a financial transaction."""
 
     category_id: UUID | None = None
+    card_id: UUID | None = None
+    payment_method: PaymentMethod = "pix"
     kind: FinancialKind
     amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     currency: str = Field(default="BRL", min_length=3, max_length=3)
@@ -136,12 +227,23 @@ class TransactionUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     category_id: UUID | None = None
+    card_id: UUID | None = None
+    payment_method: PaymentMethod | None = None
     kind: FinancialKind | None = None
     amount: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     description: str | None = Field(default=None, min_length=1, max_length=255)
     notes: str | None = Field(default=None, max_length=2000)
     occurred_on: date | None = None
+
+    @field_validator("payment_method")
+    @classmethod
+    def validate_payment_method(
+        cls, value: PaymentMethod | None
+    ) -> PaymentMethod | None:
+        if value is None:
+            raise ValueError("Meio de pagamento não pode ser nulo.")
+        return value
 
     @field_validator("kind")
     @classmethod
@@ -190,6 +292,10 @@ class TransactionRead(BaseModel):
     id: UUID
     category_id: UUID | None
     category_name: str | None = None
+    card_id: UUID | None = None
+    card_name: str | None = None
+    card_color: str | None = None
+    payment_method: PaymentMethod = "pix"
     kind: FinancialKind
     amount: Decimal
     currency: str
@@ -231,14 +337,29 @@ class MonthlyComparisonPoint(BaseModel):
     balance: Decimal
 
 
+class PaymentMethodBreakdownItem(BaseModel):
+    """Aggregated expense total for a payment method and optional card."""
+
+    payment_method: PaymentMethod
+    card_id: UUID | None = None
+    card_name: str | None = None
+    card_color: str | None = None
+    total: Decimal
+    percentage: float
+    transaction_count: int
+
+
 class FinanceAnalytics(BaseModel):
-    """Category breakdown and monthly comparison for charts."""
+    """Category breakdown, payment method split, and monthly comparison for charts."""
 
     months: int
     start_date: date
     end_date: date
     expenses_by_category: list[CategoryBreakdownItem]
     income_by_category: list[CategoryBreakdownItem]
+    expenses_by_payment_method: list[PaymentMethodBreakdownItem] = Field(
+        default_factory=list
+    )
     monthly_trend: list[MonthlyComparisonPoint]
 
 

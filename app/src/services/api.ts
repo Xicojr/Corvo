@@ -23,8 +23,12 @@ import type {
   Category,
   CategoryCreate,
   FinanceAnalytics,
+  FinancialCard,
+  FinancialCardCreate,
+  FinancialCardUpdate,
   FinancialKind,
   FinancialSummary,
+  PaymentMethod,
   PriceSnapshotSource,
   Transaction,
   TransactionCreate,
@@ -186,9 +190,17 @@ export const financeApi = {
     );
   },
 
-  listTransactions(kind?: FinancialKind | null): Promise<Transaction[]> {
+  listTransactions(filters?: {
+    kind?: FinancialKind | null;
+    payment_method?: PaymentMethod | null;
+    card_id?: string | null;
+  }): Promise<Transaction[]> {
     return request<Transaction[]>(
-      `/finance/transactions${buildQuery({ kind })}`,
+      `/finance/transactions${buildQuery({
+        kind: filters?.kind,
+        payment_method: filters?.payment_method,
+        card_id: filters?.card_id,
+      })}`,
     );
   },
 
@@ -197,6 +209,8 @@ export const financeApi = {
       method: "POST",
       body: JSON.stringify({
         ...payload,
+        payment_method: payload.payment_method ?? "pix",
+        card_id: payload.card_id ?? null,
         currency: payload.currency ?? "BRL",
         source: payload.source ?? "manual",
       }),
@@ -222,6 +236,32 @@ export const financeApi = {
 
   deleteCategory(id: string): Promise<void> {
     return request<void>(`/finance/categories/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  listCards(activeOnly = false): Promise<FinancialCard[]> {
+    return request<FinancialCard[]>(
+      `/finance/cards${buildQuery({ active_only: activeOnly ? "true" : null })}`,
+    );
+  },
+
+  createCard(payload: FinancialCardCreate): Promise<FinancialCard> {
+    return request<FinancialCard>("/finance/cards", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateCard(id: string, payload: FinancialCardUpdate): Promise<FinancialCard> {
+    return request<FinancialCard>(`/finance/cards/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteCard(id: string): Promise<void> {
+    return request<void>(`/finance/cards/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
   },
