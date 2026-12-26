@@ -112,6 +112,7 @@ export function InvestmentsView({
 
   const cdiLabel = formatRatePct(indicators?.cdi_annual ?? null);
   const selicLabel = formatRatePct(indicators?.selic_annual ?? null);
+  const poupancaLabel = formatRatePct(indicators?.poupanca_monthly ?? null);
   const ipcaLabel = formatRatePct(indicators?.ipca_monthly ?? null);
 
   const handleConfirmDeleteAsset = async (asset: InvestmentAsset) => {
@@ -137,7 +138,7 @@ export function InvestmentsView({
   return (
     <section aria-label="Investimentos e patrimônio" className="space-y-6">
       {/* 1. Passive Automatic BCB Indicators Strip (zero manual refresh button) */}
-      {(cdiLabel || selicLabel || ipcaLabel) && (
+      {(cdiLabel || selicLabel || poupancaLabel || ipcaLabel) && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
           <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums">
             {cdiLabel && (
@@ -149,6 +150,12 @@ export function InvestmentsView({
               <span>
                 Selic{" "}
                 <strong className="text-slate-200">{selicLabel} a.a.</strong>
+              </span>
+            )}
+            {poupancaLabel && (
+              <span>
+                Poupança{" "}
+                <strong className="text-slate-200">{poupancaLabel} a.m.</strong>
               </span>
             )}
             {ipcaLabel && (

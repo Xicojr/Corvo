@@ -76,6 +76,16 @@ const ASSET_PRESETS: Array<{
     liquidity: "D+1",
   },
   {
+    label: "Poupança",
+    name: "Poupança",
+    assetClass: "emergency_reserve",
+    institution: "",
+    indexer: "poupanca",
+    rate: "",
+    taxExempt: true,
+    liquidity: "Imediata",
+  },
+  {
     label: "FIIs",
     name: "Carteira FIIs",
     assetClass: "fiis",
@@ -100,6 +110,7 @@ const ASSET_PRESETS: Array<{
 const INDEXER_OPTIONS: InvestmentIndexer[] = [
   "cdi",
   "selic",
+  "poupanca",
   "ipca",
   "prefixado",
   "manual",
@@ -191,7 +202,7 @@ export function InvestmentAssetModal({
     }
 
     let parsedRate: number | null = null;
-    if (indexer !== "manual") {
+    if (indexer !== "manual" && indexer !== "poupanca") {
       if (indexerRateRaw.trim()) {
         parsedRate = parsePtBrAmount(indexerRateRaw);
         if (parsedRate === null || parsedRate <= 0) {
@@ -429,6 +440,9 @@ export function InvestmentAssetModal({
                         setIndexerRateRaw("100");
                       } else if (idxKey === "selic" && !indexerRateRaw) {
                         setIndexerRateRaw("100");
+                      } else if (idxKey === "poupanca") {
+                        setIndexerRateRaw("");
+                        setTaxExempt(true);
                       } else if (idxKey === "manual") {
                         setIndexerRateRaw("");
                       }
@@ -446,7 +460,7 @@ export function InvestmentAssetModal({
             </div>
           </div>
 
-          {indexer !== "manual" && (
+          {indexer !== "manual" && indexer !== "poupanca" && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-end">
               <div>
                 <label
@@ -478,6 +492,17 @@ export function InvestmentAssetModal({
                 <span>Isento de IR (LCI / LCA / CRI)</span>
               </label>
             </div>
+          )}
+
+          {indexer === "poupanca" && (
+            <p className="border-hairline bg-well rounded-lg border px-3 py-2 text-[11px] text-slate-400">
+              Poupança (Série BCB 195): rende{" "}
+              <strong className="text-slate-200">0,5% a.m. + TR</strong> quando
+              a Selic está acima de 8,5% a.a. (ou 70% da Selic + TR abaixo
+              disso), creditado no{" "}
+              <strong className="text-slate-200">aniversário mensal</strong> e{" "}
+              <strong className="text-emerald-400">isento de IR</strong>.
+            </p>
           )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -523,7 +548,18 @@ export function InvestmentAssetModal({
               <p className="mb-2 text-xs font-semibold text-slate-300">
                 Aporte inicial (opcional)
               </p>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {indexer === "poupanca" && (
+            <p className="border-hairline bg-well rounded-lg border px-3 py-2 text-[11px] text-slate-400">
+              Poupança (Série BCB 195): rende{" "}
+              <strong className="text-slate-200">0,5% a.m. + TR</strong> quando
+              a Selic está acima de 8,5% a.a. (ou 70% da Selic + TR abaixo
+              disso), creditado no{" "}
+              <strong className="text-slate-200">aniversário mensal</strong> e{" "}
+              <strong className="text-emerald-400">isento de IR</strong>.
+            </p>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label
                     htmlFor="inv-initial-amount"
@@ -573,7 +609,18 @@ export function InvestmentAssetModal({
                   ? "Informe o saldo atualizado na corretora para acompanhar rentabilidade."
                   : "Deixe em branco para cálculo 100% automático pelos aportes, ou informe o saldo exato do banco para recalibrar o ponto de partida."}
               </p>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {indexer === "poupanca" && (
+            <p className="border-hairline bg-well rounded-lg border px-3 py-2 text-[11px] text-slate-400">
+              Poupança (Série BCB 195): rende{" "}
+              <strong className="text-slate-200">0,5% a.m. + TR</strong> quando
+              a Selic está acima de 8,5% a.a. (ou 70% da Selic + TR abaixo
+              disso), creditado no{" "}
+              <strong className="text-slate-200">aniversário mensal</strong> e{" "}
+              <strong className="text-emerald-400">isento de IR</strong>.
+            </p>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label
                     htmlFor="inv-manual-bal"
