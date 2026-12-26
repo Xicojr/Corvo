@@ -16,7 +16,7 @@ PaymentMethod = Literal["pix", "credit_card", "debit", "cash", "boleto", "transf
 CARD_PAYMENT_METHODS: frozenset[str] = frozenset({"credit_card", "debit"})
 InvoiceStatus = Literal["open", "closed", "paid", "overdue"]
 TransactionSource = Literal["manual", "natural_language", "recurring"]
-TransactionStatus = Literal["posted", "paused"]
+TransactionStatus = Literal["posted", "scheduled", "paused"]
 RecurringMode = Literal["fixed", "variable"]
 RecurringEntryStatus = Literal["active", "paused", "cancelled"]
 RecurringMonthItemStatus = Literal[
@@ -231,6 +231,7 @@ class TransactionCreate(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     occurred_on: date
     source: TransactionSource = "manual"
+    status: Literal["posted", "scheduled"] | None = None
     installments: int = Field(default=1, ge=1, le=36)
 
     @field_validator("currency")
@@ -345,12 +346,26 @@ class TransactionRead(BaseModel):
 
 
 class FinancialSummary(BaseModel):
-    """Aggregated income, expense, and balance for a period."""
+    """Aggregated income, expense, balance, and scheduled forecasts for a period."""
 
     total_income: Decimal
     total_expense: Decimal
     balance: Decimal
     transaction_count: int
+    scheduled_income: Decimal = Decimal("0.00")
+    scheduled_expense: Decimal = Decimal("0.00")
+    scheduled_count: int = 0
+
+
+class TransactionConfirmRequest(BaseModel):
+    """Payload to confirm a scheduled (future) income or expense as realized."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    occurred_on: date | None = None
+    amount: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=2
+    )
 
 
 class CategoryBreakdownItem(BaseModel):

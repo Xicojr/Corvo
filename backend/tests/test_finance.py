@@ -760,19 +760,50 @@ def test_installments_and_card_invoice_lifecycle_no_duplication(
         },
     ).json()
 
-    # Reject installments on Pix
-    bad_inst = client.post(
+    # Installments on Pix are now supported (creates scheduled/posted monthly entries)
+    pix_inst = client.post(
         "/finance/transactions",
+        params={"reference_date": "2026-12-05"},
         json={
-            "kind": "expense",
-            "amount": "150.00",
-            "description": "Pix parcelado inválido",
-            "occurred_on": "2026-12-05",
+            "kind": "income",
+            "amount": "2000.00",
+            "description": "Venda equipamento (restante)",
+            "occurred_on": "2027-01-05",
             "payment_method": "pix",
-            "installments": 3,
+            "installments": 2,
         },
     )
-    assert bad_inst.status_code == 422
+    assert pix_inst.status_code == 201
+    first_pix = pix_inst.json()
+    assert first_pix["status"] == "scheduled"
+    assert first_pix["amount"] == "1000.00"
+    assert first_pix["installment_number"] == 1
+    assert first_pix["installment_total"] == 2
+
+    # Scheduled future income does NOT inflate realized total_income, but shows in scheduled_income
+    jan_sum_before = client.get(
+        "/finance/summary",
+        params={"start_date": "2027-01-01", "end_date": "2027-01-31"},
+    ).json()
+    assert Decimal(jan_sum_before["scheduled_income"]) >= Decimal("1000.00")
+
+    # Confirm receipt of the first installment -> promotes to 'posted'
+    confirmed = client.post(
+        f"/finance/transactions/{first_pix['id']}/confirm",
+        params={"reference_date": "2027-01-04"},
+        json={},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "posted"
+    assert confirmed.json()["occurred_on"] == "2027-01-04"
+
+    # Clean up the 2 pix installments before running the card assertions below
+    for tx in client.get(
+        "/finance/transactions",
+        params={"start_date": "2027-01-01", "end_date": "2027-02-28"},
+    ).json():
+        if tx["installment_group_id"] == first_pix["installment_group_id"]:
+            client.delete(f"/finance/transactions/{tx['id']}")
 
     # Record baseline summary before creating 3x purchase
     summary_before = client.get("/finance/summary").json()

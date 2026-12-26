@@ -42,6 +42,7 @@ from app.schemas.finance import (
     RecurringMonthItemStatus,
     RecurringMonthSummary,
     RecurringOverview,
+    TransactionConfirmRequest,
     TransactionCreate,
     TransactionRead,
     TransactionRecurringActionRequest,
@@ -523,37 +524,40 @@ def delete_card(conn: psycopg.Connection, card_id: UUID) -> None:
 def create_transaction(
     conn: psycopg.Connection,
     payload: TransactionCreate,
+    *,
+    reference_date: date | None = None,
 ) -> TransactionRead:
     """Create one transaction (or N installment transactions) after validating rules."""
+    ref = reference_date or date.today()
     _validate_category_compatibility(conn, payload.category_id, payload.kind)
     card = _validate_card_compatibility(conn, payload.payment_method, payload.card_id)
-
-    if payload.installments > 1 and (
-        payload.kind != "expense" or payload.payment_method != "credit_card"
-    ):
-        raise BusinessRuleError(
-            "Parcelamento está disponível apenas para despesas no Crédito."
-        )
 
     base_invoice_month: str | None = None
     if payload.payment_method == "credit_card" and card is not None:
         base_invoice_month = compute_invoice_month(payload.occurred_on, card.closing_day)
 
+    def _resolve_tx_status(tx_date: date) -> str:
+        if payload.status is not None:
+            return payload.status
+        if payload.payment_method != "credit_card" and tx_date > ref:
+            return "scheduled"
+        return "posted"
+
     query = """
         INSERT INTO public.financial_transactions (
             category_id, card_id, payment_method, invoice_month,
             installment_group_id, installment_number, installment_total,
-            kind, amount, currency, description, notes, occurred_on, source
+            kind, amount, currency, description, notes, occurred_on, source, status
         )
         VALUES (
             %(category_id)s, %(card_id)s, %(payment_method)s, %(invoice_month)s,
             %(installment_group_id)s, %(installment_number)s, %(installment_total)s,
             %(kind)s, %(amount)s, %(currency)s, %(description)s, %(notes)s,
-            %(occurred_on)s, %(source)s
+            %(occurred_on)s, %(source)s, %(status)s
         )
         RETURNING id
     """
-    base_params = payload.model_dump(exclude={"installments"})
+    base_params = payload.model_dump(exclude={"installments", "status"})
 
     if payload.installments == 1:
         row_params = {
@@ -562,6 +566,7 @@ def create_transaction(
             "installment_group_id": None,
             "installment_number": None,
             "installment_total": None,
+            "status": _resolve_tx_status(payload.occurred_on),
         }
         with conn.cursor() as cur:
             cur.execute(query, row_params)
@@ -591,6 +596,7 @@ def create_transaction(
                     "installment_group_id": group_id,
                     "installment_number": idx + 1,
                     "installment_total": payload.installments,
+                    "status": _resolve_tx_status(part_date),
                 },
             )
             inserted = cur.fetchone()
@@ -773,6 +779,53 @@ def delete_transaction(conn: psycopg.Connection, transaction_id: UUID) -> None:
             )
 
 
+def confirm_scheduled_transaction(
+    conn: psycopg.Connection,
+    transaction_id: UUID,
+    payload: TransactionConfirmRequest,
+    *,
+    reference_date: date | None = None,
+) -> TransactionRead:
+    """Confirm a scheduled (future) income/expense as realized ('posted')."""
+    existing = get_transaction(conn, transaction_id)
+    if existing.status != "scheduled":
+        raise BusinessRuleError("Este lançamento já está efetivado ou pausado.")
+
+    ref = reference_date or date.today()
+    effective_date = (
+        payload.occurred_on
+        if payload.occurred_on is not None
+        else min(existing.occurred_on, ref)
+    )
+    effective_amount = (
+        payload.amount if payload.amount is not None else existing.amount
+    )
+
+    invoice_month = existing.invoice_month
+    if existing.payment_method == "credit_card" and existing.card_id is not None:
+        card = get_card(conn, existing.card_id)
+        invoice_month = compute_invoice_month(effective_date, card.closing_day)
+
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE public.financial_transactions
+            SET status = 'posted',
+                occurred_on = %(occurred_on)s,
+                amount = %(amount)s,
+                invoice_month = %(invoice_month)s
+            WHERE id = %(id)s
+            """,
+            {
+                "id": transaction_id,
+                "occurred_on": effective_date,
+                "amount": effective_amount,
+                "invoice_month": invoice_month,
+            },
+        )
+    return get_transaction(conn, transaction_id)
+
+
 def get_financial_summary(
     conn: psycopg.Connection,
     *,
@@ -780,21 +833,33 @@ def get_financial_summary(
     end_date: date | None = None,
     reference_date: date | None = None,
 ) -> FinancialSummary:
-    """Compute income, expense, balance, and transaction count (excluding paused rows)."""
+    """Compute realized totals (posted) and scheduled forecast totals for a date window."""
     materialize_due_fixed_recurring_entries(conn, reference_date=reference_date)
     where_clause, params = _build_transaction_where(
-        status_filter="posted",
         start_date=start_date,
         end_date=end_date,
     )
     query = sql.SQL(
         """
         SELECT
-            COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE 0 END), 0)::numeric(12, 2)
-                AS total_income,
-            COALESCE(SUM(CASE WHEN t.kind = 'expense' THEN t.amount ELSE 0 END), 0)::numeric(12, 2)
-                AS total_expense,
-            COUNT(*)::int AS transaction_count
+            COALESCE(
+                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'income' THEN t.amount ELSE 0 END),
+                0
+            )::numeric(12, 2) AS total_income,
+            COALESCE(
+                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'expense' THEN t.amount ELSE 0 END),
+                0
+            )::numeric(12, 2) AS total_expense,
+            COUNT(*) FILTER (WHERE t.status = 'posted')::int AS transaction_count,
+            COALESCE(
+                SUM(CASE WHEN t.status = 'scheduled' AND t.kind = 'income' THEN t.amount ELSE 0 END),
+                0
+            )::numeric(12, 2) AS scheduled_income,
+            COALESCE(
+                SUM(CASE WHEN t.status = 'scheduled' AND t.kind = 'expense' THEN t.amount ELSE 0 END),
+                0
+            )::numeric(12, 2) AS scheduled_expense,
+            COUNT(*) FILTER (WHERE t.status = 'scheduled')::int AS scheduled_count
         FROM public.financial_transactions t
         {where_clause}
         """
@@ -811,6 +876,9 @@ def get_financial_summary(
         total_expense=total_expense,
         balance=total_income - total_expense,
         transaction_count=row["transaction_count"],
+        scheduled_income=row["scheduled_income"],
+        scheduled_expense=row["scheduled_expense"],
+        scheduled_count=row["scheduled_count"],
     )
 
 

@@ -76,7 +76,7 @@ export function formatPaymentMethodLabel(
 }
 
 export type TransactionSource = "manual" | "natural_language" | "recurring";
-export type TransactionStatus = "posted" | "paused";
+export type TransactionStatus = "posted" | "scheduled" | "paused";
 export type RecurringMode = "fixed" | "variable";
 export type RecurringEntryStatus = "active" | "paused" | "cancelled";
 export type RecurringMonthItemStatus =
@@ -169,6 +169,7 @@ export interface TransactionCreate {
   category_id: string | null;
   card_id?: string | null;
   payment_method?: PaymentMethod;
+  status?: "posted" | "scheduled";
   installments?: number;
   kind: FinancialKind;
   amount: number;
@@ -184,6 +185,9 @@ export interface FinancialSummary {
   total_expense: string | number;
   balance: string | number;
   transaction_count: number;
+  scheduled_income?: string | number;
+  scheduled_expense?: string | number;
+  scheduled_count?: number;
 }
 
 export interface CategoryBreakdownItem {

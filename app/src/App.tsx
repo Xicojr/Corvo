@@ -274,6 +274,10 @@ export function App() {
   const [editingWishlistItem, setEditingWishlistItem] =
     useState<WishlistItem | null>(null);
   const [txFilter, setTxFilter] = useState<FinancialKind | null>(null);
+  const [ledgerMonth, setLedgerMonth] = useState<string | null>(() =>
+    currentYearMonth(),
+  );
+  const [confirmingTxId, setConfirmingTxId] = useState<string | null>(null);
   const [paymentMethodFilter, setPaymentMethodFilter] =
     useState<PaymentMethod | null>(null);
   const [cardFilter, setCardFilter] = useState<string | null>(null);
@@ -384,11 +388,22 @@ export function App() {
       cFilter: string | null = cardFilter,
       invMonth: string = invoiceMonth,
       recMonth: string = recurringMonth,
+      ledMonth: string | null = ledgerMonth,
     ) => {
       if (!silent) {
         setFinanceLoading(true);
       }
       const today = todayIsoDate();
+      let ledgerStart: string | null = null;
+      let ledgerEnd: string | null = null;
+      if (ledMonth) {
+        const [y, m] = ledMonth.split("-").map(Number);
+        if (y && m) {
+          const lastDay = new Date(y, m, 0).getDate();
+          ledgerStart = `${ledMonth}-01`;
+          ledgerEnd = `${ledMonth}-${String(lastDay).padStart(2, "0")}`;
+        }
+      }
       // Fetch recurring overview first so due fixed subscriptions auto-materialize
       // before summary, analytics, transactions, and invoices are queried.
       const recurringData = await financeApi.getRecurringOverview(
@@ -406,12 +421,17 @@ export function App() {
         wishlistData,
         wishlistSummaryData,
       ] = await Promise.all([
-        financeApi.getSummary(),
+        financeApi.getSummary({
+          start_date: ledgerStart,
+          end_date: ledgerEnd,
+        }),
         financeApi.getAnalytics(months),
         financeApi.listTransactions({
           kind: filter,
           payment_method: pmFilter,
           card_id: cFilter,
+          start_date: ledgerStart,
+          end_date: ledgerEnd,
         }),
         financeApi.listCategories(),
         financeApi.listCards(),
@@ -436,6 +456,7 @@ export function App() {
       analyticsMonths,
       cardFilter,
       invoiceMonth,
+      ledgerMonth,
       paymentMethodFilter,
       recurringMonth,
     ],
@@ -858,13 +879,32 @@ export function App() {
   };
 
   const handleCreateTransaction = async (payload: TransactionCreate) => {
-    await financeApi.createTransaction(payload);
+    await financeApi.createTransaction(payload, todayIsoDate());
     const installmentSuffix =
       payload.installments && payload.installments > 1
         ? ` em ${payload.installments}x`
         : "";
     setToast(`Lançamento "${payload.description}"${installmentSuffix} salvo.`);
     await refreshActiveTab(activeTab, true);
+  };
+
+  const handleConfirmScheduledTransaction = async (tx: Transaction) => {
+    setConfirmingTxId(tx.id);
+    try {
+      await financeApi.confirmTransaction(tx.id, undefined, todayIsoDate());
+      setToast(
+        tx.kind === "income"
+          ? `Recebimento de "${tx.description}" confirmado!`
+          : `Pagamento de "${tx.description}" confirmado!`,
+      );
+      await Promise.all([loadFinance(txFilter, true), loadOverview(true)]);
+    } catch (err) {
+      setToast(
+        err instanceof Error ? err.message : "Erro ao confirmar lançamento.",
+      );
+    } finally {
+      setConfirmingTxId(null);
+    }
   };
 
   const handleDeleteTransaction = async (tx: Transaction) => {
@@ -1999,13 +2039,17 @@ export function App() {
                     transactions={transactions}
                     cards={cards}
                     loading={financeLoading}
+                    activeMonth={ledgerMonth}
                     activeFilter={txFilter}
                     activePaymentMethod={paymentMethodFilter}
                     activeCardId={cardFilter}
                     deletingId={deletingTxId}
+                    confirmingScheduledId={confirmingTxId}
+                    onMonthChange={setLedgerMonth}
                     onFilterChange={setTxFilter}
                     onPaymentMethodChange={setPaymentMethodFilter}
                     onCardFilterChange={setCardFilter}
+                    onConfirmScheduled={handleConfirmScheduledTransaction}
                     onDelete={handleDeleteTransaction}
                   />
                 </div>
