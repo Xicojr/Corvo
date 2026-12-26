@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.core.db import get_db
 from app.repositories import finance as finance_repo
+from app.repositories import investments as investments_repo
 from app.schemas.finance import (
     CardInvoicePayRequest,
     CardInvoiceRead,
@@ -42,6 +43,15 @@ from app.schemas.finance import (
     WishlistPurchaseRequest,
     WishlistStatus,
     WishlistSummary,
+)
+from app.schemas.investments import (
+    InvestmentAssetCreate,
+    InvestmentAssetRead,
+    InvestmentAssetUpdate,
+    InvestmentMovementCreate,
+    InvestmentMovementRead,
+    InvestmentMovementType,
+    InvestmentsOverview,
 )
 
 router = APIRouter(prefix="/finance", tags=["finance"])
@@ -586,3 +596,137 @@ def purchase_wishlist_item(
 ) -> WishlistItemRead:
     """Mark a wishlist item as purchased and create its financial transaction."""
     return finance_repo.purchase_wishlist_item(conn, item_id, payload)
+
+
+@router.get(
+    "/investments",
+    response_model=InvestmentsOverview,
+    summary="Carteira consolidada de investimentos, indicadores BCB e evolução patrimonial",
+)
+def get_investments_overview(
+    conn: DbConn,
+    months: int = Query(default=6, ge=1, le=24),
+    reference_date: date | None = None,
+    include_inactive: bool = False,
+) -> InvestmentsOverview:
+    """Return portfolio summary, auto-synced BCB rates, allocation, evolution, and assets."""
+    return investments_repo.get_investments_overview(
+        conn,
+        months=months,
+        reference_date=reference_date,
+        include_inactive=include_inactive,
+    )
+
+
+@router.post(
+    "/investments/assets",
+    response_model=InvestmentAssetRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Cadastra um ativo ou caixinha de investimento",
+)
+def create_investment_asset(
+    payload: InvestmentAssetCreate,
+    conn: DbConn,
+    reference_date: date | None = None,
+) -> InvestmentAssetRead:
+    """Create an investment asset with optional initial contribution."""
+    return investments_repo.create_investment_asset(
+        conn,
+        payload,
+        reference_date=reference_date,
+    )
+
+
+@router.get(
+    "/investments/assets/{asset_id}",
+    response_model=InvestmentAssetRead,
+    summary="Obtém um ativo de investimento com saldo atualizado",
+)
+def get_investment_asset(
+    asset_id: UUID,
+    conn: DbConn,
+    reference_date: date | None = None,
+) -> InvestmentAssetRead:
+    """Return a single investment asset with live valuation."""
+    return investments_repo.get_investment_asset(
+        conn,
+        asset_id,
+        reference_date=reference_date,
+    )
+
+
+@router.patch(
+    "/investments/assets/{asset_id}",
+    response_model=InvestmentAssetRead,
+    summary="Atualiza um ativo ou calibra saldo/posição atual",
+)
+def update_investment_asset(
+    asset_id: UUID,
+    payload: InvestmentAssetUpdate,
+    conn: DbConn,
+    reference_date: date | None = None,
+) -> InvestmentAssetRead:
+    """Partially update an investment asset or set manual position snapshot."""
+    return investments_repo.update_investment_asset(
+        conn,
+        asset_id,
+        payload,
+        reference_date=reference_date,
+    )
+
+
+@router.delete(
+    "/investments/assets/{asset_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove um ativo de investimento e suas movimentações",
+)
+def delete_investment_asset(asset_id: UUID, conn: DbConn) -> Response:
+    """Delete an investment asset."""
+    investments_repo.delete_investment_asset(conn, asset_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/investments/movements",
+    response_model=list[InvestmentMovementRead],
+    summary="Lista movimentações de investimentos (aportes, resgates e proventos)",
+)
+def list_investment_movements(
+    conn: DbConn,
+    asset_id: UUID | None = None,
+    movement_type: InvestmentMovementType | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[InvestmentMovementRead]:
+    """List investment movements separated from consumption expenses."""
+    return investments_repo.list_investment_movements(
+        conn,
+        asset_id=asset_id,
+        movement_type=movement_type,
+        limit=limit,
+    )
+
+
+@router.post(
+    "/investments/assets/{asset_id}/movements",
+    response_model=InvestmentMovementRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Registra aporte, resgate ou provento em um ativo",
+)
+def create_investment_movement(
+    asset_id: UUID,
+    payload: InvestmentMovementCreate,
+    conn: DbConn,
+) -> InvestmentMovementRead:
+    """Record a contribution, redemption, or dividend without inflating consumption expenses."""
+    return investments_repo.create_investment_movement(conn, asset_id, payload)
+
+
+@router.delete(
+    "/investments/movements/{movement_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove uma movimentação de investimento",
+)
+def delete_investment_movement(movement_id: UUID, conn: DbConn) -> Response:
+    """Delete an investment movement."""
+    investments_repo.delete_investment_movement(conn, movement_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

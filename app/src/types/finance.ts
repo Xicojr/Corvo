@@ -503,3 +503,266 @@ export interface TransactionRecurringActionResult {
   transaction: Transaction | null;
   recurring_entry_status: RecurringEntryStatus | null;
 }
+
+export type InvestmentAssetClass =
+  | "emergency_reserve"
+  | "fixed_income"
+  | "fiis"
+  | "stocks"
+  | "crypto"
+  | "international"
+  | "other";
+
+export type InvestmentIndexer =
+  | "cdi"
+  | "selic"
+  | "ipca"
+  | "prefixado"
+  | "manual";
+
+export type InvestmentMovementType = "contribution" | "redemption" | "dividend";
+
+export const INVESTMENT_CLASS_ORDER: InvestmentAssetClass[] = [
+  "emergency_reserve",
+  "fixed_income",
+  "fiis",
+  "stocks",
+  "crypto",
+  "international",
+  "other",
+];
+
+export const INVESTMENT_CLASS_META: Record<
+  InvestmentAssetClass,
+  { label: string; shortLabel: string; color: string }
+> = {
+  emergency_reserve: {
+    label: "Reserva de Emergência",
+    shortLabel: "Reserva",
+    color: "#34D399",
+  },
+  fixed_income: {
+    label: "Renda Fixa",
+    shortLabel: "Renda Fixa",
+    color: "#38BDF8",
+  },
+  fiis: {
+    label: "FIIs",
+    shortLabel: "FIIs",
+    color: "#EE9B1B",
+  },
+  stocks: {
+    label: "Ações",
+    shortLabel: "Ações",
+    color: "#A78BFA",
+  },
+  crypto: {
+    label: "Cripto",
+    shortLabel: "Cripto",
+    color: "#F97316",
+  },
+  international: {
+    label: "Exterior",
+    shortLabel: "Exterior",
+    color: "#2DD4BF",
+  },
+  other: {
+    label: "Outros",
+    shortLabel: "Outros",
+    color: "#94A3B8",
+  },
+};
+
+export const INVESTMENT_INDEXER_META: Record<
+  InvestmentIndexer,
+  { label: string; rateLabel: string; ratePlaceholder: string; needsRate: boolean }
+> = {
+  cdi: {
+    label: "% do CDI",
+    rateLabel: "% do CDI",
+    ratePlaceholder: "100",
+    needsRate: true,
+  },
+  selic: {
+    label: "Selic",
+    rateLabel: "% da Selic",
+    ratePlaceholder: "100",
+    needsRate: false,
+  },
+  ipca: {
+    label: "IPCA + taxa",
+    rateLabel: "Taxa adicional (% a.a.)",
+    ratePlaceholder: "6,5",
+    needsRate: false,
+  },
+  prefixado: {
+    label: "Pré-fixado",
+    rateLabel: "Taxa fixa (% a.a.)",
+    ratePlaceholder: "14,2",
+    needsRate: true,
+  },
+  manual: {
+    label: "Manual / Renda Variável",
+    rateLabel: "",
+    ratePlaceholder: "",
+    needsRate: false,
+  },
+};
+
+export function formatIndexerBadge(
+  indexer: InvestmentIndexer,
+  rate: string | number | null,
+): string {
+  const num = rate !== null && rate !== undefined ? Number(rate) : null;
+  const formatted =
+    num !== null && Number.isFinite(num)
+      ? Number.isInteger(num)
+        ? String(num)
+        : num.toFixed(1).replace(".", ",")
+      : null;
+
+  if (indexer === "cdi") {
+    return formatted ? `${formatted}% CDI` : "CDI";
+  }
+  if (indexer === "selic") {
+    return formatted && formatted !== "100" ? `${formatted}% Selic` : "Selic";
+  }
+  if (indexer === "ipca") {
+    return formatted ? `IPCA + ${formatted}%` : "IPCA";
+  }
+  if (indexer === "prefixado") {
+    return formatted ? `${formatted}% a.a.` : "Pré-fixado";
+  }
+  return "Posição manual";
+}
+
+export interface MarketIndicators {
+  cdi_annual: string | number | null;
+  cdi_annual_date: string | null;
+  selic_annual: string | number | null;
+  selic_annual_date: string | null;
+  ipca_monthly: string | number | null;
+  ipca_monthly_date: string | null;
+  last_synced_on: string | null;
+}
+
+export interface InvestmentAsset {
+  id: string;
+  name: string;
+  asset_class: InvestmentAssetClass;
+  institution: string | null;
+  ticker: string | null;
+  indexer: InvestmentIndexer;
+  indexer_rate: string | number | null;
+  tax_exempt: boolean;
+  liquidity_label: string | null;
+  maturity_date: string | null;
+  manual_balance: string | number | null;
+  manual_balance_on: string | null;
+  color: string | null;
+  is_active: boolean;
+  notes: string | null;
+  total_contributions: string | number;
+  total_redemptions: string | number;
+  total_dividends: string | number;
+  net_invested: string | number;
+  gross_balance: string | number;
+  gross_yield: string | number;
+  return_pct: number;
+  ir_rate_pct: number;
+  estimated_ir: string | number;
+  estimated_net_balance: string | number;
+  movement_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InvestmentAssetCreate {
+  name: string;
+  asset_class: InvestmentAssetClass;
+  institution?: string | null;
+  ticker?: string | null;
+  indexer: InvestmentIndexer;
+  indexer_rate?: number | null;
+  tax_exempt?: boolean;
+  liquidity_label?: string | null;
+  maturity_date?: string | null;
+  color?: string | null;
+  notes?: string | null;
+  initial_amount?: number | null;
+  initial_date?: string | null;
+}
+
+export interface InvestmentAssetUpdate {
+  name?: string;
+  asset_class?: InvestmentAssetClass;
+  institution?: string | null;
+  ticker?: string | null;
+  indexer?: InvestmentIndexer;
+  indexer_rate?: number | null;
+  tax_exempt?: boolean;
+  liquidity_label?: string | null;
+  maturity_date?: string | null;
+  manual_balance?: number | null;
+  manual_balance_on?: string | null;
+  color?: string | null;
+  is_active?: boolean;
+  notes?: string | null;
+}
+
+export interface InvestmentMovement {
+  id: string;
+  asset_id: string;
+  asset_name: string;
+  asset_class: InvestmentAssetClass;
+  movement_type: InvestmentMovementType;
+  amount: string | number;
+  occurred_on: string;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InvestmentMovementCreate {
+  movement_type: InvestmentMovementType;
+  amount: number;
+  occurred_on: string;
+  notes?: string | null;
+}
+
+export interface AssetClassAllocationItem {
+  asset_class: InvestmentAssetClass;
+  total_balance: string | number;
+  net_invested: string | number;
+  percentage: number;
+  asset_count: number;
+}
+
+export interface MonthlyPatrimonyPoint {
+  month: string;
+  total_balance: string | number;
+  net_invested: string | number;
+  monthly_net_contribution: string | number;
+}
+
+export interface InvestmentsSummary {
+  total_gross_balance: string | number;
+  total_net_balance: string | number;
+  total_net_invested: string | number;
+  total_gross_yield: string | number;
+  total_return_pct: number;
+  month_contributions: string | number;
+  month_redemptions: string | number;
+  month_dividends: string | number;
+  active_assets_count: number;
+}
+
+export interface InvestmentsOverview {
+  reference_date: string;
+  indicators: MarketIndicators;
+  summary: InvestmentsSummary;
+  allocation: AssetClassAllocationItem[];
+  monthly_evolution: MonthlyPatrimonyPoint[];
+  assets: InvestmentAsset[];
+  recent_movements: InvestmentMovement[];
+}
