@@ -1,10 +1,21 @@
 import { useMemo, useState } from "react";
-import { Repeat, Search, Trash2 } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Repeat,
+  Search,
+  Trash2,
+} from "lucide-react";
 
 import {
+  currentYearMonth,
   formatCurrencyBRL,
   formatDateBR,
+  formatInvoiceMonthBR,
   formatInvoiceMonthShortBR,
+  shiftYearMonth,
 } from "../lib/formatters";
 import {
   formatPaymentMethodLabel,
@@ -20,13 +31,17 @@ interface TransactionListProps {
   transactions: Transaction[];
   cards: FinancialCard[];
   loading: boolean;
+  activeMonth: string | null;
   activeFilter: FinancialKind | null;
   activePaymentMethod: PaymentMethod | null;
   activeCardId: string | null;
   deletingId: string | null;
+  confirmingScheduledId: string | null;
+  onMonthChange: (nextMonth: string | null) => void;
   onFilterChange: (kind: FinancialKind | null) => void;
   onPaymentMethodChange: (method: PaymentMethod | null) => void;
   onCardFilterChange: (cardId: string | null) => void;
+  onConfirmScheduled: (tx: Transaction) => void;
   onDelete: (tx: Transaction) => void;
 }
 
@@ -40,17 +55,22 @@ export function TransactionList({
   transactions,
   cards,
   loading,
+  activeMonth,
   activeFilter,
   activePaymentMethod,
   activeCardId,
   deletingId,
+  confirmingScheduledId,
+  onMonthChange,
   onFilterChange,
   onPaymentMethodChange,
   onCardFilterChange,
+  onConfirmScheduled,
   onDelete,
 }: TransactionListProps) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const thisMonth = currentYearMonth();
 
   const visibleTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -75,9 +95,53 @@ export function TransactionList({
     <section aria-label="Lançamentos" className="space-y-3">
       <div className="border-hairline flex flex-col gap-3 border-b pb-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-sm font-semibold text-slate-200">
-            Histórico de lançamentos
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-slate-200">
+              Extrato
+            </h2>
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  onMonthChange(shiftYearMonth(activeMonth ?? thisMonth, -1))
+                }
+                aria-label="Mês anterior"
+                className="border-edge bg-well hover:bg-hover rounded-lg border p-1.5 text-slate-300 transition-colors"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <span className="min-w-[126px] text-center font-mono text-xs font-semibold text-slate-100 tabular-nums">
+                {activeMonth ? formatInvoiceMonthBR(activeMonth) : "Todo o período"}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  onMonthChange(shiftYearMonth(activeMonth ?? thisMonth, 1))
+                }
+                aria-label="Próximo mês"
+                className="border-edge bg-well hover:bg-hover rounded-lg border p-1.5 text-slate-300 transition-colors"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+              {activeMonth !== null ? (
+                <button
+                  type="button"
+                  onClick={() => onMonthChange(null)}
+                  className="text-accent hover:text-accent-hover ml-1 text-[11px] font-semibold"
+                >
+                  Ver tudo
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onMonthChange(thisMonth)}
+                  className="text-accent hover:text-accent-hover ml-1 text-[11px] font-semibold"
+                >
+                  Mês atual
+                </button>
+              )}
+            </div>
+          </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <label className="relative min-w-[200px] flex-1 sm:w-56 sm:flex-initial">
@@ -186,6 +250,7 @@ export function TransactionList({
           {visibleTransactions.map((tx) => {
             const isIncome = tx.kind === "income";
             const isPaused = tx.status === "paused";
+            const isScheduled = tx.status === "scheduled";
             const isRecurring = Boolean(tx.recurring_entry_id);
             const amountPrefix = isIncome ? "+" : "-";
             const isConfirming = confirmingId === tx.id;
@@ -212,6 +277,18 @@ export function TransactionList({
                       >
                         {tx.description}
                       </p>
+                      {isScheduled && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                            isIncome
+                              ? "border-sky-500/35 bg-sky-500/12 text-sky-400"
+                              : "border-amber-500/35 bg-amber-500/12 text-amber-400"
+                          }`}
+                        >
+                          <Clock className="h-2.5 w-2.5" />
+                          {isIncome ? "A receber" : "A pagar"}
+                        </span>
+                      )}
                       {isPaused && (
                         <span className="rounded-md border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-amber-400">
                           Pausada
@@ -262,14 +339,32 @@ export function TransactionList({
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2.5">
+                <div className="flex shrink-0 items-center gap-2">
+                  {isScheduled && (
+                    <button
+                      type="button"
+                      disabled={confirmingScheduledId === tx.id}
+                      onClick={() => onConfirmScheduled(tx)}
+                      className="border-edge bg-well hover:bg-hover inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold text-emerald-400 transition-colors disabled:opacity-40"
+                    >
+                      <CheckCircle2 className="h-3 w-3" />
+                      {confirmingScheduledId === tx.id
+                        ? "Confirmando…"
+                        : isIncome
+                          ? "Recebido"
+                          : "Pago"}
+                    </button>
+                  )}
+
                   <span
                     className={`font-mono text-sm font-semibold whitespace-nowrap tabular-nums ${
                       isPaused
                         ? "text-slate-500 line-through"
-                        : isIncome
-                          ? "text-emerald-400"
-                          : "text-rose-400"
+                        : isScheduled
+                          ? "text-slate-300"
+                          : isIncome
+                            ? "text-emerald-400"
+                            : "text-rose-400"
                     }`}
                   >
                     {isPaused ? "" : amountPrefix}

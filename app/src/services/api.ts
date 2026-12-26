@@ -196,8 +196,16 @@ function buildQuery(params: Record<string, string | null | undefined>): string {
 }
 
 export const financeApi = {
-  getSummary(): Promise<FinancialSummary> {
-    return request<FinancialSummary>("/finance/summary");
+  getSummary(filters?: {
+    start_date?: string | null;
+    end_date?: string | null;
+  }): Promise<FinancialSummary> {
+    return request<FinancialSummary>(
+      `/finance/summary${buildQuery({
+        start_date: filters?.start_date,
+        end_date: filters?.end_date,
+      })}`,
+    );
   },
 
   getAnalytics(months = 6): Promise<FinanceAnalytics> {
@@ -211,6 +219,8 @@ export const financeApi = {
     payment_method?: PaymentMethod | null;
     card_id?: string | null;
     invoice_month?: string | null;
+    start_date?: string | null;
+    end_date?: string | null;
   }): Promise<Transaction[]> {
     return request<Transaction[]>(
       `/finance/transactions${buildQuery({
@@ -218,22 +228,46 @@ export const financeApi = {
         payment_method: filters?.payment_method,
         card_id: filters?.card_id,
         invoice_month: filters?.invoice_month,
+        start_date: filters?.start_date,
+        end_date: filters?.end_date,
       })}`,
     );
   },
 
-  createTransaction(payload: TransactionCreate): Promise<Transaction> {
-    return request<Transaction>("/finance/transactions", {
-      method: "POST",
-      body: JSON.stringify({
-        ...payload,
-        payment_method: payload.payment_method ?? "pix",
-        card_id: payload.card_id ?? null,
-        installments: payload.installments ?? 1,
-        currency: payload.currency ?? "BRL",
-        source: payload.source ?? "manual",
-      }),
-    });
+  createTransaction(
+    payload: TransactionCreate,
+    referenceDate?: string,
+  ): Promise<Transaction> {
+    return request<Transaction>(
+      `/finance/transactions${buildQuery({ reference_date: referenceDate })}`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          ...payload,
+          payment_method: payload.payment_method ?? "pix",
+          card_id: payload.card_id ?? null,
+          installments: payload.installments ?? 1,
+          currency: payload.currency ?? "BRL",
+          source: payload.source ?? "manual",
+        }),
+      },
+    );
+  },
+
+  confirmTransaction(
+    id: string,
+    payload?: { occurred_on?: string; amount?: number },
+    referenceDate?: string,
+  ): Promise<Transaction> {
+    return request<Transaction>(
+      `/finance/transactions/${encodeURIComponent(id)}/confirm${buildQuery({
+        reference_date: referenceDate,
+      })}`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload ?? {}),
+      },
+    );
   },
 
   deleteTransaction(id: string): Promise<void> {

@@ -9,6 +9,10 @@ export function SummaryCards({ summary }: SummaryCardsProps) {
   const income = toNumericAmount(summary.total_income);
   const expense = toNumericAmount(summary.total_expense);
   const balance = toNumericAmount(summary.balance);
+  const scheduledIncome = toNumericAmount(summary.scheduled_income ?? 0);
+  const scheduledExpense = toNumericAmount(summary.scheduled_expense ?? 0);
+  const scheduledCount = summary.scheduled_count ?? 0;
+  const projectedBalance = balance + scheduledIncome - scheduledExpense;
   const balancePositive = balance >= 0;
   const committedPct =
     income > 0 ? Math.min(999, Math.round((expense / income) * 100)) : null;
@@ -23,8 +27,10 @@ export function SummaryCards({ summary }: SummaryCardsProps) {
         <p className="mt-1.5 font-mono text-xl font-semibold text-emerald-400 tabular-nums sm:text-2xl">
           +{formatCurrencyBRL(summary.total_income)}
         </p>
-        <p className="mt-1 text-[11px] text-slate-500">
-          Entradas acumuladas no filtro
+        <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums">
+          {scheduledIncome > 0
+            ? `+${formatCurrencyBRL(scheduledIncome)} a receber`
+            : "Entradas realizadas no filtro"}
         </p>
       </div>
 
@@ -34,9 +40,11 @@ export function SummaryCards({ summary }: SummaryCardsProps) {
           -{formatCurrencyBRL(summary.total_expense)}
         </p>
         <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums">
-          {committedPct !== null
-            ? `${committedPct}% das receitas comprometidas`
-            : "Saídas acumuladas no filtro"}
+          {scheduledExpense > 0
+            ? `-${formatCurrencyBRL(scheduledExpense)} a pagar`
+            : committedPct !== null
+              ? `${committedPct}% das receitas comprometidas`
+              : "Saídas realizadas no filtro"}
         </p>
       </div>
 
@@ -51,7 +59,9 @@ export function SummaryCards({ summary }: SummaryCardsProps) {
           {formatCurrencyBRL(summary.balance)}
         </p>
         <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums">
-          {summary.transaction_count} lançamento(s) registrado(s)
+          {scheduledCount > 0
+            ? `Previsto c/ futuros: ${projectedBalance >= 0 ? "+" : ""}${formatCurrencyBRL(projectedBalance)}`
+            : `${summary.transaction_count} lançamento(s) efetivado(s)`}
         </p>
       </div>
     </section>

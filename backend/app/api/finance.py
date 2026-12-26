@@ -29,6 +29,7 @@ from app.schemas.finance import (
     RecurringEntryRead,
     RecurringEntryUpdate,
     RecurringOverview,
+    TransactionConfirmRequest,
     TransactionCreate,
     TransactionRead,
     TransactionRecurringActionRequest,
@@ -183,9 +184,15 @@ def delete_card(card_id: UUID, conn: DbConn) -> Response:
     status_code=status.HTTP_201_CREATED,
     summary="Cria um lançamento financeiro",
 )
-def create_transaction(payload: TransactionCreate, conn: DbConn) -> TransactionRead:
-    """Create a new income or expense transaction."""
-    return finance_repo.create_transaction(conn, payload)
+def create_transaction(
+    payload: TransactionCreate,
+    conn: DbConn,
+    reference_date: date | None = None,
+) -> TransactionRead:
+    """Create a new income or expense transaction (supports installments and future scheduled items)."""
+    return finance_repo.create_transaction(
+        conn, payload, reference_date=reference_date
+    )
 
 
 @router.get(
@@ -255,6 +262,26 @@ def delete_transaction(transaction_id: UUID, conn: DbConn) -> Response:
     """Delete a financial transaction by ID."""
     finance_repo.delete_transaction(conn, transaction_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/transactions/{transaction_id}/confirm",
+    response_model=TransactionRead,
+    summary="Confirma o recebimento ou pagamento de um lançamento futuro/previsto",
+)
+def confirm_scheduled_transaction(
+    transaction_id: UUID,
+    conn: DbConn,
+    payload: TransactionConfirmRequest | None = None,
+    reference_date: date | None = None,
+) -> TransactionRead:
+    """Mark a scheduled future transaction as realized ('posted')."""
+    return finance_repo.confirm_scheduled_transaction(
+        conn,
+        transaction_id,
+        payload or TransactionConfirmRequest(),
+        reference_date=reference_date,
+    )
 
 
 @router.post(

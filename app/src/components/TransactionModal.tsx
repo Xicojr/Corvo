@@ -65,7 +65,6 @@ export function TransactionModal({
     if (nextKind === "income" && paymentMethod === "credit_card") {
       setPaymentMethod("pix");
       setCardId("");
-      setInstallments(1);
     }
   };
 
@@ -73,9 +72,6 @@ export function TransactionModal({
     setPaymentMethod(nextMethod);
     if (!PAYMENT_METHOD_META[nextMethod].supportsCard) {
       setCardId("");
-    }
-    if (nextMethod !== "credit_card") {
-      setInstallments(1);
     }
   };
 
@@ -108,10 +104,7 @@ export function TransactionModal({
         category_id: categoryId || null,
         payment_method: paymentMethod,
         card_id: supportsCard && cardId ? cardId : null,
-        installments:
-          kind === "expense" && paymentMethod === "credit_card"
-            ? installments
-            : 1,
+        installments,
         occurred_on: occurredOn,
         notes: notes.trim() || null,
         source: "manual",
@@ -144,6 +137,8 @@ export function TransactionModal({
     parsedAmountPreview > 0
       ? parsedAmountPreview / installments
       : null;
+  const isFutureScheduled =
+    occurredOn > todayIsoDate() && paymentMethod !== "credit_card";
 
   return (
     <div
@@ -355,44 +350,54 @@ export function TransactionModal({
             </div>
           )}
 
-          {/* Optional Installments selector for Credit Card expenses */}
-          {kind === "expense" && paymentMethod === "credit_card" && (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[120px_1fr] sm:items-end">
-              <div>
-                <label
-                  htmlFor="tx-installments"
-                  className="mb-1 block text-xs font-medium text-slate-400"
-                >
-                  Parcelas
-                </label>
-                <select
-                  id="tx-installments"
-                  value={installments}
-                  onChange={(e) => setInstallments(Number(e.target.value))}
-                  disabled={submitting}
-                  className="border-edge bg-well focus:border-accent w-full rounded-lg border px-3 py-2 font-mono text-sm text-slate-100 tabular-nums focus:outline-none"
-                >
-                  {Array.from({ length: 24 }, (_, idx) => idx + 1).map(
-                    (num) => (
-                      <option key={num} value={num}>
-                        {num}x
-                      </option>
-                    ),
-                  )}
-                </select>
-              </div>
-              <p className="pb-2 font-mono text-[11px] text-slate-400 tabular-nums">
-                {installments === 1
-                  ? "À vista na fatura"
-                  : installmentPreview !== null
-                    ? `${installments}x de ~${formatCurrencyBRL(installmentPreview)}${
-                        estimatedInvoiceMonth
-                          ? ` · 1ª em ${formatInvoiceMonthShortBR(estimatedInvoiceMonth)}`
-                          : ""
-                      }`
-                    : `${installments} parcelas mensais consecutivas`}
-              </p>
+          {/* Optional Installments selector for all payment methods & incomes */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[120px_1fr] sm:items-end">
+            <div>
+              <label
+                htmlFor="tx-installments"
+                className="mb-1 block text-xs font-medium text-slate-400"
+              >
+                Parcelas
+              </label>
+              <select
+                id="tx-installments"
+                value={installments}
+                onChange={(e) => setInstallments(Number(e.target.value))}
+                disabled={submitting}
+                className="border-edge bg-well focus:border-accent w-full rounded-lg border px-3 py-2 font-mono text-sm text-slate-100 tabular-nums focus:outline-none"
+              >
+                {Array.from({ length: 24 }, (_, idx) => idx + 1).map((num) => (
+                  <option key={num} value={num}>
+                    {num}x
+                  </option>
+                ))}
+              </select>
             </div>
+            <p className="pb-2 font-mono text-[11px] text-slate-400 tabular-nums">
+              {installments === 1
+                ? paymentMethod === "credit_card"
+                  ? "À vista na fatura"
+                  : "Lançamento único"
+                : installmentPreview !== null
+                  ? `${installments}x de ~${formatCurrencyBRL(installmentPreview)}${
+                      estimatedInvoiceMonth
+                        ? ` · 1ª em ${formatInvoiceMonthShortBR(estimatedInvoiceMonth)}`
+                        : " · mensais consecutivas"
+                    }`
+                  : `${installments} parcelas mensais consecutivas`}
+            </p>
+          </div>
+
+          {isFutureScheduled && (
+            <p className="border-hairline bg-well rounded-lg border px-3 py-2 text-[11px] text-slate-300">
+              Data futura: será salvo como{" "}
+              <strong className="text-accent font-semibold">
+                {kind === "income"
+                  ? "A receber (Previsto)"
+                  : "A pagar (Previsto)"}
+              </strong>{" "}
+              e não entra no saldo atual até você confirmar.
+            </p>
           )}
 
           <div>
