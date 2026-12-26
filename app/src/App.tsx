@@ -8,6 +8,7 @@ import {
   Download,
   Fingerprint,
   FolderKanban,
+  Landmark,
   LayoutDashboard,
   LogOut,
   Monitor,
@@ -30,6 +31,9 @@ import { CommandPalette } from "./components/CommandPalette";
 import { CorvoMark } from "./components/CorvoMark";
 import { EventModal } from "./components/EventModal";
 import { FinanceCharts } from "./components/FinanceCharts";
+import { InvestmentAssetModal } from "./components/InvestmentAssetModal";
+import { InvestmentMovementModal } from "./components/InvestmentMovementModal";
+import { InvestmentsView } from "./components/InvestmentsView";
 import { InvoicesView } from "./components/InvoicesView";
 import { JobModal } from "./components/JobModal";
 import { JobsView } from "./components/JobsView";
@@ -97,6 +101,12 @@ import type {
   FinancialCardUpdate,
   FinancialKind,
   FinancialSummary,
+  InvestmentAsset,
+  InvestmentAssetCreate,
+  InvestmentAssetUpdate,
+  InvestmentMovement,
+  InvestmentMovementCreate,
+  InvestmentsOverview,
   PaymentMethod,
   RecurringBillRegisterPayload,
   RecurringDeleteAction,
@@ -198,7 +208,12 @@ const EMPTY_WISHLIST_SUMMARY: WishlistSummary = {
   tracked_count: 0,
 };
 
-type FinanceSubView = "ledger" | "invoices" | "recurring" | "wishlist";
+type FinanceSubView =
+  | "ledger"
+  | "invoices"
+  | "recurring"
+  | "investments"
+  | "wishlist";
 
 export function App() {
   const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
@@ -243,6 +258,14 @@ export function App() {
     useState<RecurringEntry | null>(null);
   const [recurringDeleteTx, setRecurringDeleteTx] =
     useState<Transaction | null>(null);
+  const [investmentsOverview, setInvestmentsOverview] =
+    useState<InvestmentsOverview | null>(null);
+  const [investmentAssetModalOpen, setInvestmentAssetModalOpen] =
+    useState(false);
+  const [editingInvestmentAsset, setEditingInvestmentAsset] =
+    useState<InvestmentAsset | null>(null);
+  const [movementTargetAsset, setMovementTargetAsset] =
+    useState<InvestmentAsset | null>(null);
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([]);
   const [wishlistSummary, setWishlistSummary] = useState<WishlistSummary>(
     EMPTY_WISHLIST_SUMMARY,
@@ -379,6 +402,7 @@ export function App() {
         categoriesData,
         cardsData,
         invoicesData,
+        investmentsData,
         wishlistData,
         wishlistSummaryData,
       ] = await Promise.all([
@@ -392,6 +416,7 @@ export function App() {
         financeApi.listCategories(),
         financeApi.listCards(),
         financeApi.getInvoices(invMonth, today),
+        financeApi.getInvestments(6, today),
         financeApi.listWishlist(),
         financeApi.getWishlistSummary(),
       ]);
@@ -402,6 +427,7 @@ export function App() {
       setCategories(categoriesData);
       setCards(cardsData);
       setInvoicesOverview(invoicesData);
+      setInvestmentsOverview(investmentsData);
       setWishlistItems(wishlistData);
       setWishlistSummary(wishlistSummaryData);
       setFinanceLoading(false);
@@ -550,6 +576,8 @@ export function App() {
     cardsModalOpen ||
     recurringModalOpen ||
     recurringDeleteTx !== null ||
+    investmentAssetModalOpen ||
+    movementTargetAsset !== null ||
     wishlistModalOpen ||
     eventModalOpen ||
     taskModalOpen ||
@@ -673,6 +701,7 @@ export function App() {
       setCards([]);
       setInvoicesOverview(null);
       setRecurringOverview(null);
+      setInvestmentsOverview(null);
       setWishlistItems([]);
       setWishlistSummary(EMPTY_WISHLIST_SUMMARY);
       setJobs([]);
@@ -694,6 +723,7 @@ export function App() {
       setCards([]);
       setInvoicesOverview(null);
       setRecurringOverview(null);
+      setInvestmentsOverview(null);
       setWishlistItems([]);
       setWishlistSummary(EMPTY_WISHLIST_SUMMARY);
       setJobs([]);
@@ -941,6 +971,60 @@ export function App() {
     setToast(
       `"${item.entry.name}" dispensada em ${formatInvoiceMonthBR(item.competence_month)}.`,
     );
+    await loadFinance(txFilter, true);
+  };
+
+  const openCreateInvestmentAsset = () => {
+    setEditingInvestmentAsset(null);
+    setInvestmentAssetModalOpen(true);
+  };
+
+  const openEditInvestmentAsset = (asset: InvestmentAsset) => {
+    setEditingInvestmentAsset(asset);
+    setInvestmentAssetModalOpen(true);
+  };
+
+  const handleCreateInvestmentAsset = async (
+    payload: InvestmentAssetCreate,
+  ) => {
+    await financeApi.createInvestmentAsset(payload, todayIsoDate());
+    setToast(`Ativo "${payload.name}" adicionado à carteira.`);
+    await loadFinance(txFilter, true);
+  };
+
+  const handleUpdateInvestmentAsset = async (
+    id: string,
+    payload: InvestmentAssetUpdate,
+  ) => {
+    await financeApi.updateInvestmentAsset(id, payload, todayIsoDate());
+    setToast("Ativo atualizado.");
+    await loadFinance(txFilter, true);
+  };
+
+  const handleDeleteInvestmentAsset = async (asset: InvestmentAsset) => {
+    await financeApi.deleteInvestmentAsset(asset.id);
+    setToast(`Ativo "${asset.name}" removido.`);
+    await loadFinance(txFilter, true);
+  };
+
+  const handleCreateInvestmentMovement = async (
+    assetId: string,
+    payload: InvestmentMovementCreate,
+  ) => {
+    await financeApi.createInvestmentMovement(assetId, payload);
+    const label =
+      payload.movement_type === "redemption"
+        ? "Resgate"
+        : payload.movement_type === "dividend"
+          ? "Provento"
+          : "Aporte";
+    setToast(`${label} registrado na carteira.`);
+    await loadFinance(txFilter, true);
+  };
+
+  const handleDeleteInvestmentMovement = async (mov: InvestmentMovement) => {
+    await financeApi.deleteInvestmentMovement(mov.id);
+    setToast("Movimentação removida.");
     await loadFinance(txFilter, true);
   };
 
@@ -1740,6 +1824,15 @@ export function App() {
                         <Plus className="h-4 w-4" />
                         Nova recorrência
                       </button>
+                    ) : financeSubView === "investments" ? (
+                      <button
+                        type="button"
+                        onClick={openCreateInvestmentAsset}
+                        className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors"
+                      >
+                        <Plus className="h-4 w-4" />
+                        Novo ativo / caixinha
+                      </button>
                     ) : (
                       <button
                         type="button"
@@ -1821,6 +1914,21 @@ export function App() {
                           pendente
                         </span>
                       )}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={financeSubView === "investments"}
+                    onClick={() => setFinanceSubView("investments")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      financeSubView === "investments"
+                        ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                        : "hover:bg-hover border border-transparent text-slate-400 hover:text-slate-100"
+                    }`}
+                  >
+                    <Landmark className="h-3.5 w-3.5" />
+                    Investimentos
                   </button>
 
                   <button
@@ -1927,6 +2035,16 @@ export function App() {
                   onDeleteEntry={handleDeleteRecurringEntry}
                   onRegisterBill={handleRegisterRecurringBill}
                   onSkipMonth={handleSkipRecurringMonth}
+                />
+              ) : financeSubView === "investments" ? (
+                <InvestmentsView
+                  overview={investmentsOverview}
+                  loading={financeLoading}
+                  onOpenNewAsset={openCreateInvestmentAsset}
+                  onEditAsset={openEditInvestmentAsset}
+                  onDeleteAsset={handleDeleteInvestmentAsset}
+                  onOpenMovement={setMovementTargetAsset}
+                  onDeleteMovement={handleDeleteInvestmentMovement}
                 />
               ) : (
                 <WishlistView
@@ -2087,6 +2205,21 @@ export function App() {
         transaction={recurringDeleteTx}
         onClose={() => setRecurringDeleteTx(null)}
         onConfirm={handleConfirmRecurringDeleteAction}
+      />
+
+      <InvestmentAssetModal
+        open={investmentAssetModalOpen}
+        asset={editingInvestmentAsset}
+        onClose={() => setInvestmentAssetModalOpen(false)}
+        onCreate={handleCreateInvestmentAsset}
+        onUpdate={handleUpdateInvestmentAsset}
+      />
+
+      <InvestmentMovementModal
+        open={movementTargetAsset !== null}
+        asset={movementTargetAsset}
+        onClose={() => setMovementTargetAsset(null)}
+        onSubmit={handleCreateInvestmentMovement}
       />
 
       <CategoriesModal

@@ -31,6 +31,12 @@ import type {
   FinancialCardUpdate,
   FinancialKind,
   FinancialSummary,
+  InvestmentAsset,
+  InvestmentAssetCreate,
+  InvestmentAssetUpdate,
+  InvestmentMovement,
+  InvestmentMovementCreate,
+  InvestmentsOverview,
   PaymentMethod,
   PriceSnapshotSource,
   RecurringBillRegisterPayload,
@@ -487,6 +493,80 @@ export const financeApi = {
   listWishlistPriceHistory(id: string): Promise<WishlistPriceSnapshot[]> {
     return request<WishlistPriceSnapshot[]>(
       `/finance/wishlist/${encodeURIComponent(id)}/price-history`,
+    );
+  },
+
+  getInvestments(
+    months = 6,
+    referenceDate?: string,
+  ): Promise<InvestmentsOverview> {
+    return request<InvestmentsOverview>(
+      `/finance/investments${buildQuery({
+        months: String(months),
+        reference_date: referenceDate,
+      })}`,
+    );
+  },
+
+  createInvestmentAsset(
+    payload: InvestmentAssetCreate,
+    referenceDate?: string,
+  ): Promise<InvestmentAsset> {
+    return request<InvestmentAsset>(
+      `/finance/investments/assets${buildQuery({
+        reference_date: referenceDate,
+      })}`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  updateInvestmentAsset(
+    id: string,
+    payload: InvestmentAssetUpdate,
+    referenceDate?: string,
+  ): Promise<InvestmentAsset> {
+    return request<InvestmentAsset>(
+      `/finance/investments/assets/${encodeURIComponent(id)}${buildQuery({
+        reference_date: referenceDate,
+      })}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  deleteInvestmentAsset(id: string): Promise<void> {
+    return request<void>(
+      `/finance/investments/assets/${encodeURIComponent(id)}`,
+      {
+        method: "DELETE",
+      },
+    );
+  },
+
+  createInvestmentMovement(
+    assetId: string,
+    payload: InvestmentMovementCreate,
+  ): Promise<InvestmentMovement> {
+    return request<InvestmentMovement>(
+      `/finance/investments/assets/${encodeURIComponent(assetId)}/movements`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  deleteInvestmentMovement(movementId: string): Promise<void> {
+    return request<void>(
+      `/finance/investments/movements/${encodeURIComponent(movementId)}`,
+      {
+        method: "DELETE",
+      },
     );
   },
 };
