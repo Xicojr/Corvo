@@ -19,7 +19,7 @@ InvestmentAssetClass = Literal[
     "international",
     "other",
 ]
-InvestmentIndexer = Literal["cdi", "selic", "ipca", "prefixado", "manual"]
+InvestmentIndexer = Literal["cdi", "selic", "ipca", "prefixado", "poupanca", "manual"]
 InvestmentMovementType = Literal["contribution", "redemption", "dividend"]
 
 
@@ -32,6 +32,8 @@ class MarketIndicatorsRead(BaseModel):
     selic_annual_date: date | None = None
     ipca_monthly: Decimal | None = None
     ipca_monthly_date: date | None = None
+    poupanca_monthly: Decimal | None = None
+    poupanca_monthly_date: date | None = None
     last_synced_on: date | None = None
 
 

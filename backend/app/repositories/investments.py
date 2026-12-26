@@ -83,7 +83,7 @@ def _shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
 
 
 def _validate_indexer_rate(indexer: str, indexer_rate: Decimal | None) -> Decimal | None:
-    if indexer == "manual":
+    if indexer in ("manual", "poupanca"):
         return None
     if indexer == "selic" and indexer_rate is None:
         return Decimal(100)
@@ -174,6 +174,7 @@ def create_investment_asset(
     """Create an investment asset and optionally record its initial contribution."""
     ref = reference_date or date.today()
     resolved_rate = _validate_indexer_rate(payload.indexer, payload.indexer_rate)
+    resolved_tax_exempt = True if payload.indexer == "poupanca" else payload.tax_exempt
 
     with conn.transaction(), conn.cursor() as cur:
         cur.execute(
@@ -190,8 +191,11 @@ def create_investment_asset(
             RETURNING id
             """,
             {
-                **payload.model_dump(exclude={"initial_amount", "initial_date", "indexer_rate"}),
+                **payload.model_dump(
+                    exclude={"initial_amount", "initial_date", "indexer_rate", "tax_exempt"}
+                ),
                 "indexer_rate": resolved_rate,
+                "tax_exempt": resolved_tax_exempt,
             },
         )
         created = cur.fetchone()
@@ -249,7 +253,7 @@ def update_investment_asset(
 
     assignments, params = build_update_parts(payload, _ASSET_UPDATABLE_FIELDS)
 
-    if effective_indexer == "manual" and existing["indexer_rate"] is not None:
+    if effective_indexer in ("manual", "poupanca") and existing["indexer_rate"] is not None:
         if "indexer_rate" in params:
             params["indexer_rate"] = None
         else:
@@ -257,6 +261,12 @@ def update_investment_asset(
     elif resolved_rate != existing["indexer_rate"] and "indexer_rate" not in params:
         assignments.append(sql.SQL("indexer_rate = %(indexer_rate)s"))
         params["indexer_rate"] = resolved_rate
+
+    if effective_indexer == "poupanca" and not existing["tax_exempt"]:
+        if "tax_exempt" in params:
+            params["tax_exempt"] = True
+        else:
+            assignments.append(sql.SQL("tax_exempt = TRUE"))
 
     # Keep manual_balance and manual_balance_on paired cleanly
     bal_set = "manual_balance" in payload.model_fields_set
@@ -549,6 +559,8 @@ def get_investments_overview(
             selic_annual_date=indicators.selic_annual_date,
             ipca_monthly=_round2(indicators.ipca_latest_monthly),
             ipca_monthly_date=indicators.ipca_latest_date,
+            poupanca_monthly=_round2(indicators.poupanca_latest_monthly),
+            poupanca_monthly_date=indicators.poupanca_latest_date,
             last_synced_on=indicators.last_synced_on,
         ),
         summary=InvestmentsSummary(

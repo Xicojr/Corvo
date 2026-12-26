@@ -60,6 +60,10 @@ def client(
         ],
         "selic_annual": [(date(2026, 12, 4), Decimal("13.75"))],
         "ipca_monthly": [(date(2026, 12, 1), Decimal("0.36"))],
+        "poupanca_monthly": [
+            (date(2026, 11, 4), Decimal("0.6694")),
+            (date(2026, 12, 4), Decimal("0.6694")),
+        ],
     }
 
     def fake_fetch(
@@ -72,6 +76,10 @@ def client(
         return list(sample_series.get(series_key, []))
 
     monkeypatch.setattr(mi, "fetch_bcb_series", fake_fetch)
+
+    # Isolate from any real BCB indicator rows already synced in production DB (rolled back after test)
+    db_conn.execute("DELETE FROM public.financial_indicator_sync_state")
+    db_conn.execute("DELETE FROM public.financial_market_indicators")
 
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db_conn
@@ -119,6 +127,53 @@ def test_cdi_compounding_and_regressive_ir_unit() -> None:
     assert lci.gross_balance == Decimal("10010.00")
     assert lci.estimated_ir == Decimal("0.00")
     assert lci.estimated_net_balance == Decimal("10010.00")
+
+
+def test_poupanca_monthly_anniversary_and_selic_rule_unit() -> None:
+    """Verify Poupança credits only on monthly anniversary, is IR-exempt, and respects Selic <= 8.5% fallback."""
+    indicators = mi.MarketIndicatorsSnapshot(
+        poupanca_monthly={date(2026, 11, 10): Decimal("0.6694")},
+        selic_annual=Decimal("13.75"),
+    )
+    movements = [
+        {
+            "movement_type": "contribution",
+            "amount": Decimal("10000.00"),
+            "occurred_on": date(2026, 11, 10),
+        }
+    ]
+
+    # Before first monthly anniversary (Dec 9): no partial credit yet
+    before = mi.evaluate_asset_position(
+        {"indexer": "poupanca", "indexer_rate": None, "tax_exempt": False},
+        movements,
+        indicators,
+        as_of_date=date(2026, 12, 9),
+    )
+    assert before.gross_balance == Decimal("10000.00")
+    assert before.estimated_ir == Decimal("0.00")
+
+    # On first monthly anniversary (Dec 10): credits 0.6694% (tax-exempt)
+    on_anniv = mi.evaluate_asset_position(
+        {"indexer": "poupanca", "indexer_rate": None, "tax_exempt": False},
+        movements,
+        indicators,
+        as_of_date=date(2026, 12, 10),
+    )
+    assert on_anniv.gross_balance == Decimal("10066.94")
+    assert on_anniv.estimated_ir == Decimal("0.00")
+    assert on_anniv.estimated_net_balance == Decimal("10066.94")
+
+    # Fallback rule: Selic <= 8.5% a.a. uses 70% of Selic monthly instead of 0.5%
+    low_selic_indicators = mi.MarketIndicatorsSnapshot(selic_annual=Decimal("6.00"))
+    low_res = mi.evaluate_asset_position(
+        {"indexer": "poupanca", "indexer_rate": None, "tax_exempt": True},
+        movements,
+        low_selic_indicators,
+        as_of_date=date(2026, 12, 10),
+    )
+    # 70% of 6.00% a.a. = 4.20% a.a. -> ~0.3434% a.m. -> ~10034.34
+    assert Decimal("10030.00") < low_res.gross_balance < Decimal("10040.00")
 
 
 def test_investments_crud_movements_cdi_sync_and_no_expense_inflation(
@@ -215,6 +270,7 @@ def test_investments_crud_movements_cdi_sync_and_no_expense_inflation(
     assert ov["indicators"]["cdi_annual"] == "13.65"
     assert ov["indicators"]["selic_annual"] == "13.75"
     assert ov["indicators"]["ipca_monthly"] == "0.36"
+    assert ov["indicators"]["poupanca_monthly"] == "0.67"
     assert len(ov["monthly_evolution"]) == 6
     assert any(a["asset_class"] == "fixed_income" for a in ov["allocation"])
     assert any(a["asset_class"] == "fiis" for a in ov["allocation"])

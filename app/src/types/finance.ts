@@ -522,6 +522,7 @@ export type InvestmentIndexer =
   | "selic"
   | "ipca"
   | "prefixado"
+  | "poupanca"
   | "manual";
 
 export type InvestmentMovementType = "contribution" | "redemption" | "dividend";
@@ -605,6 +606,12 @@ export const INVESTMENT_INDEXER_META: Record<
     ratePlaceholder: "14,2",
     needsRate: true,
   },
+  poupanca: {
+    label: "Poupança (0,5% + TR)",
+    rateLabel: "",
+    ratePlaceholder: "",
+    needsRate: false,
+  },
   manual: {
     label: "Manual / Renda Variável",
     rateLabel: "",
@@ -637,6 +644,9 @@ export function formatIndexerBadge(
   if (indexer === "prefixado") {
     return formatted ? `${formatted}% a.a.` : "Pré-fixado";
   }
+  if (indexer === "poupanca") {
+    return "Poupança · 0,5% + TR";
+  }
   return "Posição manual";
 }
 
@@ -647,6 +657,8 @@ export interface MarketIndicators {
   selic_annual_date: string | null;
   ipca_monthly: string | number | null;
   ipca_monthly_date: string | null;
+  poupanca_monthly: string | number | null;
+  poupanca_monthly_date: string | null;
   last_synced_on: string | null;
 }
 

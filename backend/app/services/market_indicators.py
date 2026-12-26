@@ -11,6 +11,7 @@ import json
 import logging
 import urllib.error
 import urllib.request
+from calendar import monthrange
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -26,6 +27,7 @@ _BCB_SERIES_CODES: dict[str, int] = {
     "selic_daily": 11,
     "selic_annual": 432,
     "ipca_monthly": 433,
+    "poupanca_monthly": 195,
 }
 
 _BCB_TIMEOUT_SECONDS = 6.0
@@ -43,12 +45,15 @@ class MarketIndicatorsSnapshot:
     cdi_daily: dict[date, Decimal] = field(default_factory=dict)
     selic_daily: dict[date, Decimal] = field(default_factory=dict)
     ipca_monthly: dict[tuple[int, int], Decimal] = field(default_factory=dict)
+    poupanca_monthly: dict[date, Decimal] = field(default_factory=dict)
     cdi_annual: Decimal | None = None
     cdi_annual_date: date | None = None
     selic_annual: Decimal | None = None
     selic_annual_date: date | None = None
     ipca_latest_monthly: Decimal | None = None
     ipca_latest_date: date | None = None
+    poupanca_latest_monthly: Decimal | None = None
+    poupanca_latest_date: date | None = None
     last_synced_on: date | None = None
 
 
@@ -177,7 +182,7 @@ def ensure_indicators_fresh(
 
         needs_daily_refresh = state is None or state["last_synced_on"] < reference_date
         needs_backfill = (
-            series_key in ("cdi_daily", "selic_daily", "ipca_monthly")
+            series_key in ("cdi_daily", "selic_daily", "ipca_monthly", "poupanca_monthly")
             and (
                 bounds is None
                 or bounds["min_date"] is None
@@ -341,6 +346,10 @@ def load_market_indicators(
             snapshot.ipca_monthly[(dt.year, dt.month)] = val
             snapshot.ipca_latest_monthly = val
             snapshot.ipca_latest_date = dt
+        elif code == "poupanca_monthly":
+            snapshot.poupanca_monthly[dt] = val
+            snapshot.poupanca_latest_monthly = val
+            snapshot.poupanca_latest_date = dt
         elif code == "cdi_annual":
             snapshot.cdi_annual = val
             snapshot.cdi_annual_date = dt
@@ -364,6 +373,88 @@ def _regressive_ir_rate(days_held: int) -> Decimal:
 
 def _quantize_money(value: Decimal) -> Decimal:
     return value.quantize(_TWO_PLACES, rounding=ROUND_HALF_UP)
+
+
+def _next_anniversary_date(current_cycle_start: date, anchor_day: int) -> date:
+    """Advance one calendar month, clamping anchor_day to the target month's last day."""
+    year = current_cycle_start.year + (1 if current_cycle_start.month == 12 else 0)
+    month = 1 if current_cycle_start.month == 12 else current_cycle_start.month + 1
+    day = min(anchor_day, monthrange(year, month)[1])
+    return date(year, month, day)
+
+
+def _fallback_poupanca_monthly_pct(selic_annual: Decimal | None) -> float:
+    """Legal Brazilian Poupança base monthly % (0.5% if Selic > 8.5% a.a., else 70% of Selic)."""
+    if selic_annual is None or selic_annual > Decimal("8.5"):
+        return 0.5
+    return ((1.0 + 0.70 * float(selic_annual) / 100.0) ** (1.0 / 12.0) - 1.0) * 100.0
+
+
+def _poupanca_rate_for_cycle(
+    cycle_start: date,
+    indicators: MarketIndicatorsSnapshot,
+) -> float:
+    """Resolve official BCB 195 monthly % for a Poupança anniversary cycle."""
+    for offset in range(5):
+        val = indicators.poupanca_monthly.get(cycle_start - timedelta(days=offset))
+        if val is not None:
+            return float(val)
+    if indicators.poupanca_latest_monthly is not None:
+        return float(indicators.poupanca_latest_monthly)
+    return _fallback_poupanca_monthly_pct(indicators.selic_annual)
+
+
+def _evaluate_poupanca_balance(
+    relevant: list[dict[str, Any]],
+    indicators: MarketIndicatorsSnapshot,
+    *,
+    as_of_date: date,
+    manual_balance: Decimal | None,
+    manual_balance_on: date | None,
+    use_anchor: bool,
+) -> Decimal:
+    """Simulate Poupança balance crediting full monthly cycles on each deposit's anniversary."""
+    # Each lot is [amount, anchor_day, cycle_start]
+    lots: list[list[Any]] = []
+
+    def _advance_lots_up_to(target_day: date) -> None:
+        for lot in lots:
+            if lot[0] <= 0.0:
+                continue
+            while True:
+                next_anniv = _next_anniversary_date(lot[2], lot[1])
+                if next_anniv > target_day:
+                    break
+                rate_pct = _poupanca_rate_for_cycle(lot[2], indicators)
+                lot[0] *= 1.0 + rate_pct / 100.0
+                lot[2] = next_anniv
+
+    if use_anchor:
+        assert manual_balance is not None and manual_balance_on is not None
+        if manual_balance > _ZERO:
+            lots.append([float(manual_balance), manual_balance_on.day, manual_balance_on])
+        future_movs = [m for m in relevant if m["occurred_on"] > manual_balance_on]
+    else:
+        future_movs = relevant
+
+    for mov in future_movs:
+        mov_day: date = mov["occurred_on"]
+        _advance_lots_up_to(mov_day)
+        amt = float(mov["amount"])
+        if mov["movement_type"] in ("contribution", "dividend"):
+            lots.append([amt, mov_day.day, mov_day])
+        else:
+            remaining = amt
+            for lot in lots:
+                if remaining <= 0.0:
+                    break
+                take = min(lot[0], remaining)
+                lot[0] -= take
+                remaining -= take
+
+    _advance_lots_up_to(as_of_date)
+    total = sum(lot[0] for lot in lots if lot[0] > 0.0)
+    return _quantize_money(Decimal(str(max(0.0, total))))
 
 
 def evaluate_asset_position(
@@ -417,6 +508,15 @@ def evaluate_asset_position(
             gross_balance = _quantize_money(
                 max(_ZERO, total_contributions + total_dividends - total_redemptions)
             )
+    elif indexer == "poupanca":
+        gross_balance = _evaluate_poupanca_balance(
+            relevant,
+            indicators,
+            as_of_date=as_of_date,
+            manual_balance=manual_balance,
+            manual_balance_on=manual_balance_on,
+            use_anchor=use_anchor,
+        )
     else:
         by_day: dict[date, list[dict[str, Any]]] = {}
         start_day: date | None = None
@@ -491,7 +591,7 @@ def evaluate_asset_position(
         else 0.0
     )
 
-    if indexer == "manual" or tax_exempt or gross_yield <= _ZERO:
+    if indexer in ("manual", "poupanca") or tax_exempt or gross_yield <= _ZERO:
         ir_rate_pct = 0.0
         estimated_ir = _ZERO
         estimated_net_balance = gross_balance
