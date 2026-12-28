@@ -6,11 +6,6 @@ import {
   removeQueuedMutation,
 } from "../lib/offlineStore";
 import type {
-  ActivityLogListResponse,
-  ActivitySource,
-  ActivityStatus,
-} from "../types/activity";
-import type {
   AgendaEvent,
   AgendaEventCreate,
   AgendaEventUpdate,
@@ -854,34 +849,5 @@ export const jobsApi = {
     return request<void>(`/jobs/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
-  },
-};
-
-export const activityApi = {
-  listLogs(
-    filter: {
-      source?: ActivitySource;
-      module?: string;
-      status?: ActivityStatus;
-      limit?: number;
-    } = {},
-  ): Promise<ActivityLogListResponse> {
-    const params = new URLSearchParams();
-    if (filter.source) {
-      params.set("source", filter.source);
-    }
-    if (filter.module) {
-      params.set("module", filter.module);
-    }
-    if (filter.status) {
-      params.set("status", filter.status);
-    }
-    if (filter.limit) {
-      params.set("limit", String(filter.limit));
-    }
-    const qs = params.toString();
-    return request<ActivityLogListResponse>(
-      `/activity/logs${qs ? `?${qs}` : ""}`,
-    );
   },
 };

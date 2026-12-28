@@ -1,4 +1,4 @@
--- Monitoramento & Auditoria de ações do usuário e consultas a APIs externas.
+-- Monitoramento & Auditoria de ações do usuário e consultas a APIs externas (Headless / Supabase + API).
 
 create table if not exists public.app_activity_logs (
     id uuid primary key default gen_random_uuid(),
@@ -27,3 +27,26 @@ create index if not exists idx_app_activity_logs_module_created_at
 
 alter table public.app_activity_logs enable row level security;
 revoke all on table public.app_activity_logs from anon, authenticated;
+
+-- View pronta para leitura rápida no painel do Supabase (horário de Brasília)
+create or replace view public.v_app_activity_logs_br
+with (security_invoker = true) as
+select
+    to_char(created_at at time zone 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI:SS') as horario_brt,
+    source,
+    module,
+    status,
+    status_code,
+    duration_ms,
+    summary,
+    provider,
+    method,
+    path,
+    action,
+    metadata,
+    id,
+    created_at
+from public.app_activity_logs
+order by created_at desc;
+
+revoke all on table public.v_app_activity_logs_br from anon, authenticated;
