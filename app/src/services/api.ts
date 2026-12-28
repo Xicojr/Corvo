@@ -6,6 +6,11 @@ import {
   removeQueuedMutation,
 } from "../lib/offlineStore";
 import type {
+  AssistantChatResponse,
+  AssistantHistoryMessage,
+  AssistantStatus,
+} from "../types/assistant";
+import type {
   AgendaEvent,
   AgendaEventCreate,
   AgendaEventUpdate,
@@ -848,6 +853,22 @@ export const jobsApi = {
   deleteJob(id: string): Promise<void> {
     return request<void>(`/jobs/${encodeURIComponent(id)}`, {
       method: "DELETE",
+    });
+  },
+};
+
+export const assistantApi = {
+  getStatus(): Promise<AssistantStatus> {
+    return request<AssistantStatus>("/assistant/status");
+  },
+
+  chat(
+    message: string,
+    history: AssistantHistoryMessage[],
+  ): Promise<AssistantChatResponse> {
+    return request<AssistantChatResponse>("/assistant/chat", {
+      method: "POST",
+      body: JSON.stringify({ message, history }),
     });
   },
 };

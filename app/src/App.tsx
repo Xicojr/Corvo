@@ -18,12 +18,14 @@ import {
   Repeat,
   Search,
   ShoppingBag,
+  Sparkles,
   Sun,
   Wallet,
   Zap,
 } from "lucide-react";
 
 import { AgendaView, type AgendaItemFilter } from "./components/AgendaView";
+import { AssistantDrawer } from "./components/AssistantDrawer";
 import { AuthGate } from "./components/AuthGate";
 import { CardsModal } from "./components/CardsModal";
 import { CategoriesModal } from "./components/CategoriesModal";
@@ -78,6 +80,7 @@ import {
   jobsApi,
   syncOfflineQueue,
 } from "./services/api";
+import type { MutatedModule } from "./types/assistant";
 import type {
   AgendaEvent,
   AgendaEventCreate,
@@ -224,6 +227,10 @@ export function App() {
   const [authenticated, setAuthenticated] = useState(false);
   const [passkeysCount, setPasskeysCount] = useState(0);
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantInitialPrompt, setAssistantInitialPrompt] = useState<
+    string | null
+  >(null);
   const [activeTab, setActiveTab] = useState<AppTab>("overview");
   const [commandOpen, setCommandOpen] = useState(false);
 
@@ -609,7 +616,8 @@ export function App() {
     eventModalOpen ||
     taskModalOpen ||
     jobModalOpen ||
-    securityModalOpen;
+    securityModalOpen ||
+    assistantOpen;
 
   useEffect(() => {
     if (!authChecked || !authenticated) {
@@ -620,6 +628,12 @@ export function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandOpen((prev) => !prev);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setAssistantOpen((prev) => !prev);
         return;
       }
 
@@ -1746,6 +1760,17 @@ export function App() {
               </kbd>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setAssistantOpen(true)}
+              aria-label="Abrir Assistente Corvo (Ctrl+J)"
+              title="Assistente Corvo (Ctrl+J)"
+              className="border-edge bg-panel hover:border-accent/60 hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:text-slate-50"
+            >
+              <Sparkles className="text-accent h-3.5 w-3.5 shrink-0" />
+              <span className="hidden md:inline">Assistente</span>
+            </button>
+
             {headerBalance !== null && (
               <button
                 type="button"
@@ -2279,6 +2304,12 @@ export function App() {
         onOpenNewJob={openCreateJob}
         onOpenCategories={() => setCatModalOpen(true)}
         onOpenSecurity={() => setSecurityModalOpen(true)}
+        onOpenAssistant={(initialPrompt) => {
+          if (initialPrompt) {
+            setAssistantInitialPrompt(initialPrompt);
+          }
+          setAssistantOpen(true);
+        }}
         onRefresh={() => void refreshActiveTab(activeTab, true)}
         onLogout={() => void handleLogout()}
         onQuickCreateTransaction={handleCreateTransaction}
@@ -2421,6 +2452,26 @@ export function App() {
         onClose={() => setSecurityModalOpen(false)}
         onLogoutAll={handleLogoutAll}
         onPasskeysChanged={setPasskeysCount}
+      />
+
+      <AssistantDrawer
+        open={assistantOpen}
+        initialPrompt={assistantInitialPrompt}
+        onConsumeInitialPrompt={() => setAssistantInitialPrompt(null)}
+        onClose={() => setAssistantOpen(false)}
+        onMutatedModules={async (modules: MutatedModule[]) => {
+          const tasksToRun: Array<Promise<unknown>> = [loadOverview(true)];
+          if (modules.includes("finance")) {
+            tasksToRun.push(loadFinance(txFilter, true));
+          }
+          if (modules.includes("agenda")) {
+            tasksToRun.push(loadAgenda(anchorWeekStart, true));
+          }
+          if (modules.includes("jobs")) {
+            tasksToRun.push(loadJobs(jobStatusFilter, true));
+          }
+          await Promise.all(tasksToRun);
+        }}
       />
 
       <JobModal

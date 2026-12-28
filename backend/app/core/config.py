@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     dd_api_key: str | None = None
     dd_site: str = "datadoghq.com"
 
+    # Personal AI Assistant (Google Gemini API)
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-2.5-flash"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -60,6 +64,11 @@ class Settings(BaseSettings):
     def session_cookie_secure(self) -> bool:
         """Use Secure cookies in production (HTTPS)."""
         return self.app_env.lower() == "production"
+
+    @property
+    def is_assistant_configured(self) -> bool:
+        """Return whether GEMINI_API_KEY is configured for the AI assistant."""
+        return bool(self.gemini_api_key and self.gemini_api_key.strip())
 
 
 @lru_cache

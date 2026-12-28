@@ -1,0 +1,814 @@
+"""Personal AI assistant powered by Google Gemini API with Corvo tool-calling."""
+
+from __future__ import annotations
+
+import calendar
+import json
+import logging
+import time
+import urllib.error
+import urllib.request
+from datetime import date, datetime
+from datetime import time as dt_time
+from decimal import Decimal, InvalidOperation
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import psycopg
+
+from app.core.config import Settings
+from app.core.errors import BusinessRuleError, DomainError
+from app.repositories import agenda as agenda_repo
+from app.repositories import finance as finance_repo
+from app.repositories import investments as investments_repo
+from app.repositories import jobs as jobs_repo
+from app.schemas.agenda import AgendaEventCreate, TaskCreate
+from app.schemas.assistant import (
+    AssistantChatRequest,
+    AssistantChatResponse,
+    AssistantToolExecution,
+    MutatedModule,
+)
+from app.schemas.finance import CARD_PAYMENT_METHODS, PaymentMethod, TransactionCreate
+from app.services.activity_log import record_external_api_call
+
+logger = logging.getLogger(__name__)
+
+_GEMINI_TIMEOUT_SECONDS = 25.0
+_MAX_TOOL_ROUNDS = 5
+_WEEKDAY_NAMES_PT = (
+    "Segunda-feira",
+    "Terça-feira",
+    "Quarta-feira",
+    "Quinta-feira",
+    "Sexta-feira",
+    "Sábado",
+    "Domingo",
+)
+
+_VALID_PAYMENT_METHODS: set[str] = {
+    "pix",
+    "credit_card",
+    "debit",
+    "cash",
+    "boleto",
+    "transfer",
+}
+_VALID_PRIORITIES: set[str] = {"low", "medium", "high", "urgent"}
+
+
+def _month_bounds(target_date: date) -> tuple[date, date]:
+    last_day = calendar.monthrange(target_date.year, target_date.month)[1]
+    return target_date.replace(day=1), target_date.replace(day=last_day)
+
+
+def _build_system_instruction(now_local: datetime) -> str:
+    weekday_pt = _WEEKDAY_NAMES_PT[now_local.weekday()]
+    return (
+        "Você é o **Corvo**, assistente pessoal inteligente do usuário.\n"
+        f"Data e hora local atual (America/Sao_Paulo): {now_local.strftime('%Y-%m-%d %H:%M')} ({weekday_pt}).\n\n"
+        "Diretrizes obrigatórias:\n"
+        "1. Responda sempre em português do Brasil (pt-BR), de forma direta, objetiva, elegante e sem enrolação.\n"
+        "2. Sempre consulte as ferramentas disponíveis antes de afirmar saldos, faturas, investimentos, "
+        "compromissos, tarefas ou vagas — nunca invente números ou datas.\n"
+        "3. Distinção conceitual na Agenda do Corvo:\n"
+        "   - **Compromisso** (`create_agenda_event`): tem horário marcado de início e fim e bloqueia a grade.\n"
+        "   - **Tarefa** (`create_task`): entregável/ação pontual com prioridade (`low`, `medium`, `high`, `urgent`) "
+        "e prazo opcional (ou fila Sem Data se `due_on` omitido).\n"
+        "4. Em Finanças:\n"
+        "   - Valores sempre formatados em R$ (ex.: R$ 1.250,00).\n"
+        "   - Lançamentos com data futura fora do cartão de crédito ficam automaticamente como previstos (`scheduled` — "
+        "A receber / A pagar) e não entram no saldo realizado até confirmação.\n"
+        "   - Aportes/resgates em caixinhas, CDB/CDI e Poupança ficam em Investimentos (separados de despesas de consumo).\n"
+        "5. Nunca exclua dados destrutivamente sem confirmação explícita; você possui ferramentas seguras de leitura e criação."
+    )
+
+
+def _tool_declarations() -> list[dict[str, Any]]:
+    return [
+        {
+            "name": "get_day_overview",
+            "description": (
+                "Retorna o panorama completo do dia (ou de uma data específica): compromissos, "
+                "rotinas, tarefas pendentes/atrasadas, resumo financeiro do mês e follow-ups de vagas."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "target_date": {
+                        "type": "STRING",
+                        "description": "Data opcional no formato YYYY-MM-DD (padrão: hoje).",
+                    },
+                },
+            },
+        },
+        {
+            "name": "get_financial_overview",
+            "description": (
+                "Consulta o panorama financeiro completo: saldo realizado, receitas e despesas do período, "
+                "valores previstos futuros (a receber/a pagar), resumo de faturas de cartões de crédito e "
+                "patrimônio total em investimentos/caixinhas/poupança."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "start_date": {
+                        "type": "STRING",
+                        "description": "Data inicial YYYY-MM-DD (padrão: 1º dia do mês atual).",
+                    },
+                    "end_date": {
+                        "type": "STRING",
+                        "description": "Data final YYYY-MM-DD (padrão: último dia do mês atual).",
+                    },
+                },
+            },
+        },
+        {
+            "name": "list_recent_transactions",
+            "description": (
+                "Lista lançamentos financeiros recentes (com filtro opcional por tipo ou busca textual), "
+                "além das categorias e cartões cadastrados no Corvo."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "kind": {
+                        "type": "STRING",
+                        "description": "Filtro opcional: 'expense' ou 'income'.",
+                    },
+                    "search": {
+                        "type": "STRING",
+                        "description": "Termo opcional para filtrar pela descrição ou categoria.",
+                    },
+                    "limit": {
+                        "type": "INTEGER",
+                        "description": "Quantidade máxima de itens (1 a 30, padrão 12).",
+                    },
+                },
+            },
+        },
+        {
+            "name": "create_financial_transaction",
+            "description": (
+                "Registra uma nova despesa ou receita financeira no Corvo (à vista, cartão de crédito, "
+                "parcelada ou futura)."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "kind": {
+                        "type": "STRING",
+                        "description": "'expense' para despesa/gasto ou 'income' para receita/entrada.",
+                    },
+                    "amount": {
+                        "type": "NUMBER",
+                        "description": "Valor positivo em reais (ex.: 45.90). Em compras parceladas, informe o valor TOTAL.",
+                    },
+                    "description": {
+                        "type": "STRING",
+                        "description": "Descrição clara do lançamento (ex.: 'Almoço', 'Uber', 'Venda equipamento').",
+                    },
+                    "occurred_on": {
+                        "type": "STRING",
+                        "description": "Data YYYY-MM-DD (padrão: hoje). Datas futuras não-crédito entram como previstas.",
+                    },
+                    "payment_method": {
+                        "type": "STRING",
+                        "description": "Meio: 'pix' (padrão), 'credit_card', 'debit', 'cash', 'boleto' ou 'transfer'.",
+                    },
+                    "card_name": {
+                        "type": "STRING",
+                        "description": "Nome do cartão/banco caso payment_method seja 'credit_card' ou 'debit' (ex.: 'Nubank', 'Inter').",
+                    },
+                    "category_name": {
+                        "type": "STRING",
+                        "description": "Nome opcional da categoria (ex.: 'Alimentação', 'Transporte').",
+                    },
+                    "installments": {
+                        "type": "INTEGER",
+                        "description": "Número de parcelas (1 a 36, padrão 1).",
+                    },
+                },
+                "required": ["kind", "amount", "description"],
+            },
+        },
+        {
+            "name": "list_agenda_items",
+            "description": "Lista compromissos (incluindo rotinas projetadas) e tarefas em um intervalo de datas.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "start_date": {
+                        "type": "STRING",
+                        "description": "Data inicial YYYY-MM-DD.",
+                    },
+                    "end_date": {
+                        "type": "STRING",
+                        "description": "Data final YYYY-MM-DD.",
+                    },
+                },
+                "required": ["start_date", "end_date"],
+            },
+        },
+        {
+            "name": "create_agenda_event",
+            "description": "Cria um novo Compromisso com horário marcado (início e fim) bloqueando a grade da agenda.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "title": {"type": "STRING", "description": "Título do compromisso."},
+                    "date": {"type": "STRING", "description": "Data no formato YYYY-MM-DD."},
+                    "start_time": {"type": "STRING", "description": "Horário inicial HH:MM (24h)."},
+                    "end_time": {"type": "STRING", "description": "Horário final HH:MM (24h)."},
+                    "location": {"type": "STRING", "description": "Local ou link opcional."},
+                    "description": {"type": "STRING", "description": "Observações opcionais."},
+                },
+                "required": ["title", "date", "start_time", "end_time"],
+            },
+        },
+        {
+            "name": "create_task",
+            "description": (
+                "Cria uma nova Tarefa (entregável/lista com prioridade e prazo opcional, ou Sem Data "
+                "quando due_on não é informado)."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "title": {"type": "STRING", "description": "Título da tarefa."},
+                    "due_on": {
+                        "type": "STRING",
+                        "description": "Data opcional de entrega YYYY-MM-DD (omita para deixar na fila Sem Data).",
+                    },
+                    "due_time": {
+                        "type": "STRING",
+                        "description": "Horário-limite opcional HH:MM.",
+                    },
+                    "priority": {
+                        "type": "STRING",
+                        "description": "Prioridade: 'low', 'medium' (padrão), 'high' ou 'urgent'.",
+                    },
+                    "notes": {"type": "STRING", "description": "Notas opcionais."},
+                },
+                "required": ["title"],
+            },
+        },
+        {
+            "name": "get_jobs_overview",
+            "description": "Retorna o resumo do funil do Tracker de Vagas de trabalho e próximos follow-ups/entrevistas.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {},
+            },
+        },
+    ]
+
+
+def _parse_iso_date(raw: Any, fallback: date) -> date:
+    if not raw or not isinstance(raw, str):
+        return fallback
+    try:
+        return date.fromisoformat(raw.strip()[:10])
+    except ValueError:
+        return fallback
+
+
+def _parse_hhmm(raw: str) -> dt_time:
+    parts = raw.strip().split(":")
+    return dt_time(int(parts[0]), int(parts[1]))
+
+
+def _execute_tool(
+    conn: psycopg.Connection,
+    settings: Settings,
+    today: date,
+    tool_name: str,
+    args: dict[str, Any],
+    mutated_modules: set[MutatedModule],
+) -> tuple[dict[str, Any], str]:
+    """Execute one domain tool inside the request DB transaction and return (result_dict, ui_summary)."""
+    tz_name = settings.default_timezone
+    tz = ZoneInfo(tz_name)
+
+    if tool_name == "get_day_overview":
+        target = _parse_iso_date(args.get("target_date"), today)
+        month_start, month_end = _month_bounds(target)
+        fin = finance_repo.get_financial_summary(
+            conn, start_date=month_start, end_date=month_end, reference_date=target
+        )
+        agenda_sec = agenda_repo.get_agenda_dashboard_section(
+            conn,
+            reference_date=target,
+            timezone_name=tz_name,
+            google_calendar_enabled=settings.google_calendar_enabled,
+        )
+        job_sum = jobs_repo.get_job_summary(conn, reference_date=target)
+        return (
+            {
+                "reference_date": target.isoformat(),
+                "today_events": [
+                    {
+                        "title": e.title,
+                        "starts_at": e.starts_at.astimezone(tz).strftime("%H:%M"),
+                        "ends_at": e.ends_at.astimezone(tz).strftime("%H:%M"),
+                        "status": e.status,
+                        "is_routine": e.is_routine,
+                    }
+                    for e in agenda_sec.today_events
+                ],
+                "pending_tasks": [
+                    {
+                        "title": t.title,
+                        "due_on": t.due_on.isoformat() if t.due_on else None,
+                        "priority": t.priority,
+                        "status": t.status,
+                    }
+                    for t in agenda_sec.pending_tasks[:15]
+                ],
+                "overdue_tasks_count": agenda_sec.overdue_tasks_count,
+                "month_finance": {
+                    "total_income": str(fin.total_income),
+                    "total_expense": str(fin.total_expense),
+                    "balance": str(fin.balance),
+                    "scheduled_income": str(fin.scheduled_income),
+                    "scheduled_expense": str(fin.scheduled_expense),
+                },
+                "jobs_funnel": job_sum.model_dump(),
+            },
+            f"Panorama de {target.strftime('%d/%m/%Y')} consultado",
+        )
+
+    if tool_name == "get_financial_overview":
+        default_start, default_end = _month_bounds(today)
+        start_d = _parse_iso_date(args.get("start_date"), default_start)
+        end_d = _parse_iso_date(args.get("end_date"), default_end)
+        fin = finance_repo.get_financial_summary(
+            conn, start_date=start_d, end_date=end_d, reference_date=today
+        )
+        invoices = finance_repo.get_card_invoices_overview(conn, reference_date=today)
+        inv_overview = investments_repo.get_investments_overview(
+            conn, months=3, reference_date=today, sync_remote=False
+        )
+        return (
+            {
+                "period": f"{start_d.isoformat()} a {end_d.isoformat()}",
+                "realized_income": str(fin.total_income),
+                "realized_expense": str(fin.total_expense),
+                "realized_balance": str(fin.balance),
+                "scheduled_future_income": str(fin.scheduled_income),
+                "scheduled_future_expense": str(fin.scheduled_expense),
+                "card_invoices_month": invoices.reference_month,
+                "card_invoices_total_open": str(invoices.total_open_invoices),
+                "cards": [
+                    {
+                        "card": item.card.name,
+                        "invoice_month": item.invoice_month,
+                        "status": item.status,
+                        "total_amount": str(item.total_amount),
+                        "due_date": item.due_date.isoformat(),
+                    }
+                    for item in invoices.invoices
+                ],
+                "investments": {
+                    "total_invested": str(inv_overview.summary.total_principal),
+                    "gross_balance": str(inv_overview.summary.total_gross_balance),
+                    "net_balance": str(inv_overview.summary.total_net_balance),
+                    "active_assets_count": inv_overview.summary.active_assets_count,
+                    "assets": [
+                        {
+                            "name": a.name,
+                            "institution": a.institution,
+                            "indexer": a.indexer,
+                            "net_balance": str(a.net_balance),
+                        }
+                        for a in inv_overview.assets[:10]
+                    ],
+                },
+            },
+            "Resumo financeiro, faturas e investimentos consultados",
+        )
+
+    if tool_name == "list_recent_transactions":
+        raw_kind = args.get("kind")
+        kind = raw_kind if raw_kind in {"income", "expense"} else None
+        limit = max(1, min(int(args.get("limit") or 12), 30))
+        search_term = str(args.get("search") or "").strip().lower()
+        txs = finance_repo.list_transactions(
+            conn, kind=kind, reference_date=today, limit=50 if search_term else limit
+        )
+        if search_term:
+            txs = [
+                t
+                for t in txs
+                if search_term in t.description.lower()
+                or (t.category_name and search_term in t.category_name.lower())
+            ][:limit]
+        cats = finance_repo.list_categories(conn)
+        cards = finance_repo.list_cards(conn, active_only=True)
+        return (
+            {
+                "transactions": [
+                    {
+                        "date": t.occurred_on.isoformat(),
+                        "kind": t.kind,
+                        "description": t.description,
+                        "amount": str(t.amount),
+                        "payment_method": t.payment_method,
+                        "card": t.card_name,
+                        "category": t.category_name,
+                        "status": t.status,
+                    }
+                    for t in txs
+                ],
+                "available_categories": [{"name": c.name, "kind": c.kind} for c in cats],
+                "available_cards": [c.name for c in cards],
+            },
+            f"{len(txs)} lançamentos consultados",
+        )
+
+    if tool_name == "create_financial_transaction":
+        kind_val = str(args.get("kind") or "expense").strip().lower()
+        if kind_val not in {"income", "expense"}:
+            raise BusinessRuleError("Tipo inválido: use 'expense' ou 'income'.")
+        try:
+            amount_dec = Decimal(str(args.get("amount"))).quantize(Decimal("0.01"))
+        except (InvalidOperation, TypeError) as exc:
+            raise BusinessRuleError("Valor numérico inválido para o lançamento.") from exc
+
+        desc = str(args.get("description") or "").strip()
+        occ_date = _parse_iso_date(args.get("occurred_on"), today)
+        pm_raw = str(args.get("payment_method") or "pix").strip().lower()
+        pm: PaymentMethod = pm_raw if pm_raw in _VALID_PAYMENT_METHODS else "pix"  # type: ignore[assignment]
+        installments = max(1, min(int(args.get("installments") or 1), 36))
+
+        # Match optional category by name (compatible with kind)
+        cat_id = None
+        cat_name_arg = str(args.get("category_name") or "").strip().lower()
+        if cat_name_arg:
+            for cat in finance_repo.list_categories(conn, kind=kind_val):  # type: ignore[arg-type]
+                if cat.name.lower() == cat_name_arg or cat_name_arg in cat.name.lower():
+                    cat_id = cat.id
+                    break
+
+        # Match optional card by name when payment_method is credit_card / debit
+        card_id = None
+        card_name_arg = str(args.get("card_name") or "").strip().lower()
+        active_cards = finance_repo.list_cards(conn, active_only=True)
+        if card_name_arg:
+            for card in active_cards:
+                if card.name.lower() == card_name_arg or card_name_arg in card.name.lower():
+                    card_id = card.id
+                    break
+        if pm in CARD_PAYMENT_METHODS and card_id is None and len(active_cards) == 1:
+            card_id = active_cards[0].id
+        elif pm in CARD_PAYMENT_METHODS and card_id is None:
+            raise BusinessRuleError(
+                "Informe qual cartão usar ("
+                + (", ".join(c.name for c in active_cards) or "nenhum cartão cadastrado")
+                + ")."
+            )
+
+        created = finance_repo.create_transaction(
+            conn,
+            TransactionCreate(
+                category_id=cat_id,
+                card_id=card_id,
+                payment_method=pm,
+                kind=kind_val,  # type: ignore[arg-type]
+                amount=amount_dec,
+                description=desc,
+                occurred_on=occ_date,
+                source="natural_language",
+                installments=installments,
+            ),
+            reference_date=today,
+        )
+        mutated_modules.add("finance")
+        label_kind = "Receita" if kind_val == "income" else "Despesa"
+        return (
+            {
+                "id": str(created.id),
+                "description": created.description,
+                "amount": str(created.amount),
+                "occurred_on": created.occurred_on.isoformat(),
+                "status": created.status,
+                "payment_method": created.payment_method,
+                "installments": installments,
+            },
+            f"{label_kind} registrada: {desc} (R$ {amount_dec})",
+        )
+
+    if tool_name == "list_agenda_items":
+        start_d = _parse_iso_date(args.get("start_date"), today)
+        end_d = _parse_iso_date(args.get("end_date"), start_d)
+        events = agenda_repo.list_events(
+            conn, start_date=start_d, end_date=end_d, timezone_name=tz_name, limit=60
+        )
+        tasks = agenda_repo.list_tasks(conn, due_before=end_d, limit=60)
+        filtered_tasks = [
+            t
+            for t in tasks
+            if (t.due_on is None and t.status == "pending")
+            or (t.due_on is not None and start_d <= t.due_on <= end_d)
+        ]
+        return (
+            {
+                "events": [
+                    {
+                        "title": e.title,
+                        "date": e.starts_at.astimezone(tz).strftime("%Y-%m-%d"),
+                        "starts_at": e.starts_at.astimezone(tz).strftime("%H:%M"),
+                        "ends_at": e.ends_at.astimezone(tz).strftime("%H:%M"),
+                        "status": e.status,
+                        "is_routine": e.is_routine,
+                    }
+                    for e in events
+                ],
+                "tasks": [
+                    {
+                        "title": t.title,
+                        "due_on": t.due_on.isoformat() if t.due_on else None,
+                        "priority": t.priority,
+                        "status": t.status,
+                    }
+                    for t in filtered_tasks
+                ],
+            },
+            f"Agenda consultada ({start_d.strftime('%d/%m')} a {end_d.strftime('%d/%m')})",
+        )
+
+    if tool_name == "create_agenda_event":
+        title = str(args.get("title") or "").strip()
+        target_d = _parse_iso_date(args.get("date"), today)
+        st = _parse_hhmm(str(args.get("start_time") or "09:00"))
+        et = _parse_hhmm(str(args.get("end_time") or "10:00"))
+        starts_dt = datetime.combine(target_d, st, tzinfo=tz)
+        ends_dt = datetime.combine(target_d, et, tzinfo=tz)
+        created_evt = agenda_repo.create_event(
+            conn,
+            AgendaEventCreate(
+                title=title,
+                description=str(args.get("description")).strip()
+                if args.get("description")
+                else None,
+                location=str(args.get("location")).strip() if args.get("location") else None,
+                starts_at=starts_dt,
+                ends_at=ends_dt,
+                source="natural_language",
+            ),
+        )
+        mutated_modules.add("agenda")
+        return (
+            {
+                "id": str(created_evt.id),
+                "title": created_evt.title,
+                "date": target_d.isoformat(),
+                "start_time": st.strftime("%H:%M"),
+                "end_time": et.strftime("%H:%M"),
+            },
+            f"Compromisso agendado: {title} ({target_d.strftime('%d/%m')} {st.strftime('%H:%M')})",
+        )
+
+    if tool_name == "create_task":
+        title = str(args.get("title") or "").strip()
+        raw_due = args.get("due_on")
+        due_d = _parse_iso_date(raw_due, today) if raw_due else None
+        raw_time = str(args.get("due_time") or "").strip()
+        due_t = _parse_hhmm(raw_time) if raw_time else None
+        prio_raw = str(args.get("priority") or "medium").strip().lower()
+        prio = prio_raw if prio_raw in _VALID_PRIORITIES else "medium"
+        created_tsk = agenda_repo.create_task(
+            conn,
+            TaskCreate(
+                title=title,
+                due_on=due_d,
+                due_time=due_t,
+                priority=prio,  # type: ignore[arg-type]
+                notes=str(args.get("notes")).strip() if args.get("notes") else None,
+                source="natural_language",
+            ),
+        )
+        mutated_modules.add("agenda")
+        return (
+            {
+                "id": str(created_tsk.id),
+                "title": created_tsk.title,
+                "due_on": created_tsk.due_on.isoformat() if created_tsk.due_on else None,
+                "priority": created_tsk.priority,
+            },
+            f"Tarefa criada: {title}",
+        )
+
+    if tool_name == "get_jobs_overview":
+        summary = jobs_repo.get_job_summary(conn, reference_date=today)
+        followups, active = jobs_repo.get_jobs_dashboard_lists(conn, reference_date=today)
+        return (
+            {
+                "funnel": summary.model_dump(),
+                "upcoming_followups": [
+                    {
+                        "company": j.company,
+                        "role": j.role_title,
+                        "status": j.status,
+                        "next_step_on": j.next_step_on.isoformat() if j.next_step_on else None,
+                    }
+                    for j in followups
+                ],
+                "recent_active": [
+                    {"company": j.company, "role": j.role_title, "status": j.status}
+                    for j in active
+                ],
+            },
+            "Tracker de vagas consultado",
+        )
+
+    return ({"error": f"Ferramenta desconhecida: {tool_name}"}, f"Ferramenta {tool_name} ignorada")
+
+
+def call_gemini_generate_content(
+    *,
+    api_key: str,
+    model: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Invoke Google Gemini REST API (generateContent) and audit the external call."""
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    body_bytes = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body_bytes,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "x-goog-api-key": api_key,
+            "User-Agent": "CorvoAssistant/1.0",
+        },
+    )
+    started = time.perf_counter()
+    try:
+        with urllib.request.urlopen(req, timeout=_GEMINI_TIMEOUT_SECONDS) as resp:
+            status_code = getattr(resp, "status", 200)
+            response_data: dict[str, Any] = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        record_external_api_call(
+            provider="gemini_api",
+            module="assistant",
+            action=f"gemini.{model}.generateContent",
+            method="POST",
+            path=f"generativelanguage.googleapis.com/models/{model}",
+            status="error",
+            status_code=exc.code,
+            duration_ms=duration_ms,
+            summary=f"Erro Gemini API ({model}) · HTTP {exc.code}",
+            metadata={"model": model, "http_code": exc.code},
+        )
+        if exc.code == 429:
+            raise BusinessRuleError(
+                "Limite temporário de requisições da Gemini API atingido. Tente novamente em instantes."
+            ) from exc
+        if exc.code in {400, 401, 403}:
+            raise BusinessRuleError(
+                "Falha de autenticação ou configuração na Gemini API. Verifique GEMINI_API_KEY."
+            ) from exc
+        raise BusinessRuleError("Serviço da Gemini API indisponível no momento.") from exc
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        record_external_api_call(
+            provider="gemini_api",
+            module="assistant",
+            action=f"gemini.{model}.generateContent",
+            method="POST",
+            path=f"generativelanguage.googleapis.com/models/{model}",
+            status="error",
+            duration_ms=duration_ms,
+            summary=f"Falha de rede na Gemini API ({model})",
+            metadata={"model": model, "error_type": type(exc).__name__},
+        )
+        raise BusinessRuleError("Não foi possível conectar à Gemini API.") from exc
+
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    usage = response_data.get("usageMetadata") or {}
+    total_tokens = usage.get("totalTokenCount")
+    record_external_api_call(
+        provider="gemini_api",
+        module="assistant",
+        action=f"gemini.{model}.generateContent",
+        method="POST",
+        path=f"generativelanguage.googleapis.com/models/{model}",
+        status="success",
+        status_code=status_code,
+        duration_ms=duration_ms,
+        summary=f"Gemini ({model}) · {total_tokens or 0} tokens em {duration_ms}ms",
+        metadata={"model": model, "total_tokens": total_tokens},
+    )
+    return response_data
+
+
+def run_assistant_chat(
+    conn: psycopg.Connection,
+    settings: Settings,
+    request_payload: AssistantChatRequest,
+) -> AssistantChatResponse:
+    """Process a user prompt through Gemini with iterative Corvo tool-calling."""
+    if not settings.is_assistant_configured or not settings.gemini_api_key:
+        raise BusinessRuleError(
+            "O Assistente Corvo ainda não está ativo: configure a variável GEMINI_API_KEY "
+            "(gratuita no Google AI Studio) no servidor."
+        )
+
+    now_local = datetime.now(ZoneInfo(settings.default_timezone))
+    today = now_local.date()
+
+    contents: list[dict[str, Any]] = []
+    for msg in request_payload.history:
+        gemini_role = "model" if msg.role == "assistant" else "user"
+        contents.append({"role": gemini_role, "parts": [{"text": msg.content}]})
+    contents.append({"role": "user", "parts": [{"text": request_payload.message}]})
+
+    actions_executed: list[AssistantToolExecution] = []
+    mutated_modules: set[MutatedModule] = set()
+    system_instruction = _build_system_instruction(now_local)
+    tools_spec = [{"functionDeclarations": _tool_declarations()}]
+
+    for _round in range(_MAX_TOOL_ROUNDS):
+        gemini_payload: dict[str, Any] = {
+            "systemInstruction": {"parts": [{"text": system_instruction}]},
+            "contents": contents,
+            "tools": tools_spec,
+            "generationConfig": {
+                "temperature": 0.25,
+                "maxOutputTokens": 1200,
+            },
+        }
+        raw_resp = call_gemini_generate_content(
+            api_key=settings.gemini_api_key.strip(),
+            model=settings.gemini_model.strip(),
+            payload=gemini_payload,
+        )
+
+        candidates = raw_resp.get("candidates") or []
+        if not candidates:
+            raise BusinessRuleError("A Gemini API não retornou resposta para esta solicitação.")
+
+        model_content = candidates[0].get("content") or {}
+        parts: list[dict[str, Any]] = model_content.get("parts") or []
+        function_calls = [p["functionCall"] for p in parts if "functionCall" in p]
+
+        if not function_calls:
+            text_chunks = [
+                str(p.get("text") or "")
+                for p in parts
+                if "text" in p and not p.get("thought", False)
+            ]
+            reply_text = "".join(text_chunks).strip()
+            if not reply_text:
+                reply_text = "Pronto! Ação concluída."
+            return AssistantChatResponse(
+                reply=reply_text,
+                actions_executed=actions_executed,
+                mutated_modules=sorted(mutated_modules),
+            )
+
+        # Preserve model turn verbatim (including thoughtSignature in Gemini 2.5+)
+        contents.append({"role": "model", "parts": parts})
+
+        response_parts: list[dict[str, Any]] = []
+        for fc in function_calls:
+            fn_name = str(fc.get("name") or "")
+            fn_args = fc.get("args") if isinstance(fc.get("args"), dict) else {}
+            try:
+                with conn.transaction():
+                    tool_result, ui_summary = _execute_tool(
+                        conn,
+                        settings,
+                        today,
+                        fn_name,
+                        fn_args,
+                        mutated_modules,
+                    )
+                actions_executed.append(
+                    AssistantToolExecution(tool=fn_name, summary=ui_summary)
+                )
+            except DomainError as exc:
+                tool_result = {"error": exc.message}
+            except ValueError as exc:
+                tool_result = {"error": str(exc)}
+
+            response_parts.append(
+                {
+                    "functionResponse": {
+                        "name": fn_name,
+                        "response": {"result": tool_result},
+                    }
+                }
+            )
+
+        contents.append({"role": "user", "parts": response_parts})
+
+    return AssistantChatResponse(
+        reply="Concluí as operações solicitadas.",
+        actions_executed=actions_executed,
+        mutated_modules=sorted(mutated_modules),
+    )
