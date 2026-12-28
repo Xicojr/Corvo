@@ -872,3 +872,46 @@ export const assistantApi = {
     });
   },
 };
+
+export interface NotificationStatus {
+  configured: boolean;
+  vapid_public_key: string | null;
+  active_subscriptions_count: number;
+}
+
+export interface NotificationDispatchResult {
+  alerts_evaluated: number;
+  alerts_dispatched: number;
+  deliveries_sent: number;
+  deactivated_subscriptions: number;
+}
+
+export const notificationsApi = {
+  getStatus(): Promise<NotificationStatus> {
+    return request<NotificationStatus>("/notifications/status");
+  },
+
+  subscribe(payload: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+    device_label?: string;
+  }): Promise<NotificationStatus> {
+    return request<NotificationStatus>("/notifications/subscribe", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  unsubscribe(endpoint: string): Promise<void> {
+    return request<void>("/notifications/unsubscribe", {
+      method: "POST",
+      body: JSON.stringify({ endpoint }),
+    });
+  },
+
+  sendTest(): Promise<NotificationDispatchResult> {
+    return request<NotificationDispatchResult>("/notifications/test", {
+      method: "POST",
+    });
+  },
+};

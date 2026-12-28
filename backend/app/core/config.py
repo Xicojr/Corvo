@@ -44,6 +44,12 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"
 
+    # Web Push Notifications (VAPID) & Proactive Agent Cron
+    vapid_public_key: str | None = None
+    vapid_private_key: str | None = None
+    vapid_subject: str = "mailto:admin@corvo.local"
+    cron_secret: str | None = None
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -69,6 +75,16 @@ class Settings(BaseSettings):
     def is_assistant_configured(self) -> bool:
         """Return whether GEMINI_API_KEY is configured for the AI assistant."""
         return bool(self.gemini_api_key and self.gemini_api_key.strip())
+
+    @property
+    def is_web_push_configured(self) -> bool:
+        """Return whether both VAPID public and private keys are configured."""
+        return bool(
+            self.vapid_public_key
+            and self.vapid_public_key.strip()
+            and self.vapid_private_key
+            and self.vapid_private_key.strip()
+        )
 
 
 @lru_cache

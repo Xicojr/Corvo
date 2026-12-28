@@ -4,9 +4,14 @@ import {
   startRegistration,
   type PublicKeyCredentialCreationOptionsJSON,
 } from "@simplewebauthn/browser";
-import { Fingerprint, LogOut, ShieldCheck, Trash2, X } from "lucide-react";
+import { Bell, BellOff, Fingerprint, LogOut, Send, ShieldCheck, Trash2, X } from "lucide-react";
 
-import { authApi, type PasskeyItem } from "../services/api";
+import {
+  authApi,
+  notificationsApi,
+  type NotificationStatus,
+  type PasskeyItem,
+} from "../services/api";
 
 interface SecurityModalProps {
   open: boolean;
@@ -26,6 +31,18 @@ function defaultDeviceName(): string {
   return "Meu dispositivo";
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
 export function SecurityModal({
   open,
   onClose,
@@ -38,8 +55,16 @@ export function SecurityModal({
   const [deviceName, setDeviceName] = useState(defaultDeviceName);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [pushStatus, setPushStatus] = useState<NotificationStatus | null>(null);
+  const [pushSubscribedHere, setPushSubscribedHere] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
 
   const supportsBiometrics = browserSupportsWebAuthn();
+  const supportsPush =
+    typeof window !== "undefined" &&
+    "Notification" in window &&
+    "serviceWorker" in navigator &&
+    "PushManager" in window;
 
   useEffect(() => {
     if (!open) {
@@ -62,7 +87,114 @@ export function SecurityModal({
         );
       })
       .finally(() => setLoading(false));
-  }, [onPasskeysChanged, open]);
+
+    notificationsApi
+      .getStatus()
+      .then(setPushStatus)
+      .catch(() => setPushStatus(null));
+
+    if (supportsPush) {
+      navigator.serviceWorker.ready
+        .then((reg) => reg.pushManager.getSubscription())
+        .then((sub) => setPushSubscribedHere(Boolean(sub)))
+        .catch(() => setPushSubscribedHere(false));
+    }
+  }, [onPasskeysChanged, open, supportsPush]);
+
+  const handleEnablePush = async () => {
+    if (!supportsPush || !pushStatus?.vapid_public_key) {
+      return;
+    }
+    setPushBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setError("Permissão de notificações negada no navegador.");
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+      const sub =
+        existing ||
+        (await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(
+            pushStatus.vapid_public_key,
+          ),
+        }));
+      const json = sub.toJSON();
+      if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+        throw new Error("Assinatura Push incompleta retornada pelo navegador.");
+      }
+      const updated = await notificationsApi.subscribe({
+        endpoint: json.endpoint,
+        keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+        device_label: defaultDeviceName(),
+      });
+      setPushStatus(updated);
+      setPushSubscribedHere(true);
+      setSuccess("Notificações Push ativadas neste dispositivo!");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Erro ao ativar notificações Push.",
+      );
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisablePush = async () => {
+    if (!supportsPush) {
+      return;
+    }
+    setPushBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        await notificationsApi.unsubscribe(sub.endpoint);
+        await sub.unsubscribe();
+      }
+      setPushSubscribedHere(false);
+      const refreshed = await notificationsApi.getStatus();
+      setPushStatus(refreshed);
+      setSuccess("Notificações Push desativadas neste dispositivo.");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Erro ao desativar notificações Push.",
+      );
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleTestPush = async () => {
+    setPushBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await notificationsApi.sendTest();
+      setSuccess(
+        res.deliveries_sent > 0
+          ? `Notificação de teste enviada (${res.deliveries_sent} dispositivo(s)).`
+          : "Nenhum dispositivo ativo encontrado para envio.",
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Erro ao enviar teste Push.",
+      );
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   if (!open) {
     return null;
@@ -238,6 +370,68 @@ export function SecurityModal({
                   </li>
                 ))}
               </ul>
+            )}
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bell className="text-accent h-4 w-4" />
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-100">
+                    Notificações Push (PWA)
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Lembretes de compromissos, faturas e follow-ups de vagas
+                  </p>
+                </div>
+              </div>
+              {pushStatus && (
+                <span className="font-mono text-[10px] text-slate-500 tabular-nums">
+                  {pushStatus.active_subscriptions_count} ativo(s)
+                </span>
+              )}
+            </div>
+
+            {!supportsPush ? (
+              <p className="text-[11px] text-slate-500">
+                Este navegador não suporta Web Push (instale o PWA em HTTPS).
+              </p>
+            ) : !pushStatus?.configured ? (
+              <p className="text-[11px] text-amber-300/80">
+                Chaves VAPID ainda não configuradas no servidor.
+              </p>
+            ) : pushSubscribedHere ? (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={() => void handleTestPush()}
+                  className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  Testar notificação
+                </button>
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={() => void handleDisablePush()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                >
+                  <BellOff className="h-3.5 w-3.5" />
+                  Desativar aqui
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={pushBusy}
+                onClick={() => void handleEnablePush()}
+                className="bg-brand hover:bg-brand-hover text-brand-fg mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors disabled:opacity-50"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                {pushBusy ? "Ativando..." : "Ativar notificações neste dispositivo"}
+              </button>
             )}
           </div>
 
