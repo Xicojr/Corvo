@@ -1937,6 +1937,8 @@ _RECURRING_UPDATABLE_FIELDS = (
     "billing_day",
     "start_month",
     "status",
+    "auto_debit",
+    "reminder_days",
     "notes",
 )
 
@@ -1958,6 +1960,8 @@ _RECURRING_SELECT = """
         r.start_month,
         r.end_month,
         r.status,
+        r.auto_debit,
+        r.reminder_days,
         r.notes,
         r.created_at,
         r.updated_at
@@ -2010,6 +2014,7 @@ def materialize_due_fixed_recurring_entries(
             LEFT JOIN public.financial_cards fc ON fc.id = r.card_id
             WHERE r.status = 'active'
               AND r.mode = 'fixed'
+              AND (r.auto_debit = TRUE OR r.payment_method = 'credit_card')
               AND r.expected_amount IS NOT NULL
               AND r.start_month <= %(ref_ym)s
               AND (r.end_month IS NULL OR r.end_month >= %(floor_ym)s)
@@ -2150,11 +2155,13 @@ def create_recurring_entry(
             """
             INSERT INTO public.financial_recurring_entries (
                 name, mode, expected_amount, currency, category_id,
-                payment_method, card_id, billing_day, start_month, notes
+                payment_method, card_id, billing_day, start_month,
+                auto_debit, reminder_days, notes
             )
             VALUES (
                 %(name)s, %(mode)s, %(expected_amount)s, %(currency)s, %(category_id)s,
-                %(payment_method)s, %(card_id)s, %(billing_day)s, %(start_month)s, %(notes)s
+                %(payment_method)s, %(card_id)s, %(billing_day)s, %(start_month)s,
+                %(auto_debit)s, %(reminder_days)s, %(notes)s
             )
             RETURNING id
             """,
@@ -2219,6 +2226,18 @@ def update_recurring_entry(
             params["card_id"] = None
     else:
         _validate_card_compatibility(conn, effective_payment_method, effective_card_id)
+
+    effective_auto_debit = (
+        payload.auto_debit
+        if "auto_debit" in payload.model_fields_set and payload.auto_debit is not None
+        else existing.auto_debit
+    )
+    if effective_auto_debit or effective_payment_method == "credit_card":
+        if "reminder_days" in params:
+            params["reminder_days"] = []
+        elif existing.reminder_days:
+            assignments.append(sql.SQL("reminder_days = %(reminder_days)s"))
+            params["reminder_days"] = []
 
     resuming = (
         "status" in payload.model_fields_set

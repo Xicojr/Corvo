@@ -7,7 +7,7 @@ from typing import Literal
 from urllib.parse import urlparse
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.common import normalize_optional_text, normalize_required_text
 
@@ -711,6 +711,16 @@ class WishlistSummary(BaseModel):
     tracked_count: int
 
 
+def _normalize_reminder_days(days: list[int]) -> list[int]:
+    """Validate, deduplicate, and sort monthly reminder days (1..31)."""
+    normalized: set[int] = set()
+    for day in days:
+        if not isinstance(day, int) or day < 1 or day > 31:
+            raise ValueError("Os dias de lembrete devem estar entre 1 e 31.")
+        normalized.add(day)
+    return sorted(normalized)
+
+
 class RecurringEntryCreate(BaseModel):
     """Payload to register a recurring monthly bill or fixed subscription."""
 
@@ -727,7 +737,20 @@ class RecurringEntryCreate(BaseModel):
     card_id: UUID | None = None
     billing_day: int = Field(ge=1, le=31)
     start_month: str | None = None
+    auto_debit: bool = False
+    reminder_days: list[int] = Field(default_factory=list)
     notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("reminder_days")
+    @classmethod
+    def validate_reminder_days(cls, value: list[int]) -> list[int]:
+        return _normalize_reminder_days(value)
+
+    @model_validator(mode="after")
+    def sync_auto_debit_and_reminders(self) -> "RecurringEntryCreate":
+        if self.auto_debit or self.payment_method == "credit_card":
+            self.reminder_days = []
+        return self
 
     @field_validator("name")
     @classmethod
@@ -768,7 +791,23 @@ class RecurringEntryUpdate(BaseModel):
     billing_day: int | None = Field(default=None, ge=1, le=31)
     start_month: str | None = None
     status: RecurringEntryStatus | None = None
+    auto_debit: bool | None = None
+    reminder_days: list[int] | None = None
     notes: str | None = None
+
+    @field_validator("auto_debit")
+    @classmethod
+    def validate_auto_debit(cls, value: bool | None) -> bool | None:
+        if value is None:
+            raise ValueError("Débito automático não pode ser nulo.")
+        return value
+
+    @field_validator("reminder_days")
+    @classmethod
+    def validate_reminder_days(cls, value: list[int] | None) -> list[int] | None:
+        if value is None:
+            raise ValueError("Dias de lembrete não pode ser nulo.")
+        return _normalize_reminder_days(value)
 
     @field_validator("name")
     @classmethod
@@ -841,6 +880,8 @@ class RecurringEntryRead(BaseModel):
     start_month: str
     end_month: str | None = None
     status: RecurringEntryStatus
+    auto_debit: bool = False
+    reminder_days: list[int] = Field(default_factory=list)
     notes: str | None
     created_at: datetime
     updated_at: datetime

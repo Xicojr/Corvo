@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { CreditCard, Repeat, Sparkles, X } from "lucide-react";
+import { Bell, CreditCard, Plus, Repeat, Sparkles, X } from "lucide-react";
 
 import {
   currentYearMonth,
@@ -67,6 +67,9 @@ export function RecurringModal({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("credit_card");
   const [cardId, setCardId] = useState("");
   const [categoryId, setCategoryId] = useState("");
+  const [autoDebit, setAutoDebit] = useState(false);
+  const [reminderDays, setReminderDays] = useState<number[]>([]);
+  const [newReminderDay, setNewReminderDay] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,6 +91,9 @@ export function RecurringModal({
       setPaymentMethod(entry.payment_method);
       setCardId(entry.card_id ?? "");
       setCategoryId(entry.category_id ?? "");
+      setAutoDebit(entry.auto_debit);
+      setReminderDays(entry.reminder_days ?? []);
+      setNewReminderDay("");
       setNotes(entry.notes ?? "");
     } else {
       setMode("fixed");
@@ -98,6 +104,9 @@ export function RecurringModal({
       setPaymentMethod("credit_card");
       setCardId("");
       setCategoryId("");
+      setAutoDebit(true);
+      setReminderDays([]);
+      setNewReminderDay("");
       setNotes("");
     }
     setError(null);
@@ -118,6 +127,27 @@ export function RecurringModal({
     if (!PAYMENT_METHOD_META[nextMethod].supportsCard) {
       setCardId("");
     }
+    if (nextMethod === "credit_card") {
+      setAutoDebit(true);
+      setReminderDays([]);
+    }
+  };
+
+  const handleAddReminderDay = () => {
+    const parsed = Number(newReminderDay);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 31) {
+      setError("Informe um dia de lembrete entre 1 e 31.");
+      return;
+    }
+    setError(null);
+    setReminderDays((prev) =>
+      prev.includes(parsed) ? prev : [...prev, parsed].sort((a, b) => a - b),
+    );
+    setNewReminderDay("");
+  };
+
+  const handleRemoveReminderDay = (day: number) => {
+    setReminderDays((prev) => prev.filter((d) => d !== day));
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -154,6 +184,8 @@ export function RecurringModal({
     setSubmitting(true);
     setError(null);
     try {
+      const effectiveAutoDebit =
+        paymentMethod === "credit_card" ? true : autoDebit;
       const common = {
         name: cleanedName,
         mode,
@@ -163,6 +195,8 @@ export function RecurringModal({
         card_id: supportsCard && cardId ? cardId : null,
         billing_day: parsedDay,
         start_month: startMonth,
+        auto_debit: effectiveAutoDebit,
+        reminder_days: effectiveAutoDebit ? [] : reminderDays,
         notes: notes.trim() || null,
       };
       if (entry) {
@@ -269,6 +303,7 @@ export function RecurringModal({
                       setName(preset.name);
                       setMode(preset.mode);
                       handlePaymentMethodChange(preset.paymentMethod);
+                      setAutoDebit(preset.paymentMethod === "credit_card");
                       setBillingDay(String(preset.billingDay));
                     }}
                     className="border-edge bg-well hover:bg-hover rounded-md border px-2 py-1 text-[11px] font-medium text-slate-200 transition-colors"
@@ -425,6 +460,117 @@ export function RecurringModal({
                   </option>
                 ))}
               </select>
+            </div>
+          )}
+
+          {paymentMethod !== "credit_card" && (
+            <div className="border-hairline bg-well space-y-3 rounded-lg border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="block text-xs font-semibold text-slate-200">
+                    Débito automático
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    {autoDebit
+                      ? "Lançada automaticamente no dia do vencimento."
+                      : "Pagamento manual — você pode programar lembretes."}
+                  </span>
+                </div>
+                <div className="bg-panel border-edge inline-flex rounded-lg border p-0.5">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      setAutoDebit(true);
+                      setReminderDays([]);
+                    }}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                      autoDebit
+                        ? "bg-brand-soft text-brand-soft-fg"
+                        : "text-slate-400 hover:text-slate-100"
+                    }`}
+                  >
+                    Sim
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setAutoDebit(false)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                      !autoDebit
+                        ? "bg-brand-soft text-brand-soft-fg"
+                        : "text-slate-400 hover:text-slate-100"
+                    }`}
+                  >
+                    Não
+                  </button>
+                </div>
+              </div>
+
+              {!autoDebit && (
+                <div className="border-hairline space-y-2 border-t pt-2.5">
+                  <label
+                    htmlFor="rec-reminder-day"
+                    className="flex items-center gap-1.5 text-xs font-medium text-slate-300"
+                  >
+                    <Bell className="text-accent h-3.5 w-3.5" />
+                    Dias do mês para lembrar (notificação Push)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="rec-reminder-day"
+                      type="number"
+                      min={1}
+                      max={31}
+                      value={newReminderDay}
+                      onChange={(e) => setNewReminderDay(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddReminderDay();
+                        }
+                      }}
+                      placeholder="Ex.: 5 ou 12"
+                      disabled={submitting}
+                      className="border-edge bg-panel focus:border-accent w-28 rounded-lg border px-2.5 py-1.5 font-mono text-xs text-slate-100 tabular-nums focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={submitting || !newReminderDay.trim()}
+                      onClick={handleAddReminderDay}
+                      className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition-colors disabled:opacity-40"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Adicionar dia
+                    </button>
+                  </div>
+                  {reminderDays.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {reminderDays.map((day) => (
+                        <span
+                          key={day}
+                          className="border-brand-soft-edge bg-brand-soft text-brand-soft-fg inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums"
+                        >
+                          Dia {String(day).padStart(2, "0")}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveReminderDay(day)}
+                            aria-label={`Remover dia ${day}`}
+                            className="hover:opacity-75"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      Ex.: para uma conta que vence dia 19, adicione os dias 5 e
+                      12.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

@@ -297,6 +297,32 @@ def collect_due_alerts(
             )
         )
 
+    # 3b. Manual recurring bills (not auto-debit, not credit card) on configured reminder_days
+    for item in recurring.items:
+        entry = item.entry
+        if entry.status != "active":
+            continue
+        if entry.auto_debit or entry.payment_method == "credit_card":
+            continue
+        if item.month_status not in ("pending_value", "scheduled"):
+            continue
+        if today.day not in entry.reminder_days:
+            continue
+        amount_suffix = (
+            f" · R$ {entry.expected_amount:,.2f}"
+            if entry.expected_amount is not None
+            else ""
+        )
+        alerts.append(
+            ProactiveAlert(
+                dedupe_key=f"recurring_reminder:{entry.id}:{today.isoformat()}",
+                category="finance",
+                title=f"Lembrete de pagamento: {entry.name}",
+                body=f"Vencimento dia {entry.billing_day:02d}/{today.month:02d}{amount_suffix}.",
+                url="/",
+            )
+        )
+
     # 4. Job follow-ups due today or overdue
     followups, _ = jobs_repo.get_jobs_dashboard_lists(conn, reference_date=today)
     due_followups = [
