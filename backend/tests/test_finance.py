@@ -552,19 +552,19 @@ def test_transaction_payment_methods_filters_and_analytics(
         },
     ).json()
 
-    # Reject card_id on Pix or cash
-    bad_pix = client.post(
+    # Reject card_id on cash (bank accounts are allowed on pix/debit/credit/transfer/boleto)
+    bad_cash = client.post(
         "/finance/transactions",
         json={
             "kind": "expense",
             "amount": "20.00",
             "description": "Café",
             "occurred_on": "2026-12-20",
-            "payment_method": "pix",
+            "payment_method": "cash",
             "card_id": nubank["id"],
         },
     )
-    assert bad_pix.status_code == 422
+    assert bad_cash.status_code == 422
 
     # Reject nonexistent card_id
     missing_card = client.post(
@@ -665,13 +665,13 @@ def test_transaction_payment_methods_filters_and_analytics(
     assert nu_credit_item["card_name"] == "Nubank Analytics"
     assert nu_credit_item["total"] == "300.00"
 
-    # Switching from credit_card to pix auto-clears card_id
+    # Switching from credit_card to cash auto-clears card_id
     switched = client.patch(
         f"/finance/transactions/{tx_inter_credit['id']}",
-        json={"payment_method": "pix"},
+        json={"payment_method": "cash"},
     )
     assert switched.status_code == 200
-    assert switched.json()["payment_method"] == "pix"
+    assert switched.json()["payment_method"] == "cash"
     assert switched.json()["card_id"] is None
     assert switched.json()["card_name"] is None
 
@@ -735,14 +735,13 @@ def test_card_invoice_competence_short_month_and_recomputation(
     assert moved.status_code == 200
     assert moved.json()["invoice_month"] == "2026-02"
 
-    # Switching from credit_card to pix clears invoice_month
+    # Switching from credit_card to pix clears invoice_month while keeping bank account
     switched = client.patch(
         f"/finance/transactions/{on_close.json()['id']}",
         json={"payment_method": "pix"},
     )
     assert switched.status_code == 200
     assert switched.json()["invoice_month"] is None
-    assert switched.json()["card_id"] is None
 
 
 def test_installments_and_card_invoice_lifecycle_no_duplication(
@@ -900,7 +899,9 @@ def test_installments_and_card_invoice_lifecycle_no_duplication(
 
     # Paying an invoice MUST NOT create a duplicate transaction or change expense summary
     summary_after_pay = client.get("/finance/summary").json()
-    assert summary_after_pay == summary_after_purchase
+    assert summary_after_pay["total_expense"] == summary_after_purchase["total_expense"]
+    assert summary_after_pay["total_income"] == summary_after_purchase["total_income"]
+    assert summary_after_pay["transaction_count"] == summary_after_purchase["transaction_count"]
     assert Decimal(summary_after_purchase["total_expense"]) - Decimal(
         summary_before["total_expense"]
     ) == Decimal("100.00")

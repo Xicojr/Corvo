@@ -14,6 +14,7 @@ from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
 from app.repositories.common import build_update_parts
 from app.schemas.finance import (
     CARD_PAYMENT_METHODS,
+    AccountBalanceRead,
     CardInvoicePaymentRead,
     CardInvoicePayRequest,
     CardInvoiceRead,
@@ -69,6 +70,7 @@ _CARD_UPDATABLE_FIELDS = (
     "closing_day",
     "due_day",
     "credit_limit",
+    "initial_balance",
     "is_active",
 )
 _TRANSACTION_UPDATABLE_FIELDS = (
@@ -108,6 +110,9 @@ _TRANSACTION_SELECT = """
         re.name AS recurring_entry_name,
         re.mode AS recurring_entry_mode,
         t.recurring_competence_month,
+        t.investment_movement_id,
+        t.paid_by_third_party,
+        t.paid_by_name,
         t.created_at,
         t.updated_at
     FROM public.financial_transactions t
@@ -260,7 +265,7 @@ def _validate_card_compatibility(
         return None
     if payment_method not in CARD_PAYMENT_METHODS:
         raise BusinessRuleError(
-            "Cartão/conta só pode ser vinculado a pagamentos no Crédito ou Débito."
+            "Conta/cartão não pode ser vinculada a pagamentos em Dinheiro."
         )
     return get_card(conn, card_id)
 
@@ -411,13 +416,14 @@ def create_card(conn: psycopg.Connection, payload: FinancialCardCreate) -> Finan
     """Insert a new non-sensitive financial card or bank account."""
     query = """
         INSERT INTO public.financial_cards (
-            name, color, closing_day, due_day, credit_limit, is_active
+            name, color, closing_day, due_day, credit_limit, initial_balance, is_active
         )
         VALUES (
-            %(name)s, %(color)s, %(closing_day)s, %(due_day)s, %(credit_limit)s, %(is_active)s
+            %(name)s, %(color)s, %(closing_day)s, %(due_day)s, %(credit_limit)s,
+            %(initial_balance)s, %(is_active)s
         )
         RETURNING
-            id, name, color, closing_day, due_day, credit_limit,
+            id, name, color, closing_day, due_day, credit_limit, initial_balance,
             is_active, created_at, updated_at
     """
     try:
@@ -438,7 +444,7 @@ def list_cards(
     """List financial cards ordered by active status and name."""
     query = """
         SELECT
-            id, name, color, closing_day, due_day, credit_limit,
+            id, name, color, closing_day, due_day, credit_limit, initial_balance,
             is_active, created_at, updated_at
         FROM public.financial_cards
     """
@@ -457,7 +463,7 @@ def get_card(conn: psycopg.Connection, card_id: UUID) -> FinancialCardRead:
     """Fetch a single financial card by ID."""
     query = """
         SELECT
-            id, name, color, closing_day, due_day, credit_limit,
+            id, name, color, closing_day, due_day, credit_limit, initial_balance,
             is_active, created_at, updated_at
         FROM public.financial_cards
         WHERE id = %(id)s
@@ -490,7 +496,7 @@ def update_card(
         SET {assignments}
         WHERE id = %(id)s
         RETURNING
-            id, name, color, closing_day, due_day, credit_limit,
+            id, name, color, closing_day, due_day, credit_limit, initial_balance,
             is_active, created_at, updated_at
         """
     ).format(assignments=sql.SQL(", ").join(assignments))
@@ -547,13 +553,15 @@ def create_transaction(
         INSERT INTO public.financial_transactions (
             category_id, card_id, payment_method, invoice_month,
             installment_group_id, installment_number, installment_total,
-            kind, amount, currency, description, notes, occurred_on, source, status
+            kind, amount, currency, description, notes, occurred_on, source, status,
+            paid_by_third_party, paid_by_name
         )
         VALUES (
             %(category_id)s, %(card_id)s, %(payment_method)s, %(invoice_month)s,
             %(installment_group_id)s, %(installment_number)s, %(installment_total)s,
             %(kind)s, %(amount)s, %(currency)s, %(description)s, %(notes)s,
-            %(occurred_on)s, %(source)s, %(status)s
+            %(occurred_on)s, %(source)s, %(status)s,
+            %(paid_by_third_party)s, %(paid_by_name)s
         )
         RETURNING id
     """
@@ -749,19 +757,25 @@ def update_transaction(
 
 
 def delete_transaction(conn: psycopg.Connection, transaction_id: UUID) -> None:
-    """Delete a financial transaction by ID (recording a recurring skip if linked)."""
+    """Delete a financial transaction by ID (syncing recurring skip or investment movement)."""
     with conn.transaction(), conn.cursor() as cur:
         cur.execute(
             """
             DELETE FROM public.financial_transactions
             WHERE id = %(id)s
-            RETURNING id, recurring_entry_id, recurring_competence_month, occurred_on
+            RETURNING id, recurring_entry_id, recurring_competence_month, occurred_on, investment_movement_id
             """,
             {"id": transaction_id},
         )
         row = cur.fetchone()
         if row is None:
             raise NotFoundError("Lançamento financeiro não encontrado.")
+
+        if row["investment_movement_id"] is not None:
+            cur.execute(
+                "DELETE FROM public.financial_investment_movements WHERE id = %(mov_id)s",
+                {"mov_id": row["investment_movement_id"]},
+            )
 
         if row["recurring_entry_id"] is not None:
             ym = row["recurring_competence_month"] or _format_invoice_month(
@@ -843,13 +857,17 @@ def get_financial_summary(
         """
         SELECT
             COALESCE(
-                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'income' THEN t.amount ELSE 0 END),
+                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'income' AND t.source != 'investment' THEN t.amount ELSE 0 END),
                 0
             )::numeric(12, 2) AS total_income,
             COALESCE(
-                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'expense' THEN t.amount ELSE 0 END),
+                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'expense' AND t.source != 'investment' THEN t.amount ELSE 0 END),
                 0
             )::numeric(12, 2) AS total_expense,
+            COALESCE(
+                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'expense' AND t.source != 'investment' AND t.paid_by_third_party = FALSE THEN t.amount ELSE 0 END),
+                0
+            )::numeric(12, 2) AS own_expense,
             COUNT(*) FILTER (WHERE t.status = 'posted')::int AS transaction_count,
             COALESCE(
                 SUM(CASE WHEN t.status = 'scheduled' AND t.kind = 'income' THEN t.amount ELSE 0 END),
@@ -859,7 +877,15 @@ def get_financial_summary(
                 SUM(CASE WHEN t.status = 'scheduled' AND t.kind = 'expense' THEN t.amount ELSE 0 END),
                 0
             )::numeric(12, 2) AS scheduled_expense,
-            COUNT(*) FILTER (WHERE t.status = 'scheduled')::int AS scheduled_count
+            COUNT(*) FILTER (WHERE t.status = 'scheduled')::int AS scheduled_count,
+            COALESCE(
+                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'expense' AND t.source = 'investment' THEN t.amount ELSE 0 END),
+                0
+            )::numeric(12, 2) AS investment_contributions,
+            COALESCE(
+                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'income' AND t.source = 'investment' THEN t.amount ELSE 0 END),
+                0
+            )::numeric(12, 2) AS investment_redemptions
         FROM public.financial_transactions t
         {where_clause}
         """
@@ -869,16 +895,61 @@ def get_financial_summary(
         cur.execute(query, params)
         row = cur.fetchone()
 
+        cur.execute(
+            """
+            SELECT
+                c.id AS card_id,
+                c.name,
+                c.color,
+                (
+                    c.initial_balance
+                    + COALESCE((
+                        SELECT SUM(t.amount)
+                        FROM public.financial_transactions t
+                        WHERE t.card_id = c.id
+                          AND t.status = 'posted'
+                          AND t.payment_method != 'credit_card'
+                          AND t.kind = 'income'
+                    ), 0)
+                    - COALESCE((
+                        SELECT SUM(t.amount)
+                        FROM public.financial_transactions t
+                        WHERE t.card_id = c.id
+                          AND t.status = 'posted'
+                          AND t.payment_method != 'credit_card'
+                          AND t.kind = 'expense'
+                          AND t.paid_by_third_party = FALSE
+                    ), 0)
+                    - COALESCE((
+                        SELECT SUM(inv.paid_amount)
+                        FROM public.financial_card_invoices inv
+                        WHERE inv.paid_from_card_id = c.id
+                          AND inv.paid_by_third_party = FALSE
+                    ), 0)
+                )::numeric(14, 2) AS balance
+            FROM public.financial_cards c
+            WHERE c.is_active = TRUE
+            ORDER BY lower(c.name) ASC
+            """
+        )
+        acc_rows = cur.fetchall()
+
     total_income = row["total_income"]
     total_expense = row["total_expense"]
+    own_expense = row["own_expense"]
+    inv_contrib = row["investment_contributions"]
+    inv_redemp = row["investment_redemptions"]
     return FinancialSummary(
         total_income=total_income,
         total_expense=total_expense,
-        balance=total_income - total_expense,
+        balance=(total_income - own_expense) - inv_contrib + inv_redemp,
         transaction_count=row["transaction_count"],
         scheduled_income=row["scheduled_income"],
         scheduled_expense=row["scheduled_expense"],
         scheduled_count=row["scheduled_count"],
+        investment_contributions=inv_contrib,
+        investment_redemptions=inv_redemp,
+        account_balances=[AccountBalanceRead.model_validate(r) for r in acc_rows],
     )
 
 
@@ -920,6 +991,7 @@ def get_financial_analytics(
                     AS total_expense
             FROM public.financial_transactions t
             WHERE t.status = 'posted'
+              AND t.source != 'investment'
               AND t.occurred_on >= %(start_date)s
               AND t.occurred_on <= %(end_date)s
             GROUP BY month_key
@@ -941,6 +1013,7 @@ def get_financial_analytics(
             FROM public.financial_transactions t
             LEFT JOIN public.financial_categories c ON c.id = t.category_id
             WHERE t.status = 'posted'
+              AND t.source != 'investment'
               AND t.occurred_on >= %(start_date)s
               AND t.occurred_on <= %(end_date)s
             GROUP BY t.kind, t.category_id, c.name, c.color
@@ -1763,18 +1836,29 @@ def pay_card_invoice(
             payload.paid_amount if payload.paid_amount is not None else computed_total
         )
 
+        resolved_from_card_id = (
+            None
+            if payload.paid_by_third_party
+            else (payload.paid_from_card_id or card_id)
+        )
+
         if payload.paid_at is not None:
             cur.execute(
                 """
                 INSERT INTO public.financial_card_invoices (
-                    card_id, invoice_month, paid_at, paid_amount, notes
+                    card_id, invoice_month, paid_at, paid_amount,
+                    paid_from_card_id, paid_by_third_party, paid_by_name, notes
                 )
                 VALUES (
-                    %(card_id)s, %(invoice_month)s, %(paid_at)s, %(paid_amount)s, %(notes)s
+                    %(card_id)s, %(invoice_month)s, %(paid_at)s, %(paid_amount)s,
+                    %(paid_from_card_id)s, %(paid_by_third_party)s, %(paid_by_name)s, %(notes)s
                 )
                 ON CONFLICT (card_id, invoice_month) DO UPDATE
                 SET paid_at = EXCLUDED.paid_at,
                     paid_amount = EXCLUDED.paid_amount,
+                    paid_from_card_id = EXCLUDED.paid_from_card_id,
+                    paid_by_third_party = EXCLUDED.paid_by_third_party,
+                    paid_by_name = EXCLUDED.paid_by_name,
                     notes = EXCLUDED.notes
                 """,
                 {
@@ -1782,6 +1866,9 @@ def pay_card_invoice(
                     "invoice_month": normalized_month,
                     "paid_at": payload.paid_at,
                     "paid_amount": final_amount,
+                    "paid_from_card_id": resolved_from_card_id,
+                    "paid_by_third_party": payload.paid_by_third_party,
+                    "paid_by_name": payload.paid_by_name if payload.paid_by_third_party else None,
                     "notes": payload.notes,
                 },
             )
@@ -1789,20 +1876,28 @@ def pay_card_invoice(
             cur.execute(
                 """
                 INSERT INTO public.financial_card_invoices (
-                    card_id, invoice_month, paid_at, paid_amount, notes
+                    card_id, invoice_month, paid_at, paid_amount,
+                    paid_from_card_id, paid_by_third_party, paid_by_name, notes
                 )
                 VALUES (
-                    %(card_id)s, %(invoice_month)s, now(), %(paid_amount)s, %(notes)s
+                    %(card_id)s, %(invoice_month)s, now(), %(paid_amount)s,
+                    %(paid_from_card_id)s, %(paid_by_third_party)s, %(paid_by_name)s, %(notes)s
                 )
                 ON CONFLICT (card_id, invoice_month) DO UPDATE
                 SET paid_at = now(),
                     paid_amount = EXCLUDED.paid_amount,
+                    paid_from_card_id = EXCLUDED.paid_from_card_id,
+                    paid_by_third_party = EXCLUDED.paid_by_third_party,
+                    paid_by_name = EXCLUDED.paid_by_name,
                     notes = EXCLUDED.notes
                 """,
                 {
                     "card_id": card_id,
                     "invoice_month": normalized_month,
                     "paid_amount": final_amount,
+                    "paid_from_card_id": resolved_from_card_id,
+                    "paid_by_third_party": payload.paid_by_third_party,
+                    "paid_by_name": payload.paid_by_name if payload.paid_by_third_party else None,
                     "notes": payload.notes,
                 },
             )
@@ -2215,12 +2310,14 @@ def register_recurring_bill_for_month(
             INSERT INTO public.financial_transactions (
                 category_id, card_id, payment_method, invoice_month,
                 kind, amount, currency, description, notes, occurred_on,
-                source, status, recurring_entry_id, recurring_competence_month
+                source, status, recurring_entry_id, recurring_competence_month,
+                paid_by_third_party, paid_by_name
             )
             VALUES (
                 %(category_id)s, %(card_id)s, %(payment_method)s, %(invoice_month)s,
                 'expense', %(amount)s, %(currency)s, %(description)s, %(notes)s, %(occurred_on)s,
-                'recurring', 'posted', %(recurring_entry_id)s, %(ym)s
+                'recurring', 'posted', %(recurring_entry_id)s, %(ym)s,
+                %(paid_by_third_party)s, %(paid_by_name)s
             )
             ON CONFLICT (recurring_entry_id, recurring_competence_month)
             WHERE recurring_entry_id IS NOT NULL AND recurring_competence_month IS NOT NULL
@@ -2229,14 +2326,19 @@ def register_recurring_bill_for_month(
                 occurred_on = EXCLUDED.occurred_on,
                 notes = EXCLUDED.notes,
                 invoice_month = EXCLUDED.invoice_month,
+                card_id = EXCLUDED.card_id,
+                paid_by_third_party = EXCLUDED.paid_by_third_party,
+                paid_by_name = EXCLUDED.paid_by_name,
                 status = 'posted'
             RETURNING id
             """,
             {
                 "category_id": entry.category_id,
-                "card_id": entry.card_id,
+                "card_id": None if payload.paid_by_third_party else (payload.card_id or entry.card_id),
                 "payment_method": entry.payment_method,
                 "invoice_month": inv_month,
+                "paid_by_third_party": payload.paid_by_third_party,
+                "paid_by_name": payload.paid_by_name if payload.paid_by_third_party else None,
                 "amount": amount,
                 "currency": entry.currency,
                 "description": entry.name,

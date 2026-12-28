@@ -155,8 +155,11 @@ export function InvestmentMovementModal({
           <p className="border-hairline bg-well flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] text-slate-400">
             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
             <span>
-              Aportes, resgates e proventos ficam separados das despesas de
-              consumo para não inflar os gráficos de gastos do mês.
+              {movementType === "contribution"
+                ? `O aporte sai automaticamente da conta ${asset.institution || "vinculada"} (Extrato) sem inflar suas despesas.`
+                : movementType === "redemption"
+                  ? `O resgate volta automaticamente para a conta ${asset.institution || "vinculada"} (Extrato) sem inflar receitas.`
+                  : "Proventos ficam registrados na evolução do ativo sem distorcer os gastos do mês."}
             </span>
           </p>
 

@@ -11,6 +11,9 @@ export type PaymentMethod =
 export const CARD_PAYMENT_METHODS: readonly PaymentMethod[] = [
   "credit_card",
   "debit",
+  "pix",
+  "boleto",
+  "transfer",
 ];
 
 export const PAYMENT_METHOD_ORDER: PaymentMethod[] = [
@@ -29,7 +32,7 @@ export const PAYMENT_METHOD_META: Record<
   pix: {
     label: "Pix",
     shortLabel: "Pix",
-    supportsCard: false,
+    supportsCard: true,
     isSpot: true,
   },
   credit_card: {
@@ -53,13 +56,13 @@ export const PAYMENT_METHOD_META: Record<
   boleto: {
     label: "Boleto",
     shortLabel: "Boleto",
-    supportsCard: false,
+    supportsCard: true,
     isSpot: false,
   },
   transfer: {
     label: "Transferência",
     shortLabel: "Transf.",
-    supportsCard: false,
+    supportsCard: true,
     isSpot: false,
   },
 };
@@ -75,7 +78,11 @@ export function formatPaymentMethodLabel(
   return base;
 }
 
-export type TransactionSource = "manual" | "natural_language" | "recurring";
+export type TransactionSource =
+  | "manual"
+  | "natural_language"
+  | "recurring"
+  | "investment";
 export type TransactionStatus = "posted" | "scheduled" | "paused";
 export type RecurringMode = "fixed" | "variable";
 export type RecurringEntryStatus = "active" | "paused" | "cancelled";
@@ -99,6 +106,7 @@ export interface FinancialCard {
   closing_day: number;
   due_day: number;
   credit_limit: string | number | null;
+  initial_balance?: string | number;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -110,6 +118,7 @@ export interface FinancialCardCreate {
   closing_day: number;
   due_day: number;
   credit_limit?: number | null;
+  initial_balance?: number;
   is_active?: boolean;
 }
 
@@ -119,6 +128,7 @@ export interface FinancialCardUpdate {
   closing_day?: number;
   due_day?: number;
   credit_limit?: number | null;
+  initial_balance?: number;
   is_active?: boolean;
 }
 
@@ -161,6 +171,9 @@ export interface Transaction {
   recurring_entry_name?: string | null;
   recurring_entry_mode?: RecurringMode | null;
   recurring_competence_month?: string | null;
+  investment_movement_id?: string | null;
+  paid_by_third_party?: boolean;
+  paid_by_name?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -178,6 +191,15 @@ export interface TransactionCreate {
   notes?: string | null;
   occurred_on: string;
   source?: TransactionSource;
+  paid_by_third_party?: boolean;
+  paid_by_name?: string | null;
+}
+
+export interface AccountBalance {
+  card_id: string;
+  name: string;
+  color: string | null;
+  balance: string | number;
 }
 
 export interface FinancialSummary {
@@ -188,6 +210,9 @@ export interface FinancialSummary {
   scheduled_income?: string | number;
   scheduled_expense?: string | number;
   scheduled_count?: number;
+  investment_contributions?: string | number;
+  investment_redemptions?: string | number;
+  account_balances?: AccountBalance[];
 }
 
 export interface CategoryBreakdownItem {
@@ -707,6 +732,7 @@ export interface InvestmentAssetCreate {
   notes?: string | null;
   initial_amount?: number | null;
   initial_date?: string | null;
+  sync_to_ledger?: boolean;
 }
 
 export interface InvestmentAssetUpdate {
@@ -744,6 +770,7 @@ export interface InvestmentMovementCreate {
   amount: number;
   occurred_on: string;
   notes?: string | null;
+  sync_to_ledger?: boolean;
 }
 
 export interface AssetClassAllocationItem {

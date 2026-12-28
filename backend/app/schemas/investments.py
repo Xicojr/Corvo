@@ -45,6 +45,7 @@ class InvestmentAssetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=140)
     asset_class: InvestmentAssetClass = "fixed_income"
     institution: str | None = Field(default=None, max_length=100)
+    card_id: UUID | None = None
     ticker: str | None = Field(default=None, max_length=24)
     indexer: InvestmentIndexer = "cdi"
     indexer_rate: Decimal | None = Field(
@@ -59,6 +60,7 @@ class InvestmentAssetCreate(BaseModel):
         default=None, gt=0, max_digits=14, decimal_places=2
     )
     initial_date: date | None = None
+    sync_to_ledger: bool = False
 
     @field_validator("name")
     @classmethod
@@ -90,6 +92,7 @@ class InvestmentAssetUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=140)
     asset_class: InvestmentAssetClass | None = None
     institution: str | None = Field(default=None, max_length=100)
+    card_id: UUID | None = None
     ticker: str | None = Field(default=None, max_length=24)
     indexer: InvestmentIndexer | None = None
     indexer_rate: Decimal | None = Field(
@@ -164,6 +167,7 @@ class InvestmentMovementCreate(BaseModel):
     amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
     occurred_on: date
     notes: str | None = Field(default=None, max_length=2000)
+    sync_to_ledger: bool | None = None
 
     @field_validator("notes")
     @classmethod
@@ -193,6 +197,7 @@ class InvestmentAssetRead(BaseModel):
     name: str
     asset_class: InvestmentAssetClass
     institution: str | None
+    card_id: UUID | None = None
     ticker: str | None
     indexer: InvestmentIndexer
     indexer_rate: Decimal | None

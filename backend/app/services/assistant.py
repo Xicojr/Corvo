@@ -29,7 +29,7 @@ from app.schemas.assistant import (
     AssistantToolExecution,
     MutatedModule,
 )
-from app.schemas.finance import CARD_PAYMENT_METHODS, PaymentMethod, TransactionCreate
+from app.schemas.finance import PaymentMethod, TransactionCreate
 from app.services.activity_log import record_external_api_call
 
 logger = logging.getLogger(__name__)
@@ -459,9 +459,9 @@ def _execute_tool(
                 if card.name.lower() == card_name_arg or card_name_arg in card.name.lower():
                     card_id = card.id
                     break
-        if pm in CARD_PAYMENT_METHODS and card_id is None and len(active_cards) == 1:
+        if pm == "credit_card" and card_id is None and len(active_cards) == 1:
             card_id = active_cards[0].id
-        elif pm in CARD_PAYMENT_METHODS and card_id is None:
+        elif pm == "credit_card" and card_id is None:
             raise BusinessRuleError(
                 "Informe qual cartão usar ("
                 + (", ".join(c.name for c in active_cards) or "nenhum cartão cadastrado")
@@ -792,7 +792,7 @@ def run_assistant_chat(
                     AssistantToolExecution(tool=fn_name, summary=ui_summary)
                 )
             except DomainError as exc:
-                tool_result = {"error": exc.message}
+                tool_result = {"error": str(exc)}
             except ValueError as exc:
                 tool_result = {"error": str(exc)}
 
