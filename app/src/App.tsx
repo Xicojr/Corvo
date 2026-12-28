@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  Activity,
   AlertCircle,
   Briefcase,
   CalendarDays,
@@ -23,6 +24,7 @@ import {
   Zap,
 } from "lucide-react";
 
+import { ActivityLogModal } from "./components/ActivityLogModal";
 import { AgendaView, type AgendaItemFilter } from "./components/AgendaView";
 import { AuthGate } from "./components/AuthGate";
 import { CardsModal } from "./components/CardsModal";
@@ -224,6 +226,7 @@ export function App() {
   const [authenticated, setAuthenticated] = useState(false);
   const [passkeysCount, setPasskeysCount] = useState(0);
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
+  const [activityLogModalOpen, setActivityLogModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<AppTab>("overview");
   const [commandOpen, setCommandOpen] = useState(false);
 
@@ -1804,6 +1807,16 @@ export function App() {
                 />
               </button>
 
+              <button
+                type="button"
+                onClick={() => setActivityLogModalOpen(true)}
+                aria-label="Atividade e Logs do App"
+                title="Atividade & Logs"
+                className="hover:bg-hover rounded-lg p-1.5 text-slate-400 transition-colors hover:text-slate-50"
+              >
+                <Activity className="h-3.5 w-3.5" />
+              </button>
+
               {authEnabled && (
                 <>
                   <button
@@ -2421,6 +2434,11 @@ export function App() {
         onClose={() => setSecurityModalOpen(false)}
         onLogoutAll={handleLogoutAll}
         onPasskeysChanged={setPasskeysCount}
+      />
+
+      <ActivityLogModal
+        open={activityLogModalOpen}
+        onClose={() => setActivityLogModalOpen(false)}
       />
 
       <JobModal
