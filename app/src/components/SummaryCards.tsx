@@ -12,6 +12,10 @@ export function SummaryCards({ summary }: SummaryCardsProps) {
   const scheduledIncome = toNumericAmount(summary.scheduled_income ?? 0);
   const scheduledExpense = toNumericAmount(summary.scheduled_expense ?? 0);
   const scheduledCount = summary.scheduled_count ?? 0;
+  const invContributions = toNumericAmount(
+    summary.investment_contributions ?? 0,
+  );
+  const invRedemptions = toNumericAmount(summary.investment_redemptions ?? 0);
   const projectedBalance = balance + scheduledIncome - scheduledExpense;
   const balancePositive = balance >= 0;
   const committedPct =
@@ -28,9 +32,11 @@ export function SummaryCards({ summary }: SummaryCardsProps) {
           +{formatCurrencyBRL(summary.total_income)}
         </p>
         <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums">
-          {scheduledIncome > 0
-            ? `+${formatCurrencyBRL(scheduledIncome)} a receber`
-            : "Entradas realizadas no filtro"}
+          {invRedemptions > 0
+            ? `+${formatCurrencyBRL(invRedemptions)} resgatado de investimentos`
+            : scheduledIncome > 0
+              ? `+${formatCurrencyBRL(scheduledIncome)} a receber`
+              : "Entradas realizadas no filtro"}
         </p>
       </div>
 
@@ -40,11 +46,13 @@ export function SummaryCards({ summary }: SummaryCardsProps) {
           -{formatCurrencyBRL(summary.total_expense)}
         </p>
         <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums">
-          {scheduledExpense > 0
-            ? `-${formatCurrencyBRL(scheduledExpense)} a pagar`
-            : committedPct !== null
-              ? `${committedPct}% das receitas comprometidas`
-              : "Saídas realizadas no filtro"}
+          {invContributions > 0
+            ? `-${formatCurrencyBRL(invContributions)} aportado em investimentos`
+            : scheduledExpense > 0
+              ? `-${formatCurrencyBRL(scheduledExpense)} a pagar`
+              : committedPct !== null
+                ? `${committedPct}% das receitas comprometidas`
+                : "Saídas realizadas no filtro"}
         </p>
       </div>
 

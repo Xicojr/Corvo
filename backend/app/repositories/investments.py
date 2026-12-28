@@ -164,6 +164,50 @@ def get_investment_asset(
     return _build_asset_read(asset_row, movements, indicators, as_of_date=ref)
 
 
+def _insert_mirrored_ledger_transaction(
+    cur: psycopg.Cursor[Any],
+    *,
+    asset_name: str,
+    movement_id: UUID,
+    movement_type: InvestmentMovementType,
+    amount: Decimal,
+    occurred_on: date,
+    notes: str | None,
+) -> None:
+    """Mirror an investment movement into financial_transactions (1:1 cash flow sync)."""
+    if movement_type == "contribution":
+        kind = "expense"
+        prefix = "Aporte"
+    elif movement_type == "redemption":
+        kind = "income"
+        prefix = "Resgate"
+    else:
+        kind = "income"
+        prefix = "Provento"
+
+    description = f"{prefix} · {asset_name}"[:255]
+    cur.execute(
+        """
+        INSERT INTO public.financial_transactions (
+            payment_method, kind, amount, currency, description, notes,
+            occurred_on, source, status, investment_movement_id
+        )
+        VALUES (
+            'transfer', %(kind)s, %(amount)s, 'BRL', %(description)s, %(notes)s,
+            %(occurred_on)s, 'investment', 'posted', %(movement_id)s
+        )
+        """,
+        {
+            "kind": kind,
+            "amount": amount,
+            "description": description,
+            "notes": notes,
+            "occurred_on": occurred_on,
+            "movement_id": movement_id,
+        },
+    )
+
+
 def create_investment_asset(
     conn: psycopg.Connection,
     payload: InvestmentAssetCreate,
@@ -192,7 +236,13 @@ def create_investment_asset(
             """,
             {
                 **payload.model_dump(
-                    exclude={"initial_amount", "initial_date", "indexer_rate", "tax_exempt"}
+                    exclude={
+                        "initial_amount",
+                        "initial_date",
+                        "indexer_rate",
+                        "tax_exempt",
+                        "sync_to_ledger",
+                    }
                 ),
                 "indexer_rate": resolved_rate,
                 "tax_exempt": resolved_tax_exempt,
@@ -203,6 +253,7 @@ def create_investment_asset(
         asset_id = created["id"]
 
         if payload.initial_amount is not None:
+            initial_date = payload.initial_date or ref
             cur.execute(
                 """
                 INSERT INTO public.financial_investment_movements (
@@ -211,13 +262,25 @@ def create_investment_asset(
                 VALUES (
                     %(asset_id)s, 'contribution', %(amount)s, %(occurred_on)s, 'Aporte inicial'
                 )
+                RETURNING id
                 """,
                 {
                     "asset_id": asset_id,
                     "amount": payload.initial_amount,
-                    "occurred_on": payload.initial_date or ref,
+                    "occurred_on": initial_date,
                 },
             )
+            init_mov = cur.fetchone()
+            if init_mov is not None and payload.sync_to_ledger:
+                _insert_mirrored_ledger_transaction(
+                    cur,
+                    asset_name=payload.name,
+                    movement_id=init_mov["id"],
+                    movement_type="contribution",
+                    amount=payload.initial_amount,
+                    occurred_on=initial_date,
+                    notes="Aporte inicial",
+                )
 
     return get_investment_asset(
         conn,
@@ -312,8 +375,13 @@ def create_investment_movement(
     asset_id: UUID,
     payload: InvestmentMovementCreate,
 ) -> InvestmentMovementRead:
-    """Record a contribution, redemption, or dividend on an asset."""
-    _ = _fetch_asset_row(conn, asset_id)
+    """Record a contribution, redemption, or dividend on an asset (optionally mirrored to ledger)."""
+    asset_row = _fetch_asset_row(conn, asset_id)
+    should_sync = (
+        payload.sync_to_ledger
+        if payload.sync_to_ledger is not None
+        else payload.movement_type in ("contribution", "redemption")
+    )
     with conn.transaction(), conn.cursor() as cur:
         cur.execute(
             """
@@ -325,11 +393,25 @@ def create_investment_movement(
             )
             RETURNING id
             """,
-            {"asset_id": asset_id, **payload.model_dump()},
+            {
+                "asset_id": asset_id,
+                **payload.model_dump(exclude={"sync_to_ledger"}),
+            },
         )
         row = cur.fetchone()
         assert row is not None
         mov_id = row["id"]
+
+        if should_sync:
+            _insert_mirrored_ledger_transaction(
+                cur,
+                asset_name=asset_row["name"],
+                movement_id=mov_id,
+                movement_type=payload.movement_type,
+                amount=payload.amount,
+                occurred_on=payload.occurred_on,
+                notes=payload.notes,
+            )
 
         cur.execute(_MOVEMENT_SELECT + " WHERE m.id = %(id)s", {"id": mov_id})
         full = cur.fetchone()

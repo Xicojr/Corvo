@@ -75,7 +75,11 @@ export function formatPaymentMethodLabel(
   return base;
 }
 
-export type TransactionSource = "manual" | "natural_language" | "recurring";
+export type TransactionSource =
+  | "manual"
+  | "natural_language"
+  | "recurring"
+  | "investment";
 export type TransactionStatus = "posted" | "scheduled" | "paused";
 export type RecurringMode = "fixed" | "variable";
 export type RecurringEntryStatus = "active" | "paused" | "cancelled";
@@ -161,6 +165,7 @@ export interface Transaction {
   recurring_entry_name?: string | null;
   recurring_entry_mode?: RecurringMode | null;
   recurring_competence_month?: string | null;
+  investment_movement_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -188,6 +193,8 @@ export interface FinancialSummary {
   scheduled_income?: string | number;
   scheduled_expense?: string | number;
   scheduled_count?: number;
+  investment_contributions?: string | number;
+  investment_redemptions?: string | number;
 }
 
 export interface CategoryBreakdownItem {
@@ -707,6 +714,7 @@ export interface InvestmentAssetCreate {
   notes?: string | null;
   initial_amount?: number | null;
   initial_date?: string | null;
+  sync_to_ledger?: boolean;
 }
 
 export interface InvestmentAssetUpdate {
@@ -744,6 +752,7 @@ export interface InvestmentMovementCreate {
   amount: number;
   occurred_on: string;
   notes?: string | null;
+  sync_to_ledger?: boolean;
 }
 
 export interface AssetClassAllocationItem {

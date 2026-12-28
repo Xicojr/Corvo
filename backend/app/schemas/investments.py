@@ -59,6 +59,7 @@ class InvestmentAssetCreate(BaseModel):
         default=None, gt=0, max_digits=14, decimal_places=2
     )
     initial_date: date | None = None
+    sync_to_ledger: bool = False
 
     @field_validator("name")
     @classmethod
@@ -164,6 +165,7 @@ class InvestmentMovementCreate(BaseModel):
     amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
     occurred_on: date
     notes: str | None = Field(default=None, max_length=2000)
+    sync_to_ledger: bool | None = None
 
     @field_validator("notes")
     @classmethod

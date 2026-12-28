@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Landmark,
   Repeat,
   Search,
   Trash2,
@@ -300,6 +301,12 @@ export function TransactionList({
                           Recorrente
                         </span>
                       )}
+                      {tx.source === "investment" && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/35 bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                          <Landmark className="h-2.5 w-2.5" />
+                          {isIncome ? "Resgate" : "Aporte"}
+                        </span>
+                      )}
                       {tx.category_name && (
                         <span className="border-tag-edge bg-tag text-tag-fg rounded-md border px-1.5 py-0.5 text-[10px]">
                           {tx.category_name}
@@ -362,9 +369,11 @@ export function TransactionList({
                         ? "text-slate-500 line-through"
                         : isScheduled
                           ? "text-slate-300"
-                          : isIncome
-                            ? "text-emerald-400"
-                            : "text-rose-400"
+                          : tx.source === "investment"
+                            ? "text-sky-300"
+                            : isIncome
+                              ? "text-emerald-400"
+                              : "text-rose-400"
                     }`}
                   >
                     {isPaused ? "" : amountPrefix}

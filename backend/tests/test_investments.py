@@ -275,11 +275,75 @@ def test_investments_crud_movements_cdi_sync_and_no_expense_inflation(
     assert any(a["asset_class"] == "fixed_income" for a in ov["allocation"])
     assert any(a["asset_class"] == "fiis" for a in ov["allocation"])
 
-    # 5. CRITICAL: Consumption summary MUST NOT be inflated by investment contributions/redemptions
+    # 5. CRITICAL: Initial balance (sync_to_ledger=False) & reinvested dividend do not alter
+    # consumption totals, while the 1000.00 redemption (sync_to_ledger=True by default)
+    # returns +1000.00 to balance without inflating total_income or total_expense.
     summary_after = client.get("/finance/summary").json()
-    assert summary_after == summary_before
+    assert summary_after["total_income"] == summary_before["total_income"]
+    assert summary_after["total_expense"] == summary_before["total_expense"]
+    assert Decimal(summary_after["investment_redemptions"]) == (
+        Decimal(summary_before["investment_redemptions"]) + Decimal("1000.00")
+    )
+    assert Decimal(summary_after["balance"]) == (
+        Decimal(summary_before["balance"]) + Decimal("1000.00")
+    )
 
-    # 6. Delete movement and assets cleanly
+    # 6. Mirrored contribution & redemption adjust balance without inflating consumption
+    mov_aporte = client.post(
+        f"/finance/investments/assets/{cdb['id']}/movements",
+        json={
+            "movement_type": "contribution",
+            "amount": "500.00",
+            "occurred_on": "2026-12-03",
+            "notes": "Aporte mensal",
+            "sync_to_ledger": True,
+        },
+    )
+    assert mov_aporte.status_code == 201
+    mov_aporte_id = mov_aporte.json()["id"]
+
+    summary_after_aporte = client.get("/finance/summary").json()
+    assert summary_after_aporte["total_expense"] == summary_before["total_expense"]
+    assert summary_after_aporte["total_income"] == summary_before["total_income"]
+    assert Decimal(summary_after_aporte["investment_contributions"]) == (
+        Decimal(summary_after["investment_contributions"]) + Decimal("500.00")
+    )
+    assert Decimal(summary_after_aporte["balance"]) == (
+        Decimal(summary_after["balance"]) - Decimal("500.00")
+    )
+
+    mov_resgate = client.post(
+        f"/finance/investments/assets/{cdb['id']}/movements",
+        json={
+            "movement_type": "redemption",
+            "amount": "200.00",
+            "occurred_on": "2026-12-04",
+            "notes": "Resgate parcial",
+            "sync_to_ledger": True,
+        },
+    )
+    assert mov_resgate.status_code == 201
+
+    summary_after_resgate = client.get("/finance/summary").json()
+    assert summary_after_resgate["total_income"] == summary_before["total_income"]
+    assert Decimal(summary_after_resgate["investment_redemptions"]) == (
+        Decimal(summary_after["investment_redemptions"]) + Decimal("200.00")
+    )
+    assert Decimal(summary_after_resgate["balance"]) == (
+        Decimal(summary_after["balance"]) - Decimal("300.00")
+    )
+
+    # Deleting the mirrored transaction in Extrato also removes the linked investment movement
+    txs = client.get("/finance/transactions", params={"limit": 30}).json()
+    mirrored = next(tx for tx in txs if tx.get("investment_movement_id") == mov_aporte_id)
+    assert mirrored["source"] == "investment"
+    assert client.delete(f"/finance/transactions/{mirrored['id']}").status_code == 204
+    movs_after = client.get(
+        "/finance/investments/movements", params={"asset_id": cdb["id"]}
+    ).json()
+    assert all(m["id"] != mov_aporte_id for m in movs_after)
+
+    # 7. Delete remaining movement and assets cleanly
     assert (
         client.delete(f"/finance/investments/movements/{mov_div.json()['id']}").status_code
         == 204

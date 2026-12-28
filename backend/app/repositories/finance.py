@@ -108,6 +108,7 @@ _TRANSACTION_SELECT = """
         re.name AS recurring_entry_name,
         re.mode AS recurring_entry_mode,
         t.recurring_competence_month,
+        t.investment_movement_id,
         t.created_at,
         t.updated_at
     FROM public.financial_transactions t
@@ -749,19 +750,25 @@ def update_transaction(
 
 
 def delete_transaction(conn: psycopg.Connection, transaction_id: UUID) -> None:
-    """Delete a financial transaction by ID (recording a recurring skip if linked)."""
+    """Delete a financial transaction by ID (syncing recurring skip or investment movement)."""
     with conn.transaction(), conn.cursor() as cur:
         cur.execute(
             """
             DELETE FROM public.financial_transactions
             WHERE id = %(id)s
-            RETURNING id, recurring_entry_id, recurring_competence_month, occurred_on
+            RETURNING id, recurring_entry_id, recurring_competence_month, occurred_on, investment_movement_id
             """,
             {"id": transaction_id},
         )
         row = cur.fetchone()
         if row is None:
             raise NotFoundError("Lançamento financeiro não encontrado.")
+
+        if row["investment_movement_id"] is not None:
+            cur.execute(
+                "DELETE FROM public.financial_investment_movements WHERE id = %(mov_id)s",
+                {"mov_id": row["investment_movement_id"]},
+            )
 
         if row["recurring_entry_id"] is not None:
             ym = row["recurring_competence_month"] or _format_invoice_month(
@@ -843,11 +850,11 @@ def get_financial_summary(
         """
         SELECT
             COALESCE(
-                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'income' THEN t.amount ELSE 0 END),
+                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'income' AND t.source != 'investment' THEN t.amount ELSE 0 END),
                 0
             )::numeric(12, 2) AS total_income,
             COALESCE(
-                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'expense' THEN t.amount ELSE 0 END),
+                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'expense' AND t.source != 'investment' THEN t.amount ELSE 0 END),
                 0
             )::numeric(12, 2) AS total_expense,
             COUNT(*) FILTER (WHERE t.status = 'posted')::int AS transaction_count,
@@ -859,7 +866,15 @@ def get_financial_summary(
                 SUM(CASE WHEN t.status = 'scheduled' AND t.kind = 'expense' THEN t.amount ELSE 0 END),
                 0
             )::numeric(12, 2) AS scheduled_expense,
-            COUNT(*) FILTER (WHERE t.status = 'scheduled')::int AS scheduled_count
+            COUNT(*) FILTER (WHERE t.status = 'scheduled')::int AS scheduled_count,
+            COALESCE(
+                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'expense' AND t.source = 'investment' THEN t.amount ELSE 0 END),
+                0
+            )::numeric(12, 2) AS investment_contributions,
+            COALESCE(
+                SUM(CASE WHEN t.status = 'posted' AND t.kind = 'income' AND t.source = 'investment' THEN t.amount ELSE 0 END),
+                0
+            )::numeric(12, 2) AS investment_redemptions
         FROM public.financial_transactions t
         {where_clause}
         """
@@ -871,14 +886,18 @@ def get_financial_summary(
 
     total_income = row["total_income"]
     total_expense = row["total_expense"]
+    inv_contrib = row["investment_contributions"]
+    inv_redemp = row["investment_redemptions"]
     return FinancialSummary(
         total_income=total_income,
         total_expense=total_expense,
-        balance=total_income - total_expense,
+        balance=(total_income - total_expense) - inv_contrib + inv_redemp,
         transaction_count=row["transaction_count"],
         scheduled_income=row["scheduled_income"],
         scheduled_expense=row["scheduled_expense"],
         scheduled_count=row["scheduled_count"],
+        investment_contributions=inv_contrib,
+        investment_redemptions=inv_redemp,
     )
 
 
@@ -920,6 +939,7 @@ def get_financial_analytics(
                     AS total_expense
             FROM public.financial_transactions t
             WHERE t.status = 'posted'
+              AND t.source != 'investment'
               AND t.occurred_on >= %(start_date)s
               AND t.occurred_on <= %(end_date)s
             GROUP BY month_key
@@ -941,6 +961,7 @@ def get_financial_analytics(
             FROM public.financial_transactions t
             LEFT JOIN public.financial_categories c ON c.id = t.category_id
             WHERE t.status = 'posted'
+              AND t.source != 'investment'
               AND t.occurred_on >= %(start_date)s
               AND t.occurred_on <= %(end_date)s
             GROUP BY t.kind, t.category_id, c.name, c.color

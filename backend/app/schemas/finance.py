@@ -15,7 +15,7 @@ FinancialKind = Literal["income", "expense"]
 PaymentMethod = Literal["pix", "credit_card", "debit", "cash", "boleto", "transfer"]
 CARD_PAYMENT_METHODS: frozenset[str] = frozenset({"credit_card", "debit"})
 InvoiceStatus = Literal["open", "closed", "paid", "overdue"]
-TransactionSource = Literal["manual", "natural_language", "recurring"]
+TransactionSource = Literal["manual", "natural_language", "recurring", "investment"]
 TransactionStatus = Literal["posted", "scheduled", "paused"]
 RecurringMode = Literal["fixed", "variable"]
 RecurringEntryStatus = Literal["active", "paused", "cancelled"]
@@ -341,6 +341,7 @@ class TransactionRead(BaseModel):
     recurring_entry_name: str | None = None
     recurring_entry_mode: RecurringMode | None = None
     recurring_competence_month: str | None = None
+    investment_movement_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -355,6 +356,8 @@ class FinancialSummary(BaseModel):
     scheduled_income: Decimal = Decimal("0.00")
     scheduled_expense: Decimal = Decimal("0.00")
     scheduled_count: int = 0
+    investment_contributions: Decimal = Decimal("0.00")
+    investment_redemptions: Decimal = Decimal("0.00")
 
 
 class TransactionConfirmRequest(BaseModel):
