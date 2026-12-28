@@ -4,8 +4,9 @@ import {
   startAuthentication,
   type PublicKeyCredentialRequestOptionsJSON,
 } from "@simplewebauthn/browser";
-import { Fingerprint, KeyRound, ShieldCheck } from "lucide-react";
+import { Fingerprint, KeyRound } from "lucide-react";
 
+import { CorvoMark } from "./CorvoMark";
 import { authApi } from "../services/api";
 
 interface AuthGateProps {
@@ -89,15 +90,15 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
 
   return (
     <div className="bg-cover flex min-h-screen items-center justify-center px-4 py-8 text-slate-100">
-      <div className="bg-sheet w-full max-w-sm rounded-xl border border-slate-800 p-6 shadow-2xl">
+      <div className="bg-sheet border-hairline w-full max-w-sm rounded-2xl border p-6">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="border-edge bg-panel text-accent mb-3 flex h-11 w-11 items-center justify-center rounded-xl border">
-            {useBackupCode ? (
+          {useBackupCode ? (
+            <div className="border-edge bg-panel text-accent mb-3.5 flex h-14 w-14 items-center justify-center rounded-2xl border">
               <KeyRound className="h-6 w-6" />
-            ) : (
-              <ShieldCheck className="h-6 w-6" />
-            )}
-          </div>
+            </div>
+          ) : (
+            <CorvoMark variant="emblem" className="mb-3.5 h-14 w-14" />
+          )}
           <h1
             translate="no"
             className="text-xl font-bold tracking-tight text-slate-50"
@@ -126,11 +127,11 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
             </button>
 
             <div className="my-4 flex items-center gap-3">
-              <div className="h-px flex-1 bg-slate-800" />
-              <span className="text-[11px] font-medium text-slate-500">
+              <div className="bg-hairline h-px flex-1" />
+              <span className="text-xs font-medium text-slate-500">
                 ou código de 6 dígitos
               </span>
-              <div className="h-px flex-1 bg-slate-800" />
+              <div className="bg-hairline h-px flex-1" />
             </div>
           </div>
         )}
@@ -152,14 +153,14 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
                   : "Código do Authenticator"
               }
               spellCheck={false}
-              className="focus:border-accent w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.3em] text-slate-100 tabular-nums placeholder:text-slate-600 focus:outline-none"
+              className="border-edge bg-well focus:border-accent w-full rounded-lg border px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.3em] text-slate-100 tabular-nums placeholder:text-slate-600 focus:outline-none"
             />
           </div>
 
           {error && (
             <p
               role="alert"
-              className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-center text-xs text-rose-300"
+              className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-center text-xs text-rose-400"
             >
               {error}
             </p>
@@ -177,7 +178,7 @@ export function AuthGate({ hasPasskeys, onAuthenticated }: AuthGateProps) {
           </button>
         </form>
 
-        <div className="mt-5 border-t border-slate-800/80 pt-4 text-center">
+        <div className="border-hairline mt-5 border-t pt-4 text-center">
           <button
             type="button"
             disabled={busy}
