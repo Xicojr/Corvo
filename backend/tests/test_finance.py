@@ -665,13 +665,13 @@ def test_transaction_payment_methods_filters_and_analytics(
     assert nu_credit_item["card_name"] == "Nubank Analytics"
     assert nu_credit_item["total"] == "300.00"
 
-    # Switching from credit_card to pix auto-clears card_id
+    # Switching from credit_card to cash auto-clears card_id
     switched = client.patch(
         f"/finance/transactions/{tx_inter_credit['id']}",
-        json={"payment_method": "pix"},
+        json={"payment_method": "cash"},
     )
     assert switched.status_code == 200
-    assert switched.json()["payment_method"] == "pix"
+    assert switched.json()["payment_method"] == "cash"
     assert switched.json()["card_id"] is None
     assert switched.json()["card_name"] is None
 
