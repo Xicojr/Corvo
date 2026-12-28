@@ -1,0 +1,299 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 940" width="1600" height="940" font-family="'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif">
+  <defs>
+    <!-- Subtle architectural blueprint grid -->
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#101B27" stroke-width="1"/>
+    </pattern>
+    <pattern id="gridMajor" width="160" height="160" patternUnits="userSpaceOnUse">
+      <rect width="160" height="160" fill="url(#grid)"/>
+      <path d="M 160 0 L 0 0 0 160" fill="none" stroke="#152333" stroke-width="1.2"/>
+    </pattern>
+
+    <!-- Soft ambient glow -->
+    <radialGradient id="amberGlow" cx="28%" cy="15%" r="55%">
+      <stop offset="0%" stop-color="#EE9B1B" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#070C12" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="emeraldGlow" cx="72%" cy="80%" r="55%">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#070C12" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Arrowheads -->
+    <marker id="arrowEmerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#34D399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#EE9B1B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrowSky" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1600" height="940" fill="#070C12"/>
+  <rect width="1600" height="940" fill="url(#gridMajor)"/>
+  <rect width="1600" height="940" fill="url(#amberGlow)"/>
+  <rect width="1600" height="940" fill="url(#emeraldGlow)"/>
+
+  <!-- Top Header Bar -->
+  <rect x="48" y="38" width="6" height="36" rx="3" fill="#EE9B1B"/>
+  <text x="70" y="66" fill="#F6F5F0" font-size="28" font-weight="800" letter-spacing="0.8">CORVO — ARQUITETURA DO SISTEMA</text>
+
+  <rect x="642" y="40" width="296" height="32" rx="16" fill="#0E1620" stroke="#283C52" stroke-width="1.2"/>
+  <text x="790" y="61" fill="#A9B8C9" font-size="13.5" font-weight="600" text-anchor="middle">Personal Command Operating System</text>
+
+  <!-- Legend (Top Right) -->
+  <g transform="translate(1105, 42)">
+    <rect x="0" y="0" width="447" height="30" rx="15" fill="#0E1620" stroke="#1E2D3E" stroke-width="1"/>
+    <circle cx="20" cy="15" r="4.5" fill="#34D399"/>
+    <text x="32" y="19.5" fill="#CBD5E1" font-size="12" font-weight="600">Fluxo Interno (HTTPS / SQL)</text>
+    <circle cx="212" cy="15" r="4.5" fill="#EE9B1B"/>
+    <text x="224" y="19.5" fill="#CBD5E1" font-size="12" font-weight="600">APIs Externas</text>
+    <circle cx="326" cy="15" r="4.5" fill="#38BDF8"/>
+    <text x="338" y="19.5" fill="#CBD5E1" font-size="12" font-weight="600">Telemetria OTLP</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- TIER 1: CLIENT TIER                                                   -->
+  <!-- ===================================================================== -->
+  <g id="tier1">
+    <rect x="48" y="106" width="324" height="764" rx="16" fill="#0E1620" fill-opacity="0.95" stroke="#1E2D3E" stroke-width="1.5"/>
+    <text x="74" y="148" fill="#F6F5F0" font-size="17" font-weight="800" letter-spacing="0.6">1. CLIENT TIER (WEB &amp; MOBILE)</text>
+
+    <!-- Tech Pill -->
+    <rect x="74" y="164" width="234" height="28" rx="14" fill="#0A2821" stroke="#10B981" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="191" y="182.5" fill="#34D399" font-size="12.5" font-weight="700" text-anchor="middle" font-family="'JetBrains Mono', monospace">React 19 + TypeScript PWA</text>
+
+    <line x1="74" y1="212" x2="346" y2="212" stroke="#1E2D3E" stroke-width="1"/>
+
+    <!-- Client Cards -->
+    <!-- Card 1 -->
+    <rect x="74" y="236" width="272" height="82" rx="11" fill="#131E2B" stroke="#283C52" stroke-width="1.2"/>
+    <text x="94" y="268" fill="#F6F5F0" font-size="15" font-weight="700">Design System 4C Dual-Theme</text>
+    <text x="94" y="292" fill="#8FA2B7" font-size="12.5">Petróleo &amp; Papel · Tailwind CSS v4 · AAA</text>
+
+    <!-- Card 2 -->
+    <rect x="74" y="336" width="272" height="82" rx="11" fill="#131E2B" stroke="#283C52" stroke-width="1.2"/>
+    <text x="94" y="368" fill="#F6F5F0" font-size="15" font-weight="700">Command Palette (Ctrl+K)</text>
+    <text x="94" y="392" fill="#8FA2B7" font-size="12.5">Captura rápida: gastos, tarefas e URLs</text>
+
+    <!-- Card 3 -->
+    <rect x="74" y="436" width="272" height="82" rx="11" fill="#131E2B" stroke="#283C52" stroke-width="1.2"/>
+    <text x="94" y="468" fill="#F6F5F0" font-size="15" font-weight="700">AI Assistant Drawer (Ctrl+J)</text>
+    <text x="94" y="492" fill="#8FA2B7" font-size="12.5">Chat contextual com ações reais no app</text>
+
+    <!-- Card 4 -->
+    <rect x="74" y="536" width="272" height="82" rx="11" fill="#131E2B" stroke="#283C52" stroke-width="1.2"/>
+    <text x="94" y="568" fill="#F6F5F0" font-size="15" font-weight="700">Service Worker &amp; Web Push</text>
+    <text x="94" y="592" fill="#8FA2B7" font-size="12.5">Offline cache (Workbox) + push-sw.js</text>
+
+    <!-- Card 5 -->
+    <rect x="74" y="636" width="272" height="82" rx="11" fill="#131E2B" stroke="#283C52" stroke-width="1.2"/>
+    <text x="94" y="668" fill="#F6F5F0" font-size="15" font-weight="700">Passkeys FIDO2 + TOTP</text>
+    <text x="94" y="692" fill="#8FA2B7" font-size="12.5">Biometria WebAuthn &amp; 2FA sem senha</text>
+
+    <!-- Footer Note -->
+    <rect x="74" y="744" width="272" height="98" rx="11" fill="#0A1018" stroke="#1E2D3E" stroke-width="1"/>
+    <text x="94" y="772" fill="#F6B443" font-size="12" font-weight="700" font-family="'JetBrains Mono', monospace">MÓDULOS DA INTERFACE</text>
+    <text x="94" y="795" fill="#94A3B8" font-size="12.5">1 · Hoje (Briefing Executivo)</text>
+    <text x="94" y="814" fill="#94A3B8" font-size="12.5">2 · Agenda, Tarefas &amp; Rotinas</text>
+    <text x="94" y="833" fill="#94A3B8" font-size="12.5">3 · Finanças &amp; Carteira · 4 · Vagas</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- TIER 2: EDGE & SERVERLESS TIER                                        -->
+  <!-- ===================================================================== -->
+  <g id="tier2">
+    <rect x="436" y="106" width="356" height="764" rx="16" fill="#0E1620" fill-opacity="0.95" stroke="#1E2D3E" stroke-width="1.5"/>
+    <text x="462" y="148" fill="#F6F5F0" font-size="17" font-weight="800" letter-spacing="0.6">2. EDGE &amp; SERVERLESS TIER</text>
+
+    <!-- Tech Pill -->
+    <rect x="462" y="164" width="228" height="28" rx="14" fill="#2A1C08" stroke="#EE9B1B" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="576" y="182.5" fill="#F6B443" font-size="12.5" font-weight="700" text-anchor="middle" font-family="'JetBrains Mono', monospace">Vercel Multi-Service</text>
+
+    <line x1="462" y1="212" x2="766" y2="212" stroke="#1E2D3E" stroke-width="1"/>
+
+    <!-- Static Edge Box -->
+    <rect x="462" y="236" width="304" height="62" rx="11" fill="#131E2B" stroke="#283C52" stroke-width="1.2"/>
+    <text x="482" y="264" fill="#F6F5F0" font-size="14.5" font-weight="700" font-family="'JetBrains Mono', monospace">/ → SPA Static Edge CDN</text>
+    <text x="482" y="284" fill="#8FA2B7" font-size="12">Entrega global do bundle PWA + assets</text>
+
+    <!-- FastAPI Container -->
+    <rect x="462" y="316" width="304" height="526" rx="13" fill="#0A1018" stroke="#283C52" stroke-width="1.4"/>
+    <text x="482" y="348" fill="#F6B443" font-size="14.5" font-weight="700" font-family="'JetBrains Mono', monospace">/api/* → FastAPI (Python 3.12)</text>
+    <text x="482" y="368" fill="#7D91A7" font-size="11.5">Pydantic v2 (extra="forbid") · Sessões HttpOnly</text>
+
+    <!-- Submodules inside FastAPI -->
+    <!-- M1: Auth -->
+    <rect x="480" y="386" width="268" height="58" rx="9" fill="#131E2B" stroke="#283C52" stroke-width="1.1"/>
+    <text x="496" y="412" fill="#F6F5F0" font-size="13.5" font-weight="700">Auth, Passkeys &amp; Rate-Limit</text>
+    <text x="496" y="431" fill="#8FA2B7" font-size="10.8">pyotp · WebAuthn FIDO2 · Anti-brute-force</text>
+
+    <!-- M2: Agenda & Jobs -->
+    <rect x="480" y="456" width="268" height="58" rx="9" fill="#131E2B" stroke="#283C52" stroke-width="1.1"/>
+    <text x="496" y="482" fill="#F6F5F0" font-size="13.5" font-weight="700">Agenda, Rotinas &amp; Job Scraper</text>
+    <text x="496" y="501" fill="#8FA2B7" font-size="10.8">Ocorrências híbridas + parser JSON-LD / OG</text>
+
+    <!-- M3: Finance & Investments -->
+    <rect x="480" y="526" width="268" height="66" rx="9" fill="#131E2B" stroke="#283C52" stroke-width="1.1"/>
+    <text x="496" y="552" fill="#F6F5F0" font-size="13.5" font-weight="700">Motor Financeiro &amp; Carteira</text>
+    <text x="496" y="570" fill="#8FA2B7" font-size="10.8">Saldos por conta, Faturas, Recorrentes,</text>
+    <text x="496" y="584" fill="#8FA2B7" font-size="10.8">Investimentos 1:1 Extrato &amp; Wishlist</text>
+
+    <!-- M4: AI Agent -->
+    <rect x="480" y="604" width="268" height="62" rx="9" fill="#131E2B" stroke="#EE9B1B" stroke-opacity="0.55" stroke-width="1.2"/>
+    <text x="496" y="630" fill="#F6F5F0" font-size="13.5" font-weight="700">AI Assistant (Tool Calling)</text>
+    <text x="496" y="649" fill="#8FA2B7" font-size="10.8">7 tools tipadas: finanças, agenda e vagas</text>
+
+    <!-- M5: Proactive Push -->
+    <rect x="480" y="678" width="268" height="62" rx="9" fill="#131E2B" stroke="#EE9B1B" stroke-opacity="0.55" stroke-width="1.2"/>
+    <text x="496" y="704" fill="#F6F5F0" font-size="13.5" font-weight="700">Proactive Push Engine (Cron)</text>
+    <text x="496" y="723" fill="#8FA2B7" font-size="10.8">Alertas deduplicados: faturas, contas e dia</text>
+
+    <!-- M6: Telemetry & Audit Middleware -->
+    <rect x="480" y="752" width="268" height="68" rx="9" fill="#131E2B" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.2"/>
+    <text x="496" y="778" fill="#F6F5F0" font-size="13.5" font-weight="700">Audit &amp; OpenTelemetry Layer</text>
+    <text x="496" y="797" fill="#8FA2B7" font-size="10.8">Auto-instrumentação FastAPI + Psycopg +</text>
+    <text x="496" y="811" fill="#8FA2B7" font-size="10.8">URLLib com trace_id / span_id</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- TIER 3: DATA & SECURITY TIER                                          -->
+  <!-- ===================================================================== -->
+  <g id="tier3">
+    <rect x="856" y="106" width="320" height="534" rx="16" fill="#0E1620" fill-opacity="0.95" stroke="#1E2D3E" stroke-width="1.5"/>
+    <text x="882" y="148" fill="#F6F5F0" font-size="17" font-weight="800" letter-spacing="0.6">3. DATA &amp; SECURITY TIER</text>
+
+    <!-- Tech Pill -->
+    <rect x="882" y="164" width="242" height="28" rx="14" fill="#0A2821" stroke="#10B981" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="1003" y="182.5" fill="#34D399" font-size="12.5" font-weight="700" text-anchor="middle" font-family="'JetBrains Mono', monospace">Supabase PostgreSQL 16</text>
+
+    <line x1="882" y1="212" x2="1150" y2="212" stroke="#1E2D3E" stroke-width="1"/>
+
+    <!-- DB Card 1 -->
+    <rect x="882" y="236" width="268" height="82" rx="11" fill="#131E2B" stroke="#283C52" stroke-width="1.2"/>
+    <text x="902" y="266" fill="#F6F5F0" font-size="14.8" font-weight="700">21 Migrations SQL &amp; RLS</text>
+    <text x="902" y="288" fill="#8FA2B7" font-size="12">Row-Level Security ativo + revogação</text>
+    <text x="902" y="304" fill="#8FA2B7" font-size="12">de acesso público PostgREST</text>
+
+    <!-- DB Card 2 -->
+    <rect x="882" y="334" width="268" height="86" rx="11" fill="#131E2B" stroke="#283C52" stroke-width="1.2"/>
+    <text x="902" y="364" fill="#F6F5F0" font-size="14.8" font-weight="700">Ledger, Faturas &amp; Carteira</text>
+    <text x="902" y="386" fill="#8FA2B7" font-size="12">Saldos por conta, parcelamentos,</text>
+    <text x="902" y="402" fill="#8FA2B7" font-size="12">recorrentes, caixinhas e indicadores</text>
+
+    <!-- DB Card 3 -->
+    <rect x="882" y="436" width="268" height="82" rx="11" fill="#131E2B" stroke="#283C52" stroke-width="1.2"/>
+    <text x="902" y="466" fill="#F6F5F0" font-size="14.8" font-weight="700">Agenda, Tarefas &amp; Carreira</text>
+    <text x="902" y="488" fill="#8FA2B7" font-size="12">Eventos, rotinas semanais híbridas,</text>
+    <text x="902" y="504" fill="#8FA2B7" font-size="12">credenciais WebAuthn e pipeline de vagas</text>
+
+    <!-- DB Card 4 -->
+    <rect x="882" y="534" width="268" height="82" rx="11" fill="#131E2B" stroke="#283C52" stroke-width="1.2"/>
+    <text x="902" y="564" fill="#F6F5F0" font-size="14.8" font-weight="700">Headless Audit &amp; Push Logs</text>
+    <text x="902" y="586" fill="#8FA2B7" font-size="12" font-family="'JetBrains Mono', monospace">app_activity_logs · v_logs_br</text>
+    <text x="902" y="604" fill="#8FA2B7" font-size="12">Deduplicação notification_dispatches</text>
+  </g>
+
+  <!-- CI/CD Box under Tier 3 (above External Bus) -->
+  <g id="cicd">
+    <rect x="856" y="654" width="320" height="86" rx="14" fill="#0E1620" fill-opacity="0.95" stroke="#1E2D3E" stroke-width="1.5"/>
+    <text x="880" y="683" fill="#F6F5F0" font-size="14.5" font-weight="800" letter-spacing="0.5">CI/CD · GITHUB ACTIONS</text>
+    <text x="880" y="704" fill="#8FA2B7" font-size="12">Postgres 16 Service · 21 Migrations · Ruff</text>
+    <text x="880" y="722" fill="#34D399" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace">47 Pytest Suites + TypeScript PWA Build</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- TIER 4: EXTERNAL APIS & OBSERVABILITY                                 -->
+  <!-- ===================================================================== -->
+  <g id="tier4">
+    <rect x="1236" y="106" width="316" height="764" rx="16" fill="#0E1620" fill-opacity="0.95" stroke="#1E2D3E" stroke-width="1.5"/>
+    <text x="1262" y="148" fill="#F6F5F0" font-size="17" font-weight="800" letter-spacing="0.6">4. EXTERNAL &amp; OBSERVABILITY</text>
+
+    <!-- Tech Pill -->
+    <rect x="1262" y="164" width="236" height="28" rx="14" fill="#131E2B" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="1380" y="182.5" fill="#7DD3FC" font-size="12.5" font-weight="700" text-anchor="middle" font-family="'JetBrains Mono', monospace">REST · VAPID · OTLP HTTP</text>
+
+    <line x1="1262" y1="212" x2="1526" y2="212" stroke="#1E2D3E" stroke-width="1"/>
+
+    <!-- Ext 1: Banco Central SGS -->
+    <rect x="1262" y="256" width="264" height="114" rx="11" fill="#131E2B" stroke="#EE9B1B" stroke-opacity="0.5" stroke-width="1.2"/>
+    <text x="1282" y="288" fill="#F6B443" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', monospace">INDICADORES ECONÔMICOS</text>
+    <text x="1282" y="312" fill="#F6F5F0" font-size="15.5" font-weight="700">Banco Central (API SGS)</text>
+    <text x="1282" y="335" fill="#8FA2B7" font-size="12.5">Sync diário automático de taxas:</text>
+    <text x="1280" y="353" fill="#CBD5E1" font-size="11" font-weight="600" font-family="'JetBrains Mono', monospace">CDI · Selic · IPCA · TR (Poupança)</text>
+
+    <!-- Ext 2: Google Gemini API -->
+    <rect x="1262" y="402" width="264" height="114" rx="11" fill="#131E2B" stroke="#EE9B1B" stroke-opacity="0.5" stroke-width="1.2"/>
+    <text x="1282" y="434" fill="#F6B443" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', monospace">INTELIGÊNCIA ARTIFICIAL</text>
+    <text x="1282" y="458" fill="#F6F5F0" font-size="15.5" font-weight="700">Google Gemini API</text>
+    <text x="1282" y="481" fill="#8FA2B7" font-size="12.5">Orquestração de Function Calling</text>
+    <text x="1282" y="499" fill="#CBD5E1" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace">gemini-3.5-flash-lite</text>
+
+    <!-- Ext 3: Web Push VAPID -->
+    <rect x="1262" y="548" width="264" height="114" rx="11" fill="#131E2B" stroke="#EE9B1B" stroke-opacity="0.5" stroke-width="1.2"/>
+    <text x="1282" y="580" fill="#F6B443" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', monospace">NOTIFICAÇÕES NATIVAS</text>
+    <text x="1282" y="604" fill="#F6F5F0" font-size="15.5" font-weight="700">Web Push Service (VAPID)</text>
+    <text x="1282" y="627" fill="#8FA2B7" font-size="12.5">Assinatura ECDSA P-256 criptografada</text>
+    <text x="1282" y="645" fill="#CBD5E1" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace">FCM / Mozilla Push Endpoints</text>
+
+    <!-- Ext 4: OpenTelemetry -> Datadog / Grafana -->
+    <rect x="1262" y="694" width="264" height="132" rx="11" fill="#131E2B" stroke="#38BDF8" stroke-opacity="0.6" stroke-width="1.2"/>
+    <text x="1282" y="726" fill="#38BDF8" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', monospace">OBSERVABILIDADE &amp; APM</text>
+    <text x="1282" y="750" fill="#F6F5F0" font-size="15.5" font-weight="700">Datadog / Grafana Cloud</text>
+    <text x="1282" y="773" fill="#8FA2B7" font-size="12.5">Exportação OTLP HTTP vendor-neutral</text>
+    <text x="1282" y="793" fill="#8FA2B7" font-size="12.5">sem agente (Serverless Direct Intake)</text>
+    <text x="1282" y="812" fill="#7DD3FC" font-size="11.5" font-weight="600" font-family="'JetBrains Mono', monospace">Traces · SQL Spans · Latency</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- CONNECTORS & ARROWS (100% SEMANTICALLY ACCURATE, ZERO CROSSINGS)      -->
+  <!-- ===================================================================== -->
+
+  <!-- 1. Client -> Edge Static Bundle -->
+  <path d="M 346 267 L 456 267" fill="none" stroke="#34D399" stroke-width="2" marker-end="url(#arrowEmerald)"/>
+
+  <!-- 2. Client Cards -> FastAPI (/api/*) via clean vertical bus at x=404 -->
+  <path d="M 346 377 L 404 377" fill="none" stroke="#34D399" stroke-width="1.8"/>
+  <path d="M 346 477 L 404 477" fill="none" stroke="#34D399" stroke-width="1.8"/>
+  <path d="M 346 577 L 404 577" fill="none" stroke="#34D399" stroke-width="1.8"/>
+  <path d="M 346 677 L 404 677" fill="none" stroke="#34D399" stroke-width="1.8"/>
+  <path d="M 404 377 L 404 677" fill="none" stroke="#34D399" stroke-width="2"/>
+  <path d="M 404 525 L 456 525" fill="none" stroke="#34D399" stroke-width="2.2" marker-end="url(#arrowEmerald)"/>
+  <circle cx="404" cy="377" r="3.5" fill="#34D399"/>
+  <circle cx="404" cy="477" r="3.5" fill="#34D399"/>
+  <circle cx="404" cy="577" r="3.5" fill="#34D399"/>
+  <circle cx="404" cy="677" r="3.5" fill="#34D399"/>
+
+  <!-- 3. FastAPI -> Supabase PostgreSQL 16 via clean bus at x=840 -->
+  <path d="M 766 420 L 840 420" fill="none" stroke="#34D399" stroke-width="2"/>
+  <circle cx="766" cy="420" r="4" fill="#34D399"/>
+  <path d="M 840 277 L 840 575" fill="none" stroke="#34D399" stroke-width="2"/>
+  <path d="M 840 277 L 876 277" fill="none" stroke="#34D399" stroke-width="1.8" marker-end="url(#arrowEmerald)"/>
+  <path d="M 840 377 L 876 377" fill="none" stroke="#34D399" stroke-width="1.8" marker-end="url(#arrowEmerald)"/>
+  <path d="M 840 477 L 876 477" fill="none" stroke="#34D399" stroke-width="1.8" marker-end="url(#arrowEmerald)"/>
+  <path d="M 840 575 L 876 575" fill="none" stroke="#34D399" stroke-width="1.8" marker-end="url(#arrowEmerald)"/>
+
+  <!-- 4. FastAPI Submodules -> External APIs & Observability (routed cleanly in the gap x=800..830 & below Tier 3) -->
+  <!-- 4a. Motor Financeiro & Carteira (y=559) -> Banco Central SGS (y=313) -->
+  <circle cx="748" cy="559" r="4.5" fill="#EE9B1B"/>
+  <path d="M 748 559 L 830 559 L 830 762 L 1194 762 L 1194 313 L 1256 313" fill="none" stroke="#EE9B1B" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrowAmber)"/>
+
+  <!-- 4b. AI Assistant (y=635) -> Google Gemini API (y=459) -->
+  <circle cx="748" cy="635" r="4.5" fill="#EE9B1B"/>
+  <path d="M 748 635 L 820 635 L 820 782 L 1206 782 L 1206 459 L 1256 459" fill="none" stroke="#EE9B1B" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrowAmber)"/>
+
+  <!-- 4c. Proactive Push Engine (y=709) -> Web Push Service VAPID (y=605) -->
+  <circle cx="748" cy="709" r="4.5" fill="#EE9B1B"/>
+  <path d="M 748 709 L 810 709 L 810 802 L 1218 802 L 1218 605 L 1256 605" fill="none" stroke="#EE9B1B" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrowAmber)"/>
+
+  <!-- 4d. Audit & OpenTelemetry Layer (y=786) -> Datadog / Grafana Cloud (y=760) -->
+  <circle cx="748" cy="786" r="4.5" fill="#38BDF8"/>
+  <path d="M 748 786 L 800 786 L 800 824 L 1230 824 L 1230 760 L 1256 760" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrowSky)"/>
+
+  <!-- Bus Label Pill -->
+  <rect x="912" y="838" width="212" height="24" rx="12" fill="#0E1620" stroke="#283C52" stroke-width="1"/>
+  <text x="1018" y="854" fill="#94A3B8" font-size="11" font-weight="600" text-anchor="middle" font-family="'JetBrains Mono', monospace">Barramento Seguro HTTPS / OTLP</text>
+</svg>
