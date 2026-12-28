@@ -11,6 +11,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app.core.config import get_settings
+from app.core.telemetry import get_current_trace_context
 from app.schemas.activity import (
     ActivityLogListResponse,
     ActivityLogRead,
@@ -96,6 +97,7 @@ def record_activity_log(
         )
         values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     """
+    enriched_metadata = {**get_current_trace_context(), **(metadata or {})}
     params = (
         source,
         module,
@@ -107,7 +109,7 @@ def record_activity_log(
         status_code,
         duration_ms,
         summary[:500],
-        Jsonb(metadata or {}),
+        Jsonb(enriched_metadata),
     )
     try:
         if conn is not None:
