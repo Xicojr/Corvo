@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { CheckSquare, Plus, Repeat, Trash2, X } from "lucide-react";
+import { CalendarClock, CheckSquare, Plus, Repeat, Trash2, X } from "lucide-react";
 
 import {
   getAllowedExceptionWeekdays,
@@ -23,10 +23,21 @@ interface TaskModalProps {
   open: boolean;
   task?: Task | null;
   defaultDate?: string | null;
+  initialDraft?: {
+    title?: string;
+    notes?: string;
+    dueOn?: string;
+  } | null;
   onClose: () => void;
   onCreate: (payload: TaskCreate) => Promise<void>;
   onUpdate: (id: string, payload: TaskUpdate) => Promise<void>;
   onDelete?: (task: Task) => Promise<void>;
+  onSwitchToEvent?: (draft: {
+    title: string;
+    description: string;
+    date: string;
+  }) => void;
+  onConvertToEvent?: (task: Task) => void;
 }
 
 const RECURRENCE_OPTIONS: Array<{ value: RecurrencePattern; label: string }> = [
@@ -42,10 +53,13 @@ export function TaskModal({
   open,
   task,
   defaultDate,
+  initialDraft,
   onClose,
   onCreate,
   onUpdate,
   onDelete,
+  onSwitchToEvent,
+  onConvertToEvent,
 }: TaskModalProps) {
   const isEditing = Boolean(task);
 
@@ -86,19 +100,25 @@ export function TaskModal({
       setRecurrenceExceptions(task.recurrence_exceptions || {});
       setSyncWithGoogle(task.sync_status !== "local_only");
     } else {
-      setTitle("");
-      setDueOn(defaultDate !== undefined && defaultDate !== null ? defaultDate : todayIsoDate());
+      setTitle(initialDraft?.title || "");
+      setDueOn(
+        initialDraft?.dueOn !== undefined
+          ? initialDraft.dueOn
+          : defaultDate !== undefined && defaultDate !== null
+            ? defaultDate
+            : todayIsoDate(),
+      );
       setDueTime("");
       setPriority("medium");
       setStatus("pending");
-      setNotes("");
+      setNotes(initialDraft?.notes || "");
       setIsRoutine(false);
       setRecurrencePattern("none");
       setRecurrenceWeekdays([]);
       setRecurrenceExceptions({});
       setSyncWithGoogle(false);
     }
-  }, [defaultDate, open, task]);
+  }, [defaultDate, initialDraft, open, task]);
 
   if (!open) {
     return null;
@@ -310,7 +330,11 @@ export function TaskModal({
               id="task-modal-title"
               className="text-lg font-bold text-slate-100"
             >
-              {isEditing ? "Editar / Reagendar tarefa" : "Nova tarefa"}
+              {isEditing
+                ? "Editar tarefa"
+                : onSwitchToEvent
+                  ? "Nova atividade"
+                  : "Nova tarefa"}
             </h2>
           </div>
           <button
@@ -325,6 +349,47 @@ export function TaskModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
+          {!isEditing && onSwitchToEvent && (
+            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
+              <div
+                role="tablist"
+                aria-label="Tipo de atividade"
+                className="grid grid-cols-2 gap-1.5"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  disabled={submitting}
+                  onClick={() =>
+                    onSwitchToEvent({
+                      title,
+                      description: notes,
+                      date: dueOn || todayIsoDate(),
+                    })
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-2 text-xs font-semibold text-slate-300 transition hover:border-slate-700 hover:text-slate-100"
+                >
+                  <CalendarClock className="h-3.5 w-3.5 text-sky-400" />
+                  Compromisso
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  className="bg-brand text-brand-fg inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-bold transition"
+                >
+                  <CheckSquare className="h-3.5 w-3.5" />
+                  Tarefa
+                </button>
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-400">
+                <strong className="text-slate-200">Lista / Entregável:</strong>{" "}
+                ação pontual com prioridade e prazo opcional (ou fila Sem Data),
+                sem bloquear horário fixo na grade.
+              </p>
+            </div>
+          )}
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-400">
               Título
@@ -592,6 +657,18 @@ export function TaskModal({
                 Marcar para sincronizar com Google Calendar (próxima etapa)
               </span>
             </label>
+          )}
+
+          {isEditing && task && !task.parent_task_id && onConvertToEvent && (
+            <button
+              type="button"
+              onClick={() => onConvertToEvent(task)}
+              disabled={submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/20 disabled:opacity-50"
+            >
+              <CalendarClock className="h-4 w-4 text-sky-400" />
+              Alocar horário na agenda (converter em compromisso)
+            </button>
           )}
 
           {error && (

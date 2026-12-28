@@ -501,15 +501,7 @@ export function OverviewView({
               className="hover:border-edge hover:bg-hover inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-xs text-slate-400 transition-colors hover:text-slate-100"
             >
               <Plus className="text-accent h-3 w-3" />
-              Compromisso
-            </button>
-            <button
-              type="button"
-              onClick={onOpenNewTask}
-              className="hover:border-edge hover:bg-hover inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-xs text-slate-400 transition-colors hover:text-slate-100"
-            >
-              <Plus className="text-accent h-3 w-3" />
-              Tarefa detalhada
+              Nova atividade
             </button>
             <button
               type="button"

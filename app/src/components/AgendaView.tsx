@@ -678,7 +678,8 @@ export function AgendaView({
               Agenda & Rotinas
             </h1>
             <p className="mt-1 text-xs text-slate-400">
-              Compromissos com horário, rotinas recorrentes e alocação semanal
+              Compromissos bloqueiam horário na grade · Tarefas ficam na lista
+              de entregas
             </p>
           </div>
 
@@ -693,18 +694,6 @@ export function AgendaView({
             <button
               type="button"
               onClick={() =>
-                onOpenNewTask(
-                  viewMode === "day" ? selectedDay : highlightedDate || today,
-                )
-              }
-              className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold text-slate-200 transition-colors"
-            >
-              <Plus className="text-accent h-4 w-4" />
-              Nova tarefa
-            </button>
-            <button
-              type="button"
-              onClick={() =>
                 onOpenNewEvent(
                   viewMode === "day" ? selectedDay : highlightedDate || today,
                 )
@@ -712,7 +701,7 @@ export function AgendaView({
               className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors"
             >
               <Plus className="h-4 w-4" />
-              Novo compromisso
+              Nova atividade
             </button>
           </div>
         </div>
@@ -991,23 +980,27 @@ export function AgendaView({
                   <button
                     type="button"
                     onClick={() => onOpenNewEvent(selectedDay)}
-                    className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold"
+                    className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    Novo evento
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenNewTask(selectedDay)}
-                    className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold text-slate-200"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Nova tarefa
+                    Nova atividade
                   </button>
                 </div>
               </div>
             ) : (
               <>
+                {selectedDayColData.events.length > 0 &&
+                  selectedDayColData.tasks.length > 0 && (
+                    <div className="bg-well/50 flex items-center justify-between px-3 py-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+                        <CalendarClock className="h-3.5 w-3.5 text-sky-400" />
+                        Horários marcados ({selectedDayColData.events.length})
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        Bloqueiam janela na grade
+                      </span>
+                    </div>
+                  )}
                 {selectedDayColData.events.map((evt) => {
                   const isDone = evt.status === "completed";
                   const isNotDone = evt.status === "not_done";
@@ -1252,6 +1245,19 @@ export function AgendaView({
                     </div>
                   );
                 })}
+
+                {selectedDayColData.events.length > 0 &&
+                  selectedDayColData.tasks.length > 0 && (
+                    <div className="bg-well/50 flex items-center justify-between px-3 py-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+                        <ListTodo className="h-3.5 w-3.5 text-amber-400" />
+                        Tarefas do dia ({selectedDayColData.tasks.length})
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        Entregáveis sem bloco fixo
+                      </span>
+                    </div>
+                  )}
 
                 {selectedDayColData.tasks.map((task) => {
                   const isDone = task.status === "done";
