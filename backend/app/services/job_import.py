@@ -7,6 +7,7 @@ import ipaddress
 import json
 import re
 import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -14,6 +15,7 @@ from html.parser import HTMLParser
 from typing import Any
 
 from app.core.errors import BusinessRuleError
+from app.services.activity_log import record_external_api_call
 
 _MAX_HTML_BYTES = 2_000_000
 _FETCH_TIMEOUT_SECONDS = 8.0
@@ -119,13 +121,41 @@ def fetch_html(url: str) -> str:
             "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
         },
     )
+    started = time.perf_counter()
+    parsed_host = urllib.parse.urlsplit(url.strip()).hostname or "unknown"
     try:
         with opener.open(request, timeout=_FETCH_TIMEOUT_SECONDS) as response:
+            status_code = getattr(response, "status", 200)
             raw = response.read(_MAX_HTML_BYTES + 1)
             charset = response.headers.get_content_charset() or "utf-8"
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        record_external_api_call(
+            provider="job_scraper",
+            module="jobs",
+            action="job_import.fetch_url",
+            path=parsed_host,
+            status="success",
+            status_code=status_code,
+            duration_ms=duration_ms,
+            summary=f"Importação de vaga em {parsed_host} ({status_code})",
+            metadata={"host": parsed_host, "bytes": len(raw)},
+        )
     except BusinessRuleError:
         raise
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        http_code = exc.code if isinstance(exc, urllib.error.HTTPError) else None
+        record_external_api_call(
+            provider="job_scraper",
+            module="jobs",
+            action="job_import.fetch_url",
+            path=parsed_host,
+            status="error",
+            status_code=http_code,
+            duration_ms=duration_ms,
+            summary=f"Falha ao importar vaga de {parsed_host}",
+            metadata={"host": parsed_host, "error_type": type(exc).__name__},
+        )
         raise BusinessRuleError("Não foi possível acessar a página da vaga.") from exc
 
     if len(raw) > _MAX_HTML_BYTES:

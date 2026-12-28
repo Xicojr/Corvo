@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import urllib.error
 import urllib.request
 from calendar import monthrange
@@ -18,6 +19,8 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 import psycopg
+
+from app.services.activity_log import record_external_api_call
 
 logger = logging.getLogger(__name__)
 
@@ -118,8 +121,39 @@ def fetch_bcb_series(
             "Accept": "application/json",
         },
     )
-    with urllib.request.urlopen(req, timeout=_BCB_TIMEOUT_SECONDS) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
+    started = time.perf_counter()
+    try:
+        with urllib.request.urlopen(req, timeout=_BCB_TIMEOUT_SECONDS) as resp:
+            status_code = getattr(resp, "status", 200)
+            payload = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        http_code = exc.code if isinstance(exc, urllib.error.HTTPError) else None
+        record_external_api_call(
+            provider="bcb_sgs",
+            module="investments",
+            action=f"bcb_sgs.series_{sgs_id}",
+            path=f"api.bcb.gov.br/sgs.{sgs_id}",
+            status="error",
+            status_code=http_code,
+            duration_ms=duration_ms,
+            summary=f"Falha ao consultar BCB SGS série {sgs_id} ({series_key})",
+            metadata={"series_key": series_key, "sgs_id": sgs_id, "error_type": type(exc).__name__},
+        )
+        raise
+
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    record_external_api_call(
+        provider="bcb_sgs",
+        module="investments",
+        action=f"bcb_sgs.series_{sgs_id}",
+        path=f"api.bcb.gov.br/sgs.{sgs_id}",
+        status="success",
+        status_code=status_code,
+        duration_ms=duration_ms,
+        summary=f"Consulta BCB SGS série {sgs_id} ({series_key}) · {len(payload) if isinstance(payload, list) else 0} pontos",
+        metadata={"series_key": series_key, "sgs_id": sgs_id},
+    )
 
     if not isinstance(payload, list):
         return []

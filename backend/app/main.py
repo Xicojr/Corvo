@@ -1,9 +1,13 @@
 """FastAPI application entrypoint."""
 
-from fastapi import Depends, FastAPI, Request
+import time
+from collections.abc import Awaitable, Callable
+
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.activity import router as activity_router
 from app.api.agenda import router as agenda_router
 from app.api.auth import router as auth_router
 from app.api.dashboard import router as dashboard_router
@@ -13,6 +17,13 @@ from app.api.jobs import router as jobs_router
 from app.core.auth import require_authenticated
 from app.core.config import get_settings
 from app.core.errors import DomainError, http_exception_from_domain
+from app.services.activity_log import (
+    build_user_action_summary,
+    infer_module_from_path,
+    is_monitored_write_request,
+    normalize_api_path,
+    record_activity_log,
+)
 
 
 def create_app() -> FastAPI:
@@ -39,6 +50,51 @@ def create_app() -> FastAPI:
             content={"detail": http_exc.detail},
         )
 
+    @app.middleware("http")
+    async def audit_write_requests(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        if not is_monitored_write_request(request.method, request.url.path):
+            return await call_next(request)
+
+        started = time.perf_counter()
+        normalized_path = normalize_api_path(request.url.path)
+        module = infer_module_from_path(request.url.path)
+        method = request.method.upper()
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            duration_ms = int((time.perf_counter() - started) * 1000)
+            record_activity_log(
+                source="user_action",
+                module=module,
+                action=f"{method} {normalized_path}",
+                method=method,
+                path=normalized_path,
+                status="error",
+                status_code=500,
+                duration_ms=duration_ms,
+                summary=build_user_action_summary(method, normalized_path, 500),
+                metadata={"error_type": type(exc).__name__},
+            )
+            raise
+
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        status_code = response.status_code
+        record_activity_log(
+            source="user_action",
+            module=module,
+            action=f"{method} {normalized_path}",
+            method=method,
+            path=normalized_path,
+            status="success" if status_code < 400 else "error",
+            status_code=status_code,
+            duration_ms=duration_ms,
+            summary=build_user_action_summary(method, normalized_path, status_code),
+        )
+        return response
+
     auth_deps = [Depends(require_authenticated)]
     app.include_router(health_router)
     app.include_router(auth_router)
@@ -46,6 +102,7 @@ def create_app() -> FastAPI:
     app.include_router(agenda_router, dependencies=auth_deps)
     app.include_router(dashboard_router, dependencies=auth_deps)
     app.include_router(jobs_router, dependencies=auth_deps)
+    app.include_router(activity_router, dependencies=auth_deps)
     return app
 
 
