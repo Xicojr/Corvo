@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   AlertCircle,
+  Bell,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -31,7 +32,12 @@ import {
   type RecurringOverview,
 } from "../types/finance";
 
-type RecurringFilter = "all" | "fixed" | "variable" | "paused";
+type RecurringFilter =
+  | "all"
+  | "fixed"
+  | "variable"
+  | "notifications"
+  | "paused";
 
 interface RecurringViewProps {
   overview: RecurringOverview | null;
@@ -79,8 +85,26 @@ export function RecurringView({
     [items],
   );
 
+  const notificationItems = useMemo(
+    () =>
+      items.filter(
+        (item) =>
+          item.entry.status === "active" &&
+          !item.entry.auto_debit &&
+          item.entry.payment_method !== "credit_card",
+      ),
+    [items],
+  );
+
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
+      if (filter === "notifications") {
+        return (
+          item.entry.status === "active" &&
+          !item.entry.auto_debit &&
+          item.entry.payment_method !== "credit_card"
+        );
+      }
       if (filter === "paused") {
         return (
           item.month_status === "paused" || item.entry.status === "paused"
@@ -417,6 +441,10 @@ export function RecurringView({
                 { id: "all", label: `Todas (${items.length})` },
                 { id: "fixed", label: "Fixas / Assinaturas" },
                 { id: "variable", label: "Variáveis (Casa)" },
+                {
+                  id: "notifications",
+                  label: `Notificações (${notificationItems.length})`,
+                },
                 { id: "paused", label: "Pausadas" },
               ] as const
             ).map((tab) => {
@@ -426,18 +454,33 @@ export function RecurringView({
                   key={tab.id}
                   type="button"
                   onClick={() => setFilter(tab.id)}
-                  className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                     active
                       ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
                       : "hover:bg-hover border border-transparent text-slate-400 hover:text-slate-100"
                   }`}
                 >
+                  {tab.id === "notifications" && (
+                    <Bell className="h-3.5 w-3.5" />
+                  )}
                   {tab.label}
                 </button>
               );
             })}
           </div>
         </div>
+
+        {filter === "notifications" && (
+          <p className="border-hairline bg-well flex items-center gap-2 rounded-lg border px-3 py-2 text-xs text-slate-400">
+            <Bell className="text-accent h-3.5 w-3.5 shrink-0" />
+            <span>
+              Contas de pagamento manual (sem débito automático). O Corvo envia
+              notificações Push nos dias configurados enquanto a conta estiver
+              pendente no mês; ao pagar, o lembrete fica armado para o próximo
+              mês.
+            </span>
+          </p>
+        )}
 
         {loading && !overview ? (
           <div className="space-y-2 pt-2">
@@ -532,10 +575,33 @@ export function RecurringView({
                           )}
                         </span>
 
+                        {entry.auto_debit &&
+                          entry.payment_method !== "credit_card" && (
+                            <span className="border-hairline bg-well rounded-md border px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
+                              Débito automático
+                            </span>
+                          )}
+
+                        {!entry.auto_debit &&
+                          entry.payment_method !== "credit_card" &&
+                          entry.reminder_days &&
+                          entry.reminder_days.length > 0 && (
+                            <span className="border-brand-soft-edge bg-brand-soft text-brand-soft-fg inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums">
+                              <Bell className="h-2.5 w-2.5" />
+                              Dias{" "}
+                              {entry.reminder_days
+                                .map((d) => String(d).padStart(2, "0"))
+                                .join(", ")}
+                            </span>
+                          )}
+
                         {month_status === "posted" && (
                           <span className="rounded-md border border-emerald-500/35 bg-emerald-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
-                            Lançada
-                            {transaction?.invoice_month
+                            {filter === "notifications"
+                              ? "Paga · armada p/ próximo mês"
+                              : "Lançada"}
+                            {filter !== "notifications" &&
+                            transaction?.invoice_month
                               ? ` · Fat. ${formatInvoiceMonthShortBR(transaction.invoice_month)}`
                               : ""}
                           </span>

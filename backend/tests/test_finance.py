@@ -1146,6 +1146,7 @@ def test_recurring_variable_bills_single_delete_and_cancel_future(
             "mode": "fixed",
             "expected_amount": "119.90",
             "payment_method": "boleto",
+            "auto_debit": True,
             "billing_day": 15,
             "start_month": "2026-12",
         },

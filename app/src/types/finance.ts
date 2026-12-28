@@ -463,6 +463,8 @@ export interface RecurringEntry {
   start_month: string;
   end_month: string | null;
   status: RecurringEntryStatus;
+  auto_debit: boolean;
+  reminder_days: number[];
   notes: string | null;
   created_at: string;
   updated_at: string;
@@ -478,6 +480,8 @@ export interface RecurringEntryCreate {
   card_id?: string | null;
   billing_day: number;
   start_month?: string;
+  auto_debit?: boolean;
+  reminder_days?: number[];
   notes?: string | null;
 }
 
@@ -491,6 +495,8 @@ export interface RecurringEntryUpdate {
   billing_day?: number;
   start_month?: string;
   status?: RecurringEntryStatus;
+  auto_debit?: boolean;
+  reminder_days?: number[];
   notes?: string | null;
 }
 
