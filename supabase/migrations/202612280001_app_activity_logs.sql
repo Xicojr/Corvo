@@ -26,7 +26,6 @@ create index if not exists idx_app_activity_logs_module_created_at
     on public.app_activity_logs (module, created_at desc);
 
 alter table public.app_activity_logs enable row level security;
-revoke all on table public.app_activity_logs from anon, authenticated;
 
 -- View pronta para leitura rápida no painel do Supabase (horário de Brasília)
 create or replace view public.v_app_activity_logs_br
@@ -49,4 +48,15 @@ select
 from public.app_activity_logs
 order by created_at desc;
 
-revoke all on table public.v_app_activity_logs_br from anon, authenticated;
+do $$
+begin
+    if exists (select 1 from pg_roles where rolname = 'anon') then
+        revoke all on table public.app_activity_logs from anon;
+        revoke all on table public.v_app_activity_logs_br from anon;
+    end if;
+    if exists (select 1 from pg_roles where rolname = 'authenticated') then
+        revoke all on table public.app_activity_logs from authenticated;
+        revoke all on table public.v_app_activity_logs_br from authenticated;
+    end if;
+end
+$$;
