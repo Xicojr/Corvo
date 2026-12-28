@@ -31,6 +31,15 @@ class Settings(BaseSettings):
     cors_origins: list[str] = []
     cors_origin_regex: str | None = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
 
+    # Observability / OpenTelemetry (Vendor-neutral OTLP HTTP + Datadog Agentless shortcut)
+    otel_service_name: str = "corvo-api"
+    otel_exporter_otlp_endpoint: str | None = None
+    otel_exporter_otlp_traces_endpoint: str | None = None
+    otel_exporter_otlp_headers: str | None = None
+    otel_span_processor: str | None = None
+    dd_api_key: str | None = None
+    dd_site: str = "datadoghq.com"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

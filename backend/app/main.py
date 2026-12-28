@@ -17,6 +17,7 @@ from app.api.jobs import router as jobs_router
 from app.core.auth import require_authenticated
 from app.core.config import get_settings
 from app.core.errors import DomainError, http_exception_from_domain
+from app.core.telemetry import configure_opentelemetry
 from app.services.activity_log import (
     build_user_action_summary,
     infer_module_from_path,
@@ -103,6 +104,7 @@ def create_app() -> FastAPI:
     app.include_router(dashboard_router, dependencies=auth_deps)
     app.include_router(jobs_router, dependencies=auth_deps)
     app.include_router(activity_router, dependencies=auth_deps)
+    configure_opentelemetry(app, settings)
     return app
 
 
