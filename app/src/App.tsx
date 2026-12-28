@@ -1665,7 +1665,10 @@ export function App() {
               className="group flex shrink-0 items-center gap-2.5 rounded-lg py-1 pr-1 text-left transition-colors"
               title="Corvo — Ir para Hoje (1)"
             >
-              <CorvoMark className="h-5 w-5 transition-transform duration-150 group-hover:scale-105" />
+              <CorvoMark
+                variant="header"
+                className="h-6 w-6 transition-transform duration-150 group-hover:scale-105"
+              />
               <span
                 translate="no"
                 className="text-sm font-bold tracking-[-0.02em] text-slate-50"
