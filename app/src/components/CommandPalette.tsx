@@ -23,6 +23,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
   Sun,
   Wallet,
 } from "lucide-react";
@@ -53,6 +54,7 @@ interface CommandPaletteProps {
   onOpenNewJob: () => void;
   onOpenCategories: () => void;
   onOpenSecurity: () => void;
+  onOpenAssistant: (initialPrompt?: string) => void;
   onRefresh: () => void;
   onLogout: () => void;
   onQuickCreateTransaction: (payload: TransactionCreate) => Promise<void>;
@@ -96,6 +98,7 @@ export function CommandPalette({
   onOpenNewJob,
   onOpenCategories,
   onOpenSecurity,
+  onOpenAssistant,
   onRefresh,
   onLogout,
   onQuickCreateTransaction,
@@ -188,6 +191,19 @@ export function CommandPalette({
             },
           });
         }
+
+        instant.push({
+          id: "instant-assistant",
+          group: "instant",
+          label: `Perguntar ao Assistente Corvo: "${raw}"`,
+          hint: "IA com acesso a Finanças, Agenda e Vagas",
+          accent: "brand",
+          icon: Sparkles,
+          run: () => {
+            onClose();
+            onOpenAssistant(raw);
+          },
+        });
       }
     }
 
@@ -242,6 +258,19 @@ export function CommandPalette({
         run: () => {
           onSelectTab("jobs");
           onClose();
+        },
+      },
+      {
+        id: "open-assistant",
+        group: "create",
+        label: "Assistente Corvo (IA)…",
+        hint: "Consultar saldo, resumir o dia ou lançar em linguagem natural",
+        shortcut: "⌘J",
+        accent: "brand",
+        icon: Sparkles,
+        run: () => {
+          onClose();
+          onOpenAssistant();
         },
       },
       {

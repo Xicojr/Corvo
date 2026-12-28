@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.activity import router as activity_router
 from app.api.agenda import router as agenda_router
+from app.api.assistant import router as assistant_router
 from app.api.auth import router as auth_router
 from app.api.dashboard import router as dashboard_router
 from app.api.finance import router as finance_router
@@ -104,6 +105,7 @@ def create_app() -> FastAPI:
     app.include_router(dashboard_router, dependencies=auth_deps)
     app.include_router(jobs_router, dependencies=auth_deps)
     app.include_router(activity_router, dependencies=auth_deps)
+    app.include_router(assistant_router, dependencies=auth_deps)
     configure_opentelemetry(app, settings)
     return app
 

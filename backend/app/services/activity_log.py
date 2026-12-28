@@ -53,6 +53,8 @@ def infer_module_from_path(path: str) -> str:
         return "agenda"
     if normalized.startswith("/jobs"):
         return "jobs"
+    if normalized.startswith("/assistant"):
+        return "assistant"
     if normalized.startswith("/auth"):
         return "auth"
     if normalized.startswith("/dashboard"):
