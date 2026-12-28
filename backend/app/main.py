@@ -15,6 +15,8 @@ from app.api.dashboard import router as dashboard_router
 from app.api.finance import router as finance_router
 from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
+from app.api.notifications import cron_router as notifications_cron_router
+from app.api.notifications import router as notifications_router
 from app.core.auth import require_authenticated
 from app.core.config import get_settings
 from app.core.errors import DomainError, http_exception_from_domain
@@ -106,6 +108,8 @@ def create_app() -> FastAPI:
     app.include_router(jobs_router, dependencies=auth_deps)
     app.include_router(activity_router, dependencies=auth_deps)
     app.include_router(assistant_router, dependencies=auth_deps)
+    app.include_router(notifications_router, dependencies=auth_deps)
+    app.include_router(notifications_cron_router)
     configure_opentelemetry(app, settings)
     return app
 
