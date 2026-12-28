@@ -307,6 +307,13 @@ export function TransactionList({
                           {isIncome ? "Resgate" : "Aporte"}
                         </span>
                       )}
+                      {tx.paid_by_third_party && (
+                        <span className="border-edge bg-well rounded-md border px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                          {tx.paid_by_name
+                            ? `Pago por ${tx.paid_by_name}`
+                            : "Pago por terceiros"}
+                        </span>
+                      )}
                       {tx.category_name && (
                         <span className="border-tag-edge bg-tag text-tag-fg rounded-md border px-1.5 py-0.5 text-[10px]">
                           {tx.category_name}

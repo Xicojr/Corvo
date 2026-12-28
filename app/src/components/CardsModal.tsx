@@ -48,6 +48,7 @@ export function CardsModal({
   const [closingDay, setClosingDay] = useState("3");
   const [dueDay, setDueDay] = useState("10");
   const [creditLimitRaw, setCreditLimitRaw] = useState("");
+  const [initialBalanceRaw, setInitialBalanceRaw] = useState("");
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
     null,
   );
@@ -74,6 +75,7 @@ export function CardsModal({
     setClosingDay("3");
     setDueDay("10");
     setCreditLimitRaw("");
+    setInitialBalanceRaw("");
     setError(null);
   };
 
@@ -86,6 +88,11 @@ export function CardsModal({
     setCreditLimitRaw(
       card.credit_limit !== null
         ? toNumericAmount(card.credit_limit).toFixed(2).replace(".", ",")
+        : "",
+    );
+    setInitialBalanceRaw(
+      card.initial_balance !== undefined && toNumericAmount(card.initial_balance) !== 0
+        ? toNumericAmount(card.initial_balance).toFixed(2).replace(".", ",")
         : "",
     );
     setConfirmingDeleteId(null);
@@ -125,6 +132,16 @@ export function CardsModal({
       parsedLimit = value;
     }
 
+    let parsedInitialBalance = 0;
+    if (initialBalanceRaw.trim()) {
+      const val = parsePtBrAmount(initialBalanceRaw);
+      if (val === null) {
+        setError("Saldo inicial inválido.");
+        return;
+      }
+      parsedInitialBalance = val;
+    }
+
     const normalizedColor = /^#[0-9A-Fa-f]{6}$/.test(color.trim())
       ? color.trim().toUpperCase()
       : null;
@@ -139,6 +156,7 @@ export function CardsModal({
           closing_day: parsedClosing,
           due_day: parsedDue,
           credit_limit: parsedLimit,
+          initial_balance: parsedInitialBalance,
         });
       } else {
         await onCreate({
@@ -147,6 +165,7 @@ export function CardsModal({
           closing_day: parsedClosing,
           due_day: parsedDue,
           credit_limit: parsedLimit,
+          initial_balance: parsedInitialBalance,
         });
       }
       resetForm();
@@ -297,7 +316,26 @@ export function CardsModal({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div>
+                <label
+                  htmlFor="card-initial-balance"
+                  className="mb-1 block text-xs font-medium text-slate-400"
+                >
+                  Saldo inicial (R$)
+                </label>
+                <input
+                  id="card-initial-balance"
+                  type="text"
+                  inputMode="decimal"
+                  value={initialBalanceRaw}
+                  onChange={(e) => setInitialBalanceRaw(e.target.value)}
+                  placeholder="0,00"
+                  disabled={submitting}
+                  className="border-edge bg-well focus:border-accent w-full rounded-lg border px-3 py-2 font-mono text-sm text-slate-100 tabular-nums placeholder:text-slate-500 focus:outline-none"
+                />
+              </div>
+
               <div>
                 <label
                   htmlFor="card-closing-day"

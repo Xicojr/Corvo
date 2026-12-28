@@ -13,7 +13,9 @@ from app.schemas.common import normalize_optional_text, normalize_required_text
 
 FinancialKind = Literal["income", "expense"]
 PaymentMethod = Literal["pix", "credit_card", "debit", "cash", "boleto", "transfer"]
-CARD_PAYMENT_METHODS: frozenset[str] = frozenset({"credit_card", "debit"})
+CARD_PAYMENT_METHODS: frozenset[str] = frozenset(
+    {"credit_card", "debit", "pix", "transfer", "boleto"}
+)
 InvoiceStatus = Literal["open", "closed", "paid", "overdue"]
 TransactionSource = Literal["manual", "natural_language", "recurring", "investment"]
 TransactionStatus = Literal["posted", "scheduled", "paused"]
@@ -143,6 +145,9 @@ class FinancialCardCreate(BaseModel):
     credit_limit: Decimal | None = Field(
         default=None, gt=0, max_digits=12, decimal_places=2
     )
+    initial_balance: Decimal = Field(
+        default=Decimal("0.00"), max_digits=14, decimal_places=2
+    )
     is_active: bool = True
 
     @field_validator("name")
@@ -167,6 +172,9 @@ class FinancialCardUpdate(BaseModel):
     due_day: int | None = Field(default=None, ge=1, le=31)
     credit_limit: Decimal | None = Field(
         default=None, gt=0, max_digits=12, decimal_places=2
+    )
+    initial_balance: Decimal | None = Field(
+        default=None, max_digits=14, decimal_places=2
     )
     is_active: bool | None = None
 
@@ -213,6 +221,7 @@ class FinancialCardRead(BaseModel):
     closing_day: int
     due_day: int
     credit_limit: Decimal | None
+    initial_balance: Decimal = Decimal("0.00")
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -233,6 +242,13 @@ class TransactionCreate(BaseModel):
     source: TransactionSource = "manual"
     status: Literal["posted", "scheduled"] | None = None
     installments: int = Field(default=1, ge=1, le=36)
+    paid_by_third_party: bool = False
+    paid_by_name: str | None = Field(default=None, max_length=120)
+
+    @field_validator("paid_by_name")
+    @classmethod
+    def validate_paid_by_name(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
 
     @field_validator("currency")
     @classmethod
@@ -342,8 +358,19 @@ class TransactionRead(BaseModel):
     recurring_entry_mode: RecurringMode | None = None
     recurring_competence_month: str | None = None
     investment_movement_id: UUID | None = None
+    paid_by_third_party: bool = False
+    paid_by_name: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class AccountBalanceRead(BaseModel):
+    """Current computed cash balance for a registered bank account/card."""
+
+    card_id: UUID
+    name: str
+    color: str | None = None
+    balance: Decimal
 
 
 class FinancialSummary(BaseModel):
@@ -358,6 +385,7 @@ class FinancialSummary(BaseModel):
     scheduled_count: int = 0
     investment_contributions: Decimal = Decimal("0.00")
     investment_redemptions: Decimal = Decimal("0.00")
+    account_balances: list[AccountBalanceRead] = Field(default_factory=list)
 
 
 class TransactionConfirmRequest(BaseModel):
@@ -426,6 +454,9 @@ class CardInvoicePaymentRead(BaseModel):
     invoice_month: str
     paid_at: datetime
     paid_amount: Decimal
+    paid_from_card_id: UUID | None = None
+    paid_by_third_party: bool = False
+    paid_by_name: str | None = None
     notes: str | None
     created_at: datetime
     updated_at: datetime
@@ -440,9 +471,12 @@ class CardInvoicePayRequest(BaseModel):
         default=None, ge=0, max_digits=12, decimal_places=2
     )
     paid_at: datetime | None = None
+    paid_from_card_id: UUID | None = None
+    paid_by_third_party: bool = False
+    paid_by_name: str | None = Field(default=None, max_length=120)
     notes: str | None = Field(default=None, max_length=2000)
 
-    @field_validator("notes")
+    @field_validator("notes", "paid_by_name")
     @classmethod
     def validate_notes(cls, value: str | None) -> str | None:
         return normalize_optional_text(value)
@@ -854,9 +888,12 @@ class RecurringBillRegisterRequest(BaseModel):
         default=None, gt=0, max_digits=12, decimal_places=2
     )
     occurred_on: date | None = None
+    card_id: UUID | None = None
+    paid_by_third_party: bool = False
+    paid_by_name: str | None = Field(default=None, max_length=120)
     notes: str | None = Field(default=None, max_length=2000)
 
-    @field_validator("notes")
+    @field_validator("notes", "paid_by_name")
     @classmethod
     def validate_notes(cls, value: str | None) -> str | None:
         return normalize_optional_text(value)

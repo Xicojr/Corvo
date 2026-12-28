@@ -41,6 +41,7 @@ export function TransactionModal({
   const [categoryId, setCategoryId] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("pix");
   const [cardId, setCardId] = useState<string>("");
+  const [paidByName, setPaidByName] = useState<string>("");
   const [installments, setInstallments] = useState<number>(1);
   const [occurredOn, setOccurredOn] = useState<string>(todayIsoDate());
   const [notes, setNotes] = useState("");
@@ -94,6 +95,8 @@ export function TransactionModal({
       return;
     }
 
+    const isThirdParty = kind === "expense" && cardId === "__third_party__";
+
     setSubmitting(true);
     setError(null);
     try {
@@ -103,17 +106,20 @@ export function TransactionModal({
         amount: parsedAmount,
         category_id: categoryId || null,
         payment_method: paymentMethod,
-        card_id: supportsCard && cardId ? cardId : null,
+        card_id: supportsCard && cardId && !isThirdParty ? cardId : null,
         installments,
         occurred_on: occurredOn,
         notes: notes.trim() || null,
         source: "manual",
+        paid_by_third_party: isThirdParty,
+        paid_by_name: isThirdParty ? paidByName.trim() || null : null,
       });
       setDescription("");
       setAmountRaw("");
       setCategoryId("");
       setPaymentMethod("pix");
       setCardId("");
+      setPaidByName("");
       setInstallments(1);
       setNotes("");
       setOccurredOn(todayIsoDate());
@@ -300,37 +306,36 @@ export function TransactionModal({
                   </button>
                 )}
               </div>
-              {activeCards.length === 0 ? (
-                <p className="border-hairline bg-well rounded-lg border px-3 py-2 text-xs text-slate-400">
-                  Nenhum cartão cadastrado.{" "}
-                  {onOpenCards && (
-                    <button
-                      type="button"
-                      onClick={onOpenCards}
-                      className="text-accent font-semibold underline"
-                    >
-                      Cadastrar agora
-                    </button>
-                  )}
-                </p>
-              ) : (
-                <select
-                  id="tx-card"
-                  value={cardId}
-                  onChange={(e) => setCardId(e.target.value)}
-                  disabled={submitting}
-                  className="border-edge bg-well focus:border-accent w-full rounded-lg border px-3 py-2 text-sm text-slate-100 focus:outline-none"
-                >
-                  <option value="">Sem cartão específico</option>
-                  {activeCards.map((card) => (
-                    <option key={card.id} value={card.id}>
-                      {card.name}
-                      {paymentMethod === "credit_card"
-                        ? ` (fecha ${String(card.closing_day).padStart(2, "0")} · vence ${String(card.due_day).padStart(2, "0")})`
-                        : ""}
-                    </option>
-                  ))}
-                </select>
+              <select
+                id="tx-card"
+                value={cardId}
+                onChange={(e) => setCardId(e.target.value)}
+                disabled={submitting}
+                className="border-edge bg-well focus:border-accent w-full rounded-lg border px-3 py-2 text-sm text-slate-100 focus:outline-none"
+              >
+                <option value="">Sem conta / cartão específico</option>
+                {activeCards.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+                {kind === "expense" && (
+                  <option value="__third_party__">
+                    Outra pessoa (não desconta do meu saldo)
+                  </option>
+                )}
+              </select>
+              {kind === "expense" && cardId === "__third_party__" && (
+                <div className="mt-2">
+                  <input
+                    type="text"
+                    value={paidByName}
+                    onChange={(e) => setPaidByName(e.target.value)}
+                    placeholder="Quem pagou? (opcional, ex.: Marina)"
+                    disabled={submitting}
+                    className="border-edge bg-well focus:border-accent w-full rounded-lg border px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                  />
+                </div>
               )}
               {selectedCard && paymentMethod === "credit_card" && (
                 <p className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-slate-400 tabular-nums">

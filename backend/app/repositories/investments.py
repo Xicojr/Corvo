@@ -164,6 +164,28 @@ def get_investment_asset(
     return _build_asset_read(asset_row, movements, indicators, as_of_date=ref)
 
 
+def _resolve_asset_card_id(
+    cur: psycopg.Cursor[Any],
+    asset_card_id: UUID | None,
+    institution: str | None,
+) -> UUID | None:
+    """Resolve explicit card_id or auto-match an active bank account by institution name."""
+    if asset_card_id is not None:
+        return asset_card_id
+    if not institution or not institution.strip():
+        return None
+    cur.execute(
+        """
+        SELECT id FROM public.financial_cards
+        WHERE is_active = TRUE AND lower(trim(name)) = lower(trim(%(inst)s))
+        LIMIT 1
+        """,
+        {"inst": institution},
+    )
+    row = cur.fetchone()
+    return row["id"] if row is not None else None
+
+
 def _insert_mirrored_ledger_transaction(
     cur: psycopg.Cursor[Any],
     *,
@@ -173,6 +195,7 @@ def _insert_mirrored_ledger_transaction(
     amount: Decimal,
     occurred_on: date,
     notes: str | None,
+    card_id: UUID | None = None,
 ) -> None:
     """Mirror an investment movement into financial_transactions (1:1 cash flow sync)."""
     if movement_type == "contribution":
@@ -189,15 +212,16 @@ def _insert_mirrored_ledger_transaction(
     cur.execute(
         """
         INSERT INTO public.financial_transactions (
-            payment_method, kind, amount, currency, description, notes,
+            card_id, payment_method, kind, amount, currency, description, notes,
             occurred_on, source, status, investment_movement_id
         )
         VALUES (
-            'transfer', %(kind)s, %(amount)s, 'BRL', %(description)s, %(notes)s,
+            %(card_id)s, 'transfer', %(kind)s, %(amount)s, 'BRL', %(description)s, %(notes)s,
             %(occurred_on)s, 'investment', 'posted', %(movement_id)s
         )
         """,
         {
+            "card_id": card_id,
             "kind": kind,
             "amount": amount,
             "description": description,
@@ -403,6 +427,11 @@ def create_investment_movement(
         mov_id = row["id"]
 
         if should_sync:
+            resolved_card_id = _resolve_asset_card_id(
+                cur,
+                asset_row.get("card_id"),
+                asset_row.get("institution"),
+            )
             _insert_mirrored_ledger_transaction(
                 cur,
                 asset_name=asset_row["name"],
@@ -411,6 +440,7 @@ def create_investment_movement(
                 amount=payload.amount,
                 occurred_on=payload.occurred_on,
                 notes=payload.notes,
+                card_id=resolved_card_id,
             )
 
         cur.execute(_MOVEMENT_SELECT + " WHERE m.id = %(id)s", {"id": mov_id})
