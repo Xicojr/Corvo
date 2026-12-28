@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { CalendarClock, Plus, Repeat, Trash2, X } from "lucide-react";
+import { CalendarClock, CheckSquare, Plus, Repeat, Trash2, X } from "lucide-react";
 
 import {
   addMinutesHHMM,
@@ -31,6 +31,12 @@ interface EventModalProps {
   masterEvent?: AgendaEvent | null;
   occurrenceDate?: string | null;
   defaultDate?: string | null;
+  initialDraft?: {
+    title?: string;
+    description?: string;
+    date?: string;
+  } | null;
+  convertingFromTaskTitle?: string | null;
   onClose: () => void;
   onCreate: (payload: AgendaEventCreate) => Promise<void>;
   onUpdate: (id: string, payload: AgendaEventUpdate) => Promise<void>;
@@ -40,6 +46,11 @@ interface EventModalProps {
     payload: EventOccurrenceUpsert,
   ) => Promise<void>;
   onDelete?: (event: AgendaEvent) => Promise<void>;
+  onSwitchToTask?: (draft: {
+    title: string;
+    notes: string;
+    dueOn: string;
+  }) => void;
 }
 
 const RECURRENCE_OPTIONS: Array<{ value: RecurrencePattern; label: string }> = [
@@ -67,11 +78,14 @@ export function EventModal({
   masterEvent,
   occurrenceDate,
   defaultDate,
+  initialDraft,
+  convertingFromTaskTitle,
   onClose,
   onCreate,
   onUpdate,
   onSaveOccurrence,
   onDelete,
+  onSwitchToTask,
 }: EventModalProps) {
   const isEditing = Boolean(event);
   const resolvedMaster = event?.parent_event_id
@@ -150,13 +164,13 @@ export function EventModal({
     } else {
       setEditScope("series");
       const range = nextWholeHourRange();
-      setTitle("");
+      setTitle(initialDraft?.title || "");
       setAllDay(false);
-      setEventDate(defaultDate || todayIsoDate());
+      setEventDate(initialDraft?.date || defaultDate || todayIsoDate());
       setStartTime(range.startTime);
       setEndTime(range.endTime);
       setLocation("");
-      setDescription("");
+      setDescription(initialDraft?.description || "");
       setIsRoutine(false);
       setRecurrencePattern("none");
       setRecurrenceWeekdays([]);
@@ -164,7 +178,15 @@ export function EventModal({
       setStatus("scheduled");
       setSyncWithGoogle(false);
     }
-  }, [defaultDate, event, open, resolvedMaster, resolvedOccDate, supportsScopeSwitch]);
+  }, [
+    defaultDate,
+    event,
+    initialDraft,
+    open,
+    resolvedMaster,
+    resolvedOccDate,
+    supportsScopeSwitch,
+  ]);
 
   const handleScopeChange = (nextScope: "occurrence" | "series") => {
     setEditScope(nextScope);
@@ -500,7 +522,13 @@ export function EventModal({
               id="event-modal-title"
               className="text-lg font-bold text-slate-100"
             >
-              {isEditing ? "Editar / Reagendar evento" : "Novo evento"}
+              {isEditing
+                ? "Editar compromisso"
+                : convertingFromTaskTitle
+                  ? "Alocar horário na agenda"
+                  : onSwitchToTask
+                    ? "Nova atividade"
+                    : "Novo compromisso"}
             </h2>
           </div>
           <button
@@ -515,6 +543,57 @@ export function EventModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
+          {!isEditing && !convertingFromTaskTitle && onSwitchToTask && (
+            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
+              <div
+                role="tablist"
+                aria-label="Tipo de atividade"
+                className="grid grid-cols-2 gap-1.5"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  className="bg-brand text-brand-fg inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-bold transition"
+                >
+                  <CalendarClock className="h-3.5 w-3.5" />
+                  Compromisso
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  disabled={submitting}
+                  onClick={() =>
+                    onSwitchToTask({
+                      title,
+                      notes: description,
+                      dueOn: eventDate,
+                    })
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-2 text-xs font-semibold text-slate-300 transition hover:border-slate-700 hover:text-slate-100"
+                >
+                  <CheckSquare className="h-3.5 w-3.5 text-amber-400" />
+                  Tarefa
+                </button>
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-400">
+                <strong className="text-slate-200">Horário marcado:</strong>{" "}
+                bloqueia um intervalo real na grade (início → fim) e ocupa
+                disponibilidade no Reagendamento Inteligente.
+              </p>
+            </div>
+          )}
+
+          {convertingFromTaskTitle && (
+            <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">
+              Alocando horário para a tarefa{" "}
+              <strong className="text-sky-100">
+                “{convertingFromTaskTitle}”
+              </strong>
+              . Ao salvar, ela será convertida neste compromisso.
+            </div>
+          )}
           {supportsScopeSwitch && resolvedOccDate && (
             <div className="space-y-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5">
               <p className="text-[11px] font-semibold text-violet-200">

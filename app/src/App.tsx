@@ -335,6 +335,12 @@ export function App() {
     null,
   );
   const [defaultTaskDate, setDefaultTaskDate] = useState<string | null>(null);
+  const [activityDraft, setActivityDraft] = useState<{
+    title?: string;
+    notes?: string;
+    date?: string;
+  } | null>(null);
+  const [convertingTask, setConvertingTask] = useState<Task | null>(null);
 
   useEffect(() => {
     applyThemePreference(themePreference);
@@ -766,6 +772,8 @@ export function App() {
   const openCreateEvent = (dateIso?: string) => {
     setEditingEvent(null);
     setEditingEventOccDate(null);
+    setConvertingTask(null);
+    setActivityDraft(null);
     setDefaultEventDate(dateIso || todayIsoDate());
     setEventModalOpen(true);
   };
@@ -777,6 +785,8 @@ export function App() {
         evt.original_occurrence_date ||
         localIsoDateFromDateTime(evt.starts_at),
     );
+    setConvertingTask(null);
+    setActivityDraft(null);
     setDefaultEventDate(null);
     setEventModalOpen(true);
   };
@@ -784,6 +794,8 @@ export function App() {
   const openCreateTask = (dateIso?: string) => {
     setEditingTask(null);
     setEditingTaskOccDate(null);
+    setConvertingTask(null);
+    setActivityDraft(null);
     setDefaultTaskDate(dateIso !== undefined ? dateIso : todayIsoDate());
     setTaskModalOpen(true);
   };
@@ -791,8 +803,61 @@ export function App() {
   const openEditTask = (task: Task, occDate?: string) => {
     setEditingTask(task);
     setEditingTaskOccDate(occDate || task.original_occurrence_date || null);
+    setConvertingTask(null);
+    setActivityDraft(null);
     setDefaultTaskDate(null);
     setTaskModalOpen(true);
+  };
+
+  const handleSwitchEventToTask = (draft: {
+    title: string;
+    notes: string;
+    dueOn: string;
+  }) => {
+    setEventModalOpen(false);
+    setEditingTask(null);
+    setEditingTaskOccDate(null);
+    setConvertingTask(null);
+    setDefaultTaskDate(draft.dueOn);
+    setActivityDraft({
+      title: draft.title,
+      notes: draft.notes,
+      date: draft.dueOn,
+    });
+    setTaskModalOpen(true);
+  };
+
+  const handleSwitchTaskToEvent = (draft: {
+    title: string;
+    description: string;
+    date: string;
+  }) => {
+    setTaskModalOpen(false);
+    setEditingEvent(null);
+    setEditingEventOccDate(null);
+    setConvertingTask(null);
+    setDefaultEventDate(draft.date);
+    setActivityDraft({
+      title: draft.title,
+      notes: draft.description,
+      date: draft.date,
+    });
+    setEventModalOpen(true);
+  };
+
+  const handleConvertTaskToEvent = (task: Task) => {
+    setTaskModalOpen(false);
+    setEditingEvent(null);
+    setEditingEventOccDate(null);
+    setConvertingTask(task);
+    const targetDate = task.due_on || todayIsoDate();
+    setDefaultEventDate(targetDate);
+    setActivityDraft({
+      title: task.title,
+      notes: task.notes || "",
+      date: targetDate,
+    });
+    setEventModalOpen(true);
   };
 
   const openCreateJob = () => {
@@ -1198,7 +1263,15 @@ export function App() {
 
   const handleCreateEvent = async (payload: AgendaEventCreate) => {
     await agendaApi.createEvent(payload);
-    setToast(`Evento "${payload.title}" criado.`);
+    if (convertingTask) {
+      await agendaApi.deleteTask(convertingTask.id);
+      setConvertingTask(null);
+      setActivityDraft(null);
+      setToast(`Tarefa "${payload.title}" alocada como compromisso na agenda.`);
+    } else {
+      setActivityDraft(null);
+      setToast(`Compromisso "${payload.title}" criado.`);
+    }
     await refreshActiveTab(activeTab, true);
   };
 
@@ -2297,21 +2370,50 @@ export function App() {
         }
         occurrenceDate={editingEventOccDate}
         defaultDate={defaultEventDate}
-        onClose={() => setEventModalOpen(false)}
+        initialDraft={
+          activityDraft
+            ? {
+                title: activityDraft.title,
+                description: activityDraft.notes,
+                date: activityDraft.date,
+              }
+            : null
+        }
+        convertingFromTaskTitle={convertingTask?.title || null}
+        onClose={() => {
+          setEventModalOpen(false);
+          setConvertingTask(null);
+          setActivityDraft(null);
+        }}
         onCreate={handleCreateEvent}
         onUpdate={handleUpdateEvent}
         onSaveOccurrence={handleSaveEventOccurrence}
         onDelete={handleDeleteEvent}
+        onSwitchToTask={handleSwitchEventToTask}
       />
 
       <TaskModal
         open={taskModalOpen}
         task={editingTask}
         defaultDate={defaultTaskDate}
-        onClose={() => setTaskModalOpen(false)}
+        initialDraft={
+          activityDraft
+            ? {
+                title: activityDraft.title,
+                notes: activityDraft.notes,
+                dueOn: activityDraft.date,
+              }
+            : null
+        }
+        onClose={() => {
+          setTaskModalOpen(false);
+          setActivityDraft(null);
+        }}
         onCreate={handleCreateTask}
         onUpdate={handleUpdateTask}
         onDelete={handleDeleteTask}
+        onSwitchToEvent={handleSwitchTaskToEvent}
+        onConvertToEvent={handleConvertTaskToEvent}
       />
 
       <SecurityModal
