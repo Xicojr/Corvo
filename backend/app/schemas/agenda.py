@@ -18,6 +18,19 @@ TaskPriority = Literal["low", "medium", "high", "urgent"]
 TaskStatus = Literal["pending", "done", "not_done"]
 MilestoneKind = Literal["training", "study", "project"]
 MilestoneStatus = Literal["active", "completed", "archived"]
+NotificationMode = Literal["default", "custom", "muted"]
+NotificationOffsetUnit = Literal["minutes", "hours", "days", "weeks"]
+NotificationAnchor = Literal["before_start", "before_end"]
+
+
+class CustomNotificationRule(BaseModel):
+    """Single customizable notification rule attached to an event, task, or milestone."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: int = Field(ge=1, le=365)
+    unit: NotificationOffsetUnit
+    anchor: NotificationAnchor = "before_start"
 
 WEEKDAY_ORDER: tuple[WeekdayKey, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _WEEKDAY_RANK: dict[str, int] = {day: idx for idx, day in enumerate(WEEKDAY_ORDER)}
@@ -130,6 +143,8 @@ class AgendaEventCreate(BaseModel):
     recurrence_exceptions: dict[WeekdayKey, EventRecurrenceException] = Field(default_factory=dict)
     recurrence_until: date | None = None
     milestone_id: UUID | None = None
+    notification_mode: NotificationMode = "default"
+    custom_notifications: list[CustomNotificationRule] = Field(default_factory=list, max_length=10)
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_with_google: bool = False
 
@@ -176,6 +191,8 @@ class AgendaEventUpdate(BaseModel):
     recurrence_exceptions: dict[WeekdayKey, EventRecurrenceException] | None = None
     recurrence_until: date | None = None
     milestone_id: UUID | None = None
+    notification_mode: NotificationMode | None = None
+    custom_notifications: list[CustomNotificationRule] | None = Field(default=None, max_length=10)
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_status: GoogleSyncStatus | None = None
 
@@ -268,6 +285,8 @@ class AgendaEventRead(BaseModel):
     recurrence_exceptions: dict[WeekdayKey, EventRecurrenceException] = Field(default_factory=dict)
     recurrence_until: date | None = None
     milestone_id: UUID | None = None
+    notification_mode: NotificationMode = "default"
+    custom_notifications: list[CustomNotificationRule] = Field(default_factory=list)
     google_calendar_id: str | None
     google_event_id: str | None
     google_etag: str | None
@@ -345,6 +364,8 @@ class TaskCreate(BaseModel):
     recurrence_exceptions: dict[WeekdayKey, TaskRecurrenceException] = Field(default_factory=dict)
     recurrence_until: date | None = None
     milestone_id: UUID | None = None
+    notification_mode: NotificationMode = "default"
+    custom_notifications: list[CustomNotificationRule] = Field(default_factory=list, max_length=10)
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_with_google: bool = False
 
@@ -388,6 +409,8 @@ class TaskUpdate(BaseModel):
     recurrence_exceptions: dict[WeekdayKey, TaskRecurrenceException] | None = None
     recurrence_until: date | None = None
     milestone_id: UUID | None = None
+    notification_mode: NotificationMode | None = None
+    custom_notifications: list[CustomNotificationRule] | None = Field(default=None, max_length=10)
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_status: GoogleSyncStatus | None = None
 
@@ -473,6 +496,8 @@ class TaskRead(BaseModel):
     recurrence_exceptions: dict[WeekdayKey, TaskRecurrenceException] = Field(default_factory=dict)
     recurrence_until: date | None = None
     milestone_id: UUID | None = None
+    notification_mode: NotificationMode = "default"
+    custom_notifications: list[CustomNotificationRule] = Field(default_factory=list)
     google_calendar_id: str | None
     google_event_id: str | None
     sync_status: GoogleSyncStatus
@@ -501,6 +526,8 @@ class MilestoneCreate(BaseModel):
     kind: MilestoneKind = "project"
     pinned_on_today: bool = True
     notes: str | None = Field(default=None, max_length=2000)
+    notification_mode: NotificationMode = "default"
+    custom_notifications: list[CustomNotificationRule] = Field(default_factory=list, max_length=10)
 
     @field_validator("title")
     @classmethod
@@ -524,6 +551,8 @@ class MilestoneUpdate(BaseModel):
     status: MilestoneStatus | None = None
     pinned_on_today: bool | None = None
     notes: str | None = Field(default=None, max_length=2000)
+    notification_mode: NotificationMode | None = None
+    custom_notifications: list[CustomNotificationRule] | None = Field(default=None, max_length=10)
 
     @field_validator("title")
     @classmethod
@@ -605,6 +634,8 @@ class MilestoneSummaryRead(BaseModel):
     status: MilestoneStatus
     pinned_on_today: bool
     notes: str | None
+    notification_mode: NotificationMode = "default"
+    custom_notifications: list[CustomNotificationRule] = Field(default_factory=list)
     days_remaining: int
     total_items: int = 0
     completed_items: int = 0

@@ -1,4 +1,4 @@
-"""REST endpoints for PWA Web Push subscriptions and proactive agent dispatches."""
+"""REST endpoints for PWA Web Push subscriptions, strategy preferences, and proactive dispatches."""
 
 import secrets
 from typing import Annotated
@@ -10,15 +10,21 @@ from app.core.config import Settings, get_settings
 from app.core.db import get_db
 from app.schemas.notifications import (
     NotificationDispatchResult,
+    NotificationPreferencesRead,
+    NotificationPreferencesUpdate,
     NotificationStatusRead,
     PushSubscriptionCreate,
     PushUnsubscribeRequest,
+    UpcomingNotificationPreview,
 )
 from app.services.notifications import (
     deactivate_push_subscription,
     dispatch_due_notifications,
+    get_notification_preferences,
     get_notification_status,
+    preview_upcoming_notifications,
     send_web_push_to_all,
+    update_notification_preferences,
     upsert_push_subscription,
 )
 
@@ -31,8 +37,36 @@ AppSettings = Annotated[Settings, Depends(get_settings)]
 
 @router.get("/status", response_model=NotificationStatusRead)
 def notifications_status(conn: DbConn, settings: AppSettings) -> NotificationStatusRead:
-    """Return Web Push VAPID readiness and active subscribed device count."""
+    """Return Web Push VAPID readiness, active subscribed device count, and preferences."""
     return get_notification_status(conn, settings)
+
+
+@router.get("/preferences", response_model=NotificationPreferencesRead)
+def read_notification_preferences(
+    conn: DbConn,
+    settings: AppSettings,
+) -> NotificationPreferencesRead:
+    """Read mobile notification strategy preferences."""
+    return get_notification_preferences(conn, settings)
+
+
+@router.patch("/preferences", response_model=NotificationPreferencesRead)
+def patch_notification_preferences(
+    payload: NotificationPreferencesUpdate,
+    conn: DbConn,
+    settings: AppSettings,
+) -> NotificationPreferencesRead:
+    """Update mobile notification strategy preferences (anti-fatigue toggles, quiet hours, 1-day pause)."""
+    return update_notification_preferences(conn, settings, payload)
+
+
+@router.get("/preview", response_model=list[UpcomingNotificationPreview])
+def list_upcoming_notification_previews(
+    conn: DbConn,
+    settings: AppSettings,
+) -> list[UpcomingNotificationPreview]:
+    """Return a live preview of the next scheduled routine transitions and deadline alerts."""
+    return preview_upcoming_notifications(conn, settings)
 
 
 @router.post("/subscribe", response_model=NotificationStatusRead)
@@ -64,14 +98,15 @@ def test_push_notification(conn: DbConn, settings: AppSettings) -> NotificationD
     sent, deactivated = send_web_push_to_all(
         conn,
         settings,
-        title="Corvo · Notificações ativas",
-        body="Tudo certo! Você receberá lembretes de compromissos, faturas e vagas neste dispositivo.",
+        title="Corvo · Alertas ativos neste celular",
+        body="Rotina (-10m/-5m) sem empilhar e escada de prazos (D-30 → D-0) prontas!",
         url="/",
-        tag="test",
+        tag="corvo-test",
+        renotify=True,
     )
     return NotificationDispatchResult(
         alerts_evaluated=1,
-        alerts_dispatched=1,
+        alerts_dispatched=1 if sent > 0 else 0,
         deliveries_sent=sent,
         deactivated_subscriptions=deactivated,
     )
@@ -92,7 +127,7 @@ def dispatch_due_cron(
     settings: AppSettings,
     authorization: Annotated[str | None, Header()] = None,
 ) -> NotificationDispatchResult:
-    """Trigger proactive notifications from Vercel Cron / external scheduler via CRON_SECRET."""
+    """Trigger proactive notifications from Supabase pg_cron / scheduler via CRON_SECRET."""
     expected = (settings.cron_secret or "").strip()
     if not expected:
         raise HTTPException(

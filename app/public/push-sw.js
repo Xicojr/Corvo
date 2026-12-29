@@ -12,11 +12,13 @@ self.addEventListener("push", (event) => {
   }
 
   const title = data.title || "Corvo";
+  const tag = data.tag || "corvo";
   const options = {
     body: data.body || "",
     icon: "/pwa-192x192.png",
     badge: "/pwa-192x192.png",
-    tag: data.tag || "corvo",
+    tag,
+    renotify: data.renotify !== undefined ? Boolean(data.renotify) : true,
     data: { url: data.url || "/" },
   };
 

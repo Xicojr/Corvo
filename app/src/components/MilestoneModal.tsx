@@ -2,12 +2,15 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Flag, Pin, X } from "lucide-react";
 
 import { addDaysIsoDate, todayIsoDate } from "../lib/formatters";
+import { ItemNotificationsField } from "./ItemNotificationsField";
 import {
   MILESTONE_KIND_META,
+  type CustomNotificationRule,
   type MilestoneCreate,
   type MilestoneKind,
   type MilestoneSummary,
   type MilestoneUpdate,
+  type NotificationMode,
 } from "../types/agenda";
 
 interface MilestoneModalProps {
@@ -60,6 +63,11 @@ export function MilestoneModal({
   const [kind, setKind] = useState<MilestoneKind>("training");
   const [pinnedOnToday, setPinnedOnToday] = useState(true);
   const [notes, setNotes] = useState("");
+  const [notificationMode, setNotificationMode] =
+    useState<NotificationMode>("default");
+  const [customNotifications, setCustomNotifications] = useState<
+    CustomNotificationRule[]
+  >([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,12 +81,16 @@ export function MilestoneModal({
       setKind(milestone.kind);
       setPinnedOnToday(milestone.pinned_on_today);
       setNotes(milestone.notes ?? "");
+      setNotificationMode(milestone.notification_mode || "default");
+      setCustomNotifications(milestone.custom_notifications || []);
     } else {
       setTitle("");
       setTargetDate(addDaysIsoDate(todayIsoDate(), 30));
       setKind("training");
       setPinnedOnToday(true);
       setNotes("");
+      setNotificationMode("default");
+      setCustomNotifications([]);
     }
     setError(null);
   }, [milestone, open]);
@@ -107,6 +119,9 @@ export function MilestoneModal({
         kind,
         pinned_on_today: pinnedOnToday,
         notes: notes.trim() || null,
+        notification_mode: notificationMode,
+        custom_notifications:
+          notificationMode === "custom" ? customNotifications : [],
       };
       if (milestone) {
         await onUpdate(milestone.id, payload);
@@ -277,6 +292,24 @@ export function MilestoneModal({
               className="border-edge bg-well focus:border-accent w-full resize-none rounded-lg border px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
             />
           </div>
+
+          <ItemNotificationsField
+            mode={notificationMode}
+            rules={customNotifications}
+            disabled={submitting}
+            defaultSummary="Escada 30d · 14d · 7d · 3d · 1d · No dia às 08:05"
+            suggestedRules={[
+              { value: 30, unit: "days", anchor: "before_start" },
+              { value: 14, unit: "days", anchor: "before_start" },
+              { value: 7, unit: "days", anchor: "before_start" },
+              { value: 3, unit: "days", anchor: "before_start" },
+              { value: 1, unit: "days", anchor: "before_start" },
+            ]}
+            onChange={(nextMode, nextRules) => {
+              setNotificationMode(nextMode);
+              setCustomNotifications(nextRules);
+            }}
+          />
 
           {error && (
             <p

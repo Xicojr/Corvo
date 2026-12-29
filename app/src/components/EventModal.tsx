@@ -14,13 +14,16 @@ import {
   WEEKDAY_KEYS,
   WEEKDAY_SHORT_LABELS,
 } from "../lib/formatters";
+import { ItemNotificationsField } from "./ItemNotificationsField";
 import type {
   AgendaEvent,
   AgendaEventCreate,
   AgendaEventUpdate,
+  CustomNotificationRule,
   EventOccurrenceUpsert,
   EventRecurrenceException,
   EventStatus,
+  NotificationMode,
   RecurrencePattern,
   WeekdayKey,
 } from "../types/agenda";
@@ -119,6 +122,11 @@ export function EventModal({
     Partial<Record<WeekdayKey, EventRecurrenceException>>
   >({});
   const [status, setStatus] = useState<EventStatus>("scheduled");
+  const [notificationMode, setNotificationMode] =
+    useState<NotificationMode>("default");
+  const [customNotifications, setCustomNotifications] = useState<
+    CustomNotificationRule[]
+  >([]);
   const [syncWithGoogle, setSyncWithGoogle] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -160,6 +168,8 @@ export function EventModal({
       setRecurrenceWeekdays(source.recurrence_weekdays || []);
       setRecurrenceExceptions(source.recurrence_exceptions || {});
       setStatus(source.status);
+      setNotificationMode(source.notification_mode || "default");
+      setCustomNotifications(source.custom_notifications || []);
       setSyncWithGoogle(source.sync_status !== "local_only");
     } else {
       setEditScope("series");
@@ -176,6 +186,8 @@ export function EventModal({
       setRecurrenceWeekdays([]);
       setRecurrenceExceptions({});
       setStatus("scheduled");
+      setNotificationMode("default");
+      setCustomNotifications([]);
       setSyncWithGoogle(false);
     }
   }, [
@@ -464,6 +476,9 @@ export function EventModal({
           recurrence_pattern: effectivePattern,
           recurrence_weekdays: effectiveWeekdays,
           recurrence_exceptions: effectiveExceptions,
+          notification_mode: notificationMode,
+          custom_notifications:
+            notificationMode === "custom" ? customNotifications : [],
         });
       } else {
         await onCreate({
@@ -477,6 +492,9 @@ export function EventModal({
           recurrence_pattern: effectivePattern,
           recurrence_weekdays: effectiveWeekdays,
           recurrence_exceptions: effectiveExceptions,
+          notification_mode: notificationMode,
+          custom_notifications:
+            notificationMode === "custom" ? customNotifications : [],
           sync_with_google: syncWithGoogle,
         });
       }
@@ -918,6 +936,36 @@ export function EventModal({
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
             />
           </div>
+
+          {(!supportsScopeSwitch || editScope === "series") && (
+            <ItemNotificationsField
+              mode={notificationMode}
+              rules={customNotifications}
+              supportsBeforeEnd
+              disabled={submitting}
+              defaultSummary={
+                isRoutine
+                  ? "10 min antes de terminar (com próxima) · 5 min antes de começar"
+                  : "Escada 30d · 14d · 7d · 3d · 1d · No dia (08:05) + 15m e 5m antes"
+              }
+              suggestedRules={
+                isRoutine
+                  ? [
+                      { value: 5, unit: "minutes", anchor: "before_start" },
+                      { value: 10, unit: "minutes", anchor: "before_end" },
+                    ]
+                  : [
+                      { value: 3, unit: "days", anchor: "before_start" },
+                      { value: 1, unit: "days", anchor: "before_start" },
+                      { value: 6, unit: "hours", anchor: "before_start" },
+                    ]
+              }
+              onChange={(nextMode, nextRules) => {
+                setNotificationMode(nextMode);
+                setCustomNotifications(nextRules);
+              }}
+            />
+          )}
 
           {!isEditing && (
             <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5 text-xs text-slate-300">
