@@ -40,6 +40,7 @@ import { InvoicesView } from "./components/InvoicesView";
 import { JobModal } from "./components/JobModal";
 import { JobsView } from "./components/JobsView";
 import { MilestoneModal } from "./components/MilestoneModal";
+import { NotificationCenterPopover } from "./components/NotificationCenterPopover";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { OverviewView } from "./components/OverviewView";
 import { RecurringDeleteModal } from "./components/RecurringDeleteModal";
@@ -1915,6 +1916,8 @@ export function App() {
             )}
 
             <div className="flex items-center gap-0.5">
+              <NotificationCenterPopover />
+
               <button
                 type="button"
                 onClick={handleCycleTheme}

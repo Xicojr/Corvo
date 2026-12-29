@@ -975,10 +975,46 @@ export const assistantApi = {
   },
 };
 
+export interface NotificationPreferences {
+  routine_wrapup_enabled: boolean;
+  routine_start_enabled: boolean;
+  critical_deadlines_enabled: boolean;
+  finance_and_jobs_enabled: boolean;
+  quiet_hours_enabled: boolean;
+  quiet_start_time: string;
+  quiet_end_time: string;
+  pause_routine_today: boolean;
+  pause_routine_on: string | null;
+}
+
+export interface NotificationPreferencesUpdate {
+  routine_wrapup_enabled?: boolean;
+  routine_start_enabled?: boolean;
+  critical_deadlines_enabled?: boolean;
+  finance_and_jobs_enabled?: boolean;
+  quiet_hours_enabled?: boolean;
+  quiet_start_time?: string;
+  quiet_end_time?: string;
+  pause_routine_today?: boolean;
+}
+
+export interface UpcomingNotificationPreview {
+  kind:
+    | "routine_wrapup"
+    | "routine_start"
+    | "live_prep"
+    | "deadline_escalation";
+  scheduled_for: string;
+  title: string;
+  body: string;
+  tag: string;
+}
+
 export interface NotificationStatus {
   configured: boolean;
   vapid_public_key: string | null;
   active_subscriptions_count: number;
+  preferences?: NotificationPreferences | null;
 }
 
 export interface NotificationDispatchResult {
@@ -991,6 +1027,23 @@ export interface NotificationDispatchResult {
 export const notificationsApi = {
   getStatus(): Promise<NotificationStatus> {
     return request<NotificationStatus>("/notifications/status");
+  },
+
+  getPreferences(): Promise<NotificationPreferences> {
+    return request<NotificationPreferences>("/notifications/preferences");
+  },
+
+  updatePreferences(
+    payload: NotificationPreferencesUpdate,
+  ): Promise<NotificationPreferences> {
+    return request<NotificationPreferences>("/notifications/preferences", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getPreview(): Promise<UpcomingNotificationPreview[]> {
+    return request<UpcomingNotificationPreview[]>("/notifications/preview");
   },
 
   subscribe(payload: {

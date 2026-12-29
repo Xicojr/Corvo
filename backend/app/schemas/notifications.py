@@ -1,10 +1,17 @@
-"""Pydantic schemas for PWA Web Push subscriptions and proactive dispatches."""
+"""Pydantic schemas for PWA Web Push subscriptions, preferences, and proactive dispatches."""
 
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 NotificationCategory = Literal["agenda", "finance", "jobs", "digest", "test"]
+NotificationPreviewKind = Literal[
+    "routine_wrapup",
+    "routine_start",
+    "live_prep",
+    "deadline_escalation",
+]
 
 
 class PushSubscriptionKeys(BaseModel):
@@ -34,12 +41,52 @@ class PushUnsubscribeRequest(BaseModel):
     endpoint: str = Field(min_length=16, max_length=2048)
 
 
+class NotificationPreferencesRead(BaseModel):
+    """User-configurable mobile notification strategy & anti-fatigue rules."""
+
+    routine_wrapup_enabled: bool = True
+    routine_start_enabled: bool = True
+    critical_deadlines_enabled: bool = True
+    finance_and_jobs_enabled: bool = True
+    quiet_hours_enabled: bool = True
+    quiet_start_time: str = "22:00"
+    quiet_end_time: str = "04:35"
+    pause_routine_today: bool = False
+    pause_routine_on: date | None = None
+
+
+class NotificationPreferencesUpdate(BaseModel):
+    """Partial update payload for mobile notification preferences."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    routine_wrapup_enabled: bool | None = None
+    routine_start_enabled: bool | None = None
+    critical_deadlines_enabled: bool | None = None
+    finance_and_jobs_enabled: bool | None = None
+    quiet_hours_enabled: bool | None = None
+    quiet_start_time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    quiet_end_time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    pause_routine_today: bool | None = None
+
+
+class UpcomingNotificationPreview(BaseModel):
+    """Live preview item showing the next scheduled alerts from real user data."""
+
+    kind: NotificationPreviewKind
+    scheduled_for: str
+    title: str
+    body: str
+    tag: str
+
+
 class NotificationStatusRead(BaseModel):
     """Readiness status for Web Push notifications."""
 
     configured: bool
     vapid_public_key: str | None = None
     active_subscriptions_count: int = 0
+    preferences: NotificationPreferencesRead | None = None
 
 
 class NotificationDispatchResult(BaseModel):
