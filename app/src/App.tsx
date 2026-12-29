@@ -50,6 +50,7 @@ import { SummaryCards } from "./components/SummaryCards";
 import { TaskModal } from "./components/TaskModal";
 import { TransactionList } from "./components/TransactionList";
 import { TransactionModal } from "./components/TransactionModal";
+import { WidgetView } from "./components/WidgetView";
 import { WishlistModal } from "./components/WishlistModal";
 import { WishlistView } from "./components/WishlistView";
 import {
@@ -236,6 +237,13 @@ export function App() {
     string | null
   >(null);
   const [activeTab, setActiveTab] = useState<AppTab>("overview");
+  const [widgetMode, setWidgetMode] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("mode") === "widget";
+  });
+  const [agendaInitialViewMode, setAgendaInitialViewMode] = useState<
+    "day" | "week" | "milestones" | null
+  >(null);
   const [commandOpen, setCommandOpen] = useState(false);
 
   // Overview state
@@ -615,6 +623,71 @@ export function App() {
     }
     void refreshActiveTab(activeTab);
   }, [activeTab, authChecked, authenticated, refreshActiveTab]);
+
+  // Consume PWA Home Screen Shortcuts (manifest.shortcuts) and Web Share Target (?share_url=...)
+  useEffect(() => {
+    if (!authChecked || !authenticated || typeof window === "undefined") {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (!params.toString()) {
+      return;
+    }
+    const tabParam = params.get("tab");
+    const viewParam = params.get("view");
+    const actionParam = params.get("action");
+    const modeParam = params.get("mode");
+    const sharedRaw = [
+      params.get("share_url") || "",
+      params.get("share_text") || "",
+      params.get("share_title") || "",
+    ]
+      .join(" ")
+      .trim();
+    const sharedUrlMatch = sharedRaw.match(/https?:\/\/[^\s]+/i);
+
+    if (modeParam === "widget") {
+      setWidgetMode(true);
+    }
+    if (tabParam === "agenda") {
+      setActiveTab("agenda");
+      if (viewParam === "milestones") {
+        setAgendaInitialViewMode("milestones");
+      }
+    } else if (tabParam === "finance") {
+      setActiveTab("finance");
+    } else if (tabParam === "jobs") {
+      setActiveTab("jobs");
+    } else if (tabParam === "overview") {
+      setActiveTab("overview");
+    }
+
+    if (actionParam === "new-expense") {
+      setActiveTab("finance");
+      setTxModalOpen(true);
+    } else if (actionParam === "new-task") {
+      setActiveTab("agenda");
+      setTaskModalOpen(true);
+    }
+
+    if (sharedUrlMatch) {
+      const targetUrl = sharedUrlMatch[0];
+      setWidgetMode(false);
+      setActiveTab("jobs");
+      void jobsApi
+        .importFromUrl(targetUrl)
+        .then(async () => {
+          await Promise.all([loadJobs(null, true), loadOverview(true)]);
+        })
+        .catch(() => {
+          // If auto-import fails, still open Jobs tab so user can review/add manually
+        });
+    }
+
+    // Keep clean URL (preserving ?mode=widget only when in widget mode)
+    const cleanUrl = modeParam === "widget" ? "/?mode=widget" : "/";
+    window.history.replaceState({}, "", cleanUrl);
+  }, [authChecked, authenticated, loadJobs, loadOverview]);
 
   const anyModalOpen =
     commandOpen ||
@@ -1635,6 +1708,39 @@ export function App() {
     );
   }
 
+  if (widgetMode) {
+    return (
+      <WidgetView
+        overview={overview}
+        loading={overviewLoading}
+        onRefresh={() => void loadOverview(false)}
+        onExitWidget={() => {
+          setWidgetMode(false);
+          window.history.replaceState({}, "", "/");
+        }}
+        onQuickCreateTransaction={handleCreateTransaction}
+        onToggleEventDone={handleToggleEventDone}
+        onOpenMilestone={(msId) => {
+          setWidgetMode(false);
+          setSelectedMilestoneId(msId);
+          setAgendaInitialViewMode("milestones");
+          setActiveTab("agenda");
+          window.history.replaceState({}, "", "/");
+        }}
+        onOpenJobs={() => {
+          setWidgetMode(false);
+          setActiveTab("jobs");
+          window.history.replaceState({}, "", "/");
+        }}
+        onOpenAgenda={() => {
+          setWidgetMode(false);
+          setActiveTab("agenda");
+          window.history.replaceState({}, "", "/");
+        }}
+      />
+    );
+  }
+
   const headerMonthLabel = overview
     ? formatMonthYearBR(overview.finance.month_start).slice(0, 3)
     : null;
@@ -2229,6 +2335,7 @@ export function App() {
                 events={events}
                 tasks={tasks}
                 milestones={milestones}
+                initialViewMode={agendaInitialViewMode}
                 selectedMilestoneId={selectedMilestoneId}
                 onSelectMilestone={setSelectedMilestoneId}
                 onOpenNewMilestone={() => {
