@@ -7,6 +7,8 @@ import {
 } from "../lib/offlineStore";
 import type {
   AssistantChatResponse,
+  AssistantContextDoc,
+  AssistantContextDocUpsert,
   AssistantHistoryMessage,
   AssistantStatus,
 } from "../types/assistant";
@@ -934,6 +936,32 @@ export const jobsApi = {
 export const assistantApi = {
   getStatus(): Promise<AssistantStatus> {
     return request<AssistantStatus>("/assistant/status");
+  },
+
+  listContextDocs(): Promise<AssistantContextDoc[]> {
+    return request<AssistantContextDoc[]>("/assistant/context-docs");
+  },
+
+  upsertContextDoc(
+    slug: string,
+    payload: AssistantContextDocUpsert,
+  ): Promise<AssistantContextDoc> {
+    return request<AssistantContextDoc>(
+      `/assistant/context-docs/${encodeURIComponent(slug)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  deleteContextDoc(slug: string): Promise<void> {
+    return request<void>(
+      `/assistant/context-docs/${encodeURIComponent(slug)}`,
+      {
+        method: "DELETE",
+      },
+    );
   },
 
   chat(

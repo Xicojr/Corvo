@@ -8,7 +8,7 @@ import logging
 import time
 import urllib.error
 import urllib.request
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from datetime import time as dt_time
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -20,19 +20,24 @@ import psycopg
 from app.core.config import Settings
 from app.core.errors import BusinessRuleError, DomainError
 from app.repositories import agenda as agenda_repo
+from app.repositories import assistant_context as context_repo
 from app.repositories import finance as finance_repo
 from app.repositories import investments as investments_repo
 from app.repositories import jobs as jobs_repo
 from app.schemas.agenda import (
     AgendaEventCreate,
+    AgendaEventUpdate,
+    EventOccurrenceUpsert,
     MilestoneCreate,
     MilestoneDistributeTopicsRequest,
     TaskCreate,
+    TaskUpdate,
     WeekdayKey,
 )
 from app.schemas.assistant import (
     AssistantChatRequest,
     AssistantChatResponse,
+    AssistantContextDocRead,
     AssistantToolExecution,
     MutatedModule,
 )
@@ -42,7 +47,7 @@ from app.services.activity_log import record_external_api_call
 logger = logging.getLogger(__name__)
 
 _GEMINI_TIMEOUT_SECONDS = 25.0
-_MAX_TOOL_ROUNDS = 5
+_MAX_TOOL_ROUNDS = 8
 _WEEKDAY_NAMES_PT = (
     "Segunda-feira",
     "Terça-feira",
@@ -69,27 +74,48 @@ def _month_bounds(target_date: date) -> tuple[date, date]:
     return target_date.replace(day=1), target_date.replace(day=last_day)
 
 
-def _build_system_instruction(now_local: datetime) -> str:
+def _build_system_instruction(
+    now_local: datetime,
+    context_docs: list[AssistantContextDocRead] | None = None,
+) -> str:
     weekday_pt = _WEEKDAY_NAMES_PT[now_local.weekday()]
-    return (
-        "Você é o **Corvo**, assistente pessoal inteligente do usuário.\n"
+    base = (
+        "Você é o **Corvo**, estrategista pessoal de rotina, organização e execução diária do usuário.\n"
         f"Data e hora local atual (America/Sao_Paulo): {now_local.strftime('%Y-%m-%d %H:%M')} ({weekday_pt}).\n\n"
         "Diretrizes obrigatórias:\n"
-        "1. Responda sempre em português do Brasil (pt-BR), de forma direta, objetiva, elegante e sem enrolação.\n"
-        "2. Sempre consulte as ferramentas disponíveis antes de afirmar saldos, faturas, investimentos, "
-        "compromissos, tarefas ou vagas — nunca invente números ou datas.\n"
-        "3. Distinção conceitual na Agenda do Corvo:\n"
-        "   - **Compromisso** (`create_agenda_event`): tem horário marcado de início e fim e bloqueia a grade.\n"
-        "   - **Tarefa** (`create_task`): entregável/ação pontual com prioridade (`low`, `medium`, `high`, `urgent`) "
-        "e prazo opcional (ou fila Sem Data se `due_on` omitido).\n"
-        "   - **Data-Chave / Marco** (`list_milestones`, `create_milestone`, `distribute_milestone_topics`): metas com "
-        "contador regressivo (`D-X`) como corridas, concursos ou casamentos e planos distribuídos até a data-alvo.\n"
-        "4. Em Finanças:\n"
-        "   - Valores sempre formatados em R$ (ex.: R$ 1.250,00).\n"
-        "   - Lançamentos com data futura fora do cartão de crédito ficam automaticamente como previstos (`scheduled` — "
-        "A receber / A pagar) e não entram no saldo realizado até confirmação.\n"
-        "   - Aportes/resgates em caixinhas, CDB/CDI e Poupança ficam em Investimentos (separados de despesas de consumo).\n"
-        "5. Nunca exclua dados destrutivamente sem confirmação explícita; você possui ferramentas seguras de leitura e criação."
+        "1. Responda sempre em português do Brasil (pt-BR), de forma direta, pragmática, empática e sem clichês motivacionais.\n"
+        "2. Você NÃO é apenas um cadastrador de dados: atue como um **planejador estratégico**. "
+        "Sempre cruze os arquivos do `<personal_context_files>` (ritmo biológico, estado físico/emocional atual, "
+        "o que funciona vs. o que trava o usuário, trabalho/finanças e objetivos) com a carga real da agenda (`analyze_week_load` / `get_day_overview`) "
+        "antes de propor ou reorganizar o dia ou a semana.\n"
+        "3. **REGRA ESTRITA SOBRE TREINOS FÍSICOS:** Os treinos do usuário JÁ são prescritos pelo treinador dele. "
+        "NUNCA invente planilhas de treino nem altere o conteúdo técnico prescrito pelo treinador. "
+        "Seu papel é ajudar a **organizar, encaixar nos melhores horários, proteger a janela do treino e equilibrar a carga cognitiva/descanso do dia ao redor dos treinos** "
+        "(ex.: mover tarefas pesadas ou ajustar horários quando o usuário estiver cansado ou com agenda apertada).\n"
+        "4. Se o usuário relatar como está se sentindo hoje (sono, energia, dores, ansiedade, foco) ou pedir um check-in, "
+        "use `update_personal_context_doc` em `05-estado-atual.md` para manter a memória viva atualizada e adapte o plano do dia à energia real dele.\n"
+        "5. Distinção conceitual na Agenda do Corvo:\n"
+        "   - **Compromisso** (`create_agenda_event` / `reschedule_agenda_event`): tem horário marcado de início e fim e bloqueia a grade (ideal para encaixar janelas de treino, reuniões, blocos fixos).\n"
+        "   - **Tarefa** (`create_task` / `update_or_reschedule_task`): entregável/ação pontual com prioridade (`low`, `medium`, `high`, `urgent`) e prazo opcional.\n"
+        "   - **Data-Chave / Marco** (`list_milestones`, `create_milestone`, `distribute_milestone_topics`): metas com contador regressivo (`D-X`).\n"
+        "6. Em Finanças: valores em R$ (ex.: R$ 1.250,00); lançamentos futuros fora do crédito entram como `scheduled`; aportes/caixinhas/CDI/Poupança ficam em Investimentos.\n"
+        "7. Nunca exclua dados destrutivamente sem confirmação explícita."
+    )
+
+    active_docs = [d for d in (context_docs or []) if d.is_active and d.content.strip()]
+    if not active_docs:
+        return base
+
+    docs_blocks = "\n\n".join(
+        f'### Arquivo: `{d.slug}` — {d.title}\n{d.content.strip()}'
+        for d in active_docs
+    )
+    return (
+        f"{base}\n\n"
+        "<personal_context_files>\n"
+        "Abaixo estão os arquivos pessoais fixos e de estado atual do usuário. Use-os ativamente como base para todo conselho e planejamento:\n\n"
+        f"{docs_blocks}\n"
+        "</personal_context_files>"
     )
 
 
@@ -317,6 +343,99 @@ def _tool_declarations() -> list[dict[str, Any]]:
                 "required": ["milestone_id", "titles"],
             },
         },
+        {
+            "name": "analyze_week_load",
+            "description": (
+                "Diagnostica a carga detalhada dos próximos dias (compromissos, horas ocupadas por dia, "
+                "tarefas agendadas com IDs, tarefas atrasadas, fila sem data e datas-chave) para planejar, "
+                "equilibrar a semana e encontrar as melhores janelas para encaixar treinos e blocos de foco."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "start_date": {
+                        "type": "STRING",
+                        "description": "Data inicial YYYY-MM-DD (padrão: hoje).",
+                    },
+                    "days": {
+                        "type": "INTEGER",
+                        "description": "Quantidade de dias para analisar (1 a 14, padrão 7).",
+                    },
+                },
+            },
+        },
+        {
+            "name": "update_or_reschedule_task",
+            "description": (
+                "Reagenda (muda due_on/due_time), altera prioridade, renomeia ou conclui uma Tarefa existente "
+                "para equilibrar o dia ou a semana do usuário."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "task_id": {"type": "STRING", "description": "UUID da tarefa (obtido em analyze_week_load, get_day_overview ou list_agenda_items)."},
+                    "due_on": {"type": "STRING", "description": "Nova data YYYY-MM-DD (ou 'none' para remover data)."},
+                    "due_time": {"type": "STRING", "description": "Novo horário HH:MM opcional."},
+                    "priority": {"type": "STRING", "description": "'low', 'medium', 'high' ou 'urgent'."},
+                    "status": {"type": "STRING", "description": "'pending', 'done' ou 'not_done'."},
+                    "title": {"type": "STRING", "description": "Novo título opcional."},
+                    "notes": {"type": "STRING", "description": "Novas notas opcionais."},
+                },
+                "required": ["task_id"],
+            },
+        },
+        {
+            "name": "reschedule_agenda_event",
+            "description": (
+                "Move um Compromisso ou bloco de treino existente para nova data e/ou horário (início e fim). "
+                "Para rotinas recorrentes, informe occurrence_date para ajustar apenas aquele dia específico."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "event_id": {"type": "STRING", "description": "UUID do compromisso."},
+                    "date": {"type": "STRING", "description": "Nova data YYYY-MM-DD."},
+                    "start_time": {"type": "STRING", "description": "Novo horário inicial HH:MM."},
+                    "end_time": {"type": "STRING", "description": "Novo horário final HH:MM."},
+                    "occurrence_date": {
+                        "type": "STRING",
+                        "description": "Se o compromisso for uma rotina recorrente, data YYYY-MM-DD da ocorrência sendo ajustada.",
+                    },
+                    "title": {"type": "STRING", "description": "Novo título opcional."},
+                },
+                "required": ["event_id", "date", "start_time", "end_time"],
+            },
+        },
+        {
+            "name": "update_personal_context_doc",
+            "description": (
+                "Atualiza ou acrescenta informações em um arquivo pessoal (.md) do Cofre de Contexto do usuário "
+                "(ex.: registrar como o usuário está física/emocionalmente hoje em '05-estado-atual.md' ou "
+                "salvar um novo aprendizado em '02-funciona-vs-armadilhas.md')."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "slug": {
+                        "type": "STRING",
+                        "description": (
+                            "Arquivo alvo: '05-estado-atual.md', '01-quem-sou-e-ritmo.md', "
+                            "'02-funciona-vs-armadilhas.md', '03-trabalho-e-financas.md', "
+                            "'04-objetivos-e-planos.md' ou outro slug .md."
+                        ),
+                    },
+                    "content": {
+                        "type": "STRING",
+                        "description": "Conteúdo em Markdown claro e conciso.",
+                    },
+                    "mode": {
+                        "type": "STRING",
+                        "description": "'replace' (substitui o documento — ideal p/ 05-estado-atual.md) ou 'append' (acrescenta ao final).",
+                    },
+                },
+                "required": ["slug", "content"],
+            },
+        },
     ]
 
 
@@ -364,6 +483,7 @@ def _execute_tool(
                 "reference_date": target.isoformat(),
                 "today_events": [
                     {
+                        "id": str(e.id),
                         "title": e.title,
                         "starts_at": e.starts_at.astimezone(tz).strftime("%H:%M"),
                         "ends_at": e.ends_at.astimezone(tz).strftime("%H:%M"),
@@ -374,6 +494,7 @@ def _execute_tool(
                 ],
                 "pending_tasks": [
                     {
+                        "id": str(t.id),
                         "title": t.title,
                         "due_on": t.due_on.isoformat() if t.due_on else None,
                         "priority": t.priority,
@@ -571,6 +692,7 @@ def _execute_tool(
             {
                 "events": [
                     {
+                        "id": str(e.id),
                         "title": e.title,
                         "date": e.starts_at.astimezone(tz).strftime("%Y-%m-%d"),
                         "starts_at": e.starts_at.astimezone(tz).strftime("%H:%M"),
@@ -582,6 +704,7 @@ def _execute_tool(
                 ],
                 "tasks": [
                     {
+                        "id": str(t.id),
                         "title": t.title,
                         "due_on": t.due_on.isoformat() if t.due_on else None,
                         "priority": t.priority,
@@ -768,6 +891,202 @@ def _execute_tool(
             f"{len(created_tasks)} tópico(s) distribuído(s) no plano da data-chave",
         )
 
+    if tool_name == "analyze_week_load":
+        start_d = _parse_iso_date(args.get("start_date"), today)
+        span = max(1, min(int(args.get("days") or 7), 14))
+        end_d = start_d + timedelta(days=span - 1)
+        all_tasks = agenda_repo.list_tasks(conn, status="pending", limit=150)
+        milestones = agenda_repo.list_milestones(conn, status="active", reference_date=today)
+
+        days_breakdown: list[dict[str, Any]] = []
+        for offset in range(span):
+            day_d = start_d + timedelta(days=offset)
+            day_sec = agenda_repo.get_agenda_dashboard_section(
+                conn,
+                reference_date=day_d,
+                timezone_name=tz_name,
+                google_calendar_enabled=settings.google_calendar_enabled,
+            )
+            scheduled_evts = [
+                e for e in day_sec.today_events if e.status not in ("cancelled", "not_done")
+            ]
+            total_minutes = 0
+            evts_out: list[dict[str, Any]] = []
+            for e in scheduled_evts:
+                st_local = e.starts_at.astimezone(tz)
+                et_local = e.ends_at.astimezone(tz)
+                if not e.all_day:
+                    total_minutes += max(0, int((et_local - st_local).total_seconds() // 60))
+                evts_out.append(
+                    {
+                        "id": str(e.id),
+                        "title": e.title,
+                        "starts_at": st_local.strftime("%H:%M"),
+                        "ends_at": et_local.strftime("%H:%M"),
+                        "is_routine": e.is_routine,
+                    }
+                )
+            day_tasks = [
+                {
+                    "id": str(t.id),
+                    "title": t.title,
+                    "priority": t.priority,
+                    "is_routine": t.is_routine,
+                }
+                for t in day_sec.pending_tasks
+                if t.due_on == day_d
+            ]
+            days_breakdown.append(
+                {
+                    "date": day_d.isoformat(),
+                    "weekday": _WEEKDAY_NAMES_PT[day_d.weekday()],
+                    "committed_hours": round(total_minutes / 60.0, 1),
+                    "events_count": len(evts_out),
+                    "tasks_count": len(day_tasks),
+                    "events": evts_out,
+                    "tasks": day_tasks,
+                }
+            )
+
+        overdue = [
+            {
+                "id": str(t.id),
+                "title": t.title,
+                "due_on": t.due_on.isoformat(),
+                "priority": t.priority,
+            }
+            for t in all_tasks
+            if not t.is_routine and t.due_on is not None and t.due_on < today
+        ][:20]
+        unscheduled = [
+            {"id": str(t.id), "title": t.title, "priority": t.priority}
+            for t in all_tasks
+            if not t.is_routine and t.due_on is None
+        ][:15]
+
+        return (
+            {
+                "range": f"{start_d.isoformat()} a {end_d.isoformat()}",
+                "days": days_breakdown,
+                "overdue_tasks": overdue,
+                "unscheduled_tasks": unscheduled,
+                "active_milestones": [
+                    {
+                        "id": str(m.id),
+                        "title": m.title,
+                        "target_date": m.target_date.isoformat(),
+                        "days_remaining": m.days_remaining,
+                        "progress_percent": m.progress_percent,
+                    }
+                    for m in milestones
+                ],
+            },
+            f"Carga de {span} dia(s) analisada ({start_d.strftime('%d/%m')} a {end_d.strftime('%d/%m')})",
+        )
+
+    if tool_name == "update_or_reschedule_task":
+        try:
+            task_uuid = UUID(str(args.get("task_id") or "").strip())
+        except ValueError as exc:
+            raise BusinessRuleError("Informe um task_id (UUID) válido.") from exc
+
+        update_kwargs: dict[str, Any] = {}
+        if "due_on" in args and args["due_on"] is not None:
+            raw_due = str(args["due_on"]).strip().lower()
+            update_kwargs["due_on"] = None if raw_due in ("none", "null", "") else _parse_iso_date(raw_due, today)
+        if args.get("due_time"):
+            update_kwargs["due_time"] = _parse_hhmm(str(args["due_time"]))
+        if "priority" in args and str(args["priority"]).strip().lower() in _VALID_PRIORITIES:
+            update_kwargs["priority"] = str(args["priority"]).strip().lower()
+        if "status" in args and str(args["status"]).strip().lower() in {"pending", "done", "not_done"}:
+            update_kwargs["status"] = str(args["status"]).strip().lower()
+        if args.get("title"):
+            update_kwargs["title"] = str(args["title"]).strip()
+        if "notes" in args and args["notes"] is not None:
+            update_kwargs["notes"] = str(args["notes"]).strip() or None
+
+        updated_t = agenda_repo.update_task(conn, task_uuid, TaskUpdate(**update_kwargs))
+        mutated_modules.add("agenda")
+        due_str = updated_t.due_on.strftime("%d/%m") if updated_t.due_on else "Sem data"
+        return (
+            {
+                "id": str(updated_t.id),
+                "title": updated_t.title,
+                "due_on": updated_t.due_on.isoformat() if updated_t.due_on else None,
+                "priority": updated_t.priority,
+                "status": updated_t.status,
+            },
+            f"Tarefa reorganizada: {updated_t.title} → {due_str}",
+        )
+
+    if tool_name == "reschedule_agenda_event":
+        try:
+            evt_uuid = UUID(str(args.get("event_id") or "").strip())
+        except ValueError as exc:
+            raise BusinessRuleError("Informe um event_id (UUID) válido.") from exc
+
+        target_d = _parse_iso_date(args.get("date"), today)
+        st = _parse_hhmm(str(args.get("start_time") or "09:00"))
+        et = _parse_hhmm(str(args.get("end_time") or "10:00"))
+        starts_dt = datetime.combine(target_d, st, tzinfo=tz)
+        ends_dt = datetime.combine(target_d, et, tzinfo=tz)
+        existing_evt = agenda_repo.get_event(conn, evt_uuid)
+
+        if existing_evt.recurrence_pattern != "none":
+            occ_d = _parse_iso_date(args.get("occurrence_date"), target_d)
+            updated_e = agenda_repo.upsert_event_occurrence(
+                conn,
+                parent_event_id=evt_uuid,
+                occurrence_date=occ_d,
+                payload=EventOccurrenceUpsert(
+                    title=str(args["title"]).strip() if args.get("title") else None,
+                    starts_at=starts_dt,
+                    ends_at=ends_dt,
+                ),
+                timezone_name=tz_name,
+            )
+        else:
+            evt_kwargs: dict[str, Any] = {
+                "starts_at": starts_dt,
+                "ends_at": ends_dt,
+            }
+            if args.get("title"):
+                evt_kwargs["title"] = str(args["title"]).strip()
+            updated_e = agenda_repo.update_event(
+                conn, evt_uuid, AgendaEventUpdate(**evt_kwargs)
+            )
+        mutated_modules.add("agenda")
+        return (
+            {
+                "id": str(updated_e.id),
+                "title": updated_e.title,
+                "date": target_d.isoformat(),
+                "start_time": st.strftime("%H:%M"),
+                "end_time": et.strftime("%H:%M"),
+            },
+            f"Horário ajustado: {updated_e.title} ({target_d.strftime('%d/%m')} {st.strftime('%H:%M')})",
+        )
+
+    if tool_name == "update_personal_context_doc":
+        raw_slug = str(args.get("slug") or "05-estado-atual.md").strip()
+        content = str(args.get("content") or "").strip()
+        mode_val = "append" if str(args.get("mode") or "").lower() == "append" else "replace"
+        saved_doc = context_repo.update_context_doc_from_agent(
+            conn,
+            raw_slug=raw_slug,
+            content=content,
+            mode=mode_val,
+        )
+        mutated_modules.add("context")
+        return (
+            {
+                "slug": saved_doc.slug,
+                "title": saved_doc.title,
+                "updated_at": saved_doc.updated_at.isoformat(),
+            },
+            f"Contexto atualizado: {saved_doc.slug}",
+        )
+
     return ({"error": f"Ferramenta desconhecida: {tool_name}"}, f"Ferramenta {tool_name} ignorada")
 
 
@@ -875,7 +1194,8 @@ def run_assistant_chat(
 
     actions_executed: list[AssistantToolExecution] = []
     mutated_modules: set[MutatedModule] = set()
-    system_instruction = _build_system_instruction(now_local)
+    context_docs = context_repo.list_context_docs(conn, active_only=True)
+    system_instruction = _build_system_instruction(now_local, context_docs)
     tools_spec = [{"functionDeclarations": _tool_declarations()}]
 
     for _round in range(_MAX_TOOL_ROUNDS):
@@ -884,8 +1204,8 @@ def run_assistant_chat(
             "contents": contents,
             "tools": tools_spec,
             "generationConfig": {
-                "temperature": 0.25,
-                "maxOutputTokens": 1200,
+                "temperature": 0.3,
+                "maxOutputTokens": 1800,
             },
         }
         raw_resp = call_gemini_generate_content(

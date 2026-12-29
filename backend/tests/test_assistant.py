@@ -145,3 +145,136 @@ def test_assistant_tool_calling_creates_transaction_and_queries_overview(
     # Confirm transaction was persisted inside the DB session
     tx_list = test_client.get("/finance/transactions", params={"limit": 10}).json()
     assert any(tx["description"] == unique_desc for tx in tx_list)
+
+
+def test_assistant_personal_context_vault_and_strategist_tools(
+    client: tuple[TestClient, psycopg.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    test_client, _conn = client
+
+    # 1. Auto-seeds the 5 guided Markdown personal context documents
+    docs_resp = test_client.get("/assistant/context-docs")
+    assert docs_resp.status_code == 200
+    docs = docs_resp.json()
+    slugs = {d["slug"] for d in docs}
+    assert "05-estado-atual.md" in slugs
+    assert "01-quem-sou-e-ritmo.md" in slugs
+    assert "02-funciona-vs-armadilhas.md" in slugs
+
+    # 2. Upsert a personal context document via REST API
+    put_resp = test_client.put(
+        "/assistant/context-docs/05-estado-atual.md",
+        json={
+            "title": "Estado Atual (Físico & Emocional)",
+            "content": "# Hoje\n- Energia 6/10, treino de tiro prescrito pelo treinador às 18h30.",
+            "is_active": True,
+            "sort_order": 1,
+        },
+    )
+    assert put_resp.status_code == 200
+    assert "Energia 6/10" in put_resp.json()["content"]
+
+    # 3. Create a task that the strategist will reschedule
+    tsk = test_client.post(
+        "/agenda/tasks",
+        json={"title": "Revisar arquitetura", "due_on": "2026-12-29", "priority": "medium"},
+    ).json()
+
+    captured_system_prompts: list[str] = []
+    round_num = 0
+
+    def fake_strategist_gemini(
+        *,
+        api_key: str,
+        model: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        nonlocal round_num
+        round_num += 1
+        sys_text = payload["systemInstruction"]["parts"][0]["text"]
+        captured_system_prompts.append(sys_text)
+
+        if round_num == 1:
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "role": "model",
+                            "parts": [
+                                {
+                                    "functionCall": {
+                                        "name": "analyze_week_load",
+                                        "args": {"days": 3},
+                                    }
+                                },
+                                {
+                                    "functionCall": {
+                                        "name": "update_or_reschedule_task",
+                                        "args": {
+                                            "task_id": tsk["id"],
+                                            "due_on": "2026-12-30",
+                                            "priority": "high",
+                                        },
+                                    }
+                                },
+                                {
+                                    "functionCall": {
+                                        "name": "update_personal_context_doc",
+                                        "args": {
+                                            "slug": "05-estado-atual.md",
+                                            "content": "- Ajuste feito p/ proteger o treino das 18h30.",
+                                            "mode": "append",
+                                        },
+                                    }
+                                },
+                            ],
+                        }
+                    }
+                ],
+                "usageMetadata": {"totalTokenCount": 420},
+            }
+
+        return {
+            "candidates": [
+                {
+                    "content": {
+                        "role": "model",
+                        "parts": [
+                            {
+                                "text": "Protegi sua janela do treino das 18h30 prescrito pelo seu treinador e movi a revisão para amanhã."
+                            }
+                        ],
+                    }
+                }
+            ],
+            "usageMetadata": {"totalTokenCount": 480},
+        }
+
+    monkeypatch.setattr(
+        "app.services.assistant.call_gemini_generate_content",
+        fake_strategist_gemini,
+    )
+
+    chat_resp = test_client.post(
+        "/assistant/chat",
+        json={"message": "Organize meu dia protegendo o treino das 18h30."},
+    )
+    assert chat_resp.status_code == 200
+    chat_body = chat_resp.json()
+    assert "18h30" in chat_body["reply"]
+    assert set(chat_body["mutated_modules"]) == {"agenda", "context"}
+
+    # Verify personal context + trainer rule were injected in system prompt
+    assert "<personal_context_files>" in captured_system_prompts[0]
+    assert "Energia 6/10" in captured_system_prompts[0]
+    assert "prescritos pelo treinador" in captured_system_prompts[0]
+
+    # Verify task due_on was rescheduled and context doc was appended
+    updated_task = test_client.get(f"/agenda/tasks/{tsk['id']}").json()
+    assert updated_task["due_on"] == "2026-12-30"
+    assert updated_task["priority"] == "high"
+
+    docs_after = test_client.get("/assistant/context-docs").json()
+    estado_doc = next(d for d in docs_after if d["slug"] == "05-estado-atual.md")
+    assert "Ajuste feito p/ proteger o treino" in estado_doc["content"]
