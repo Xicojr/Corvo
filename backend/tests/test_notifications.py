@@ -17,7 +17,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import get_db
 from app.main import app
 from app.repositories import agenda as agenda_repo
-from app.schemas.agenda import AgendaEventCreate, TaskCreate
+from app.schemas.agenda import AgendaEventCreate, CustomNotificationRule, TaskCreate
 from app.services.notifications import collect_due_alerts, dispatch_due_notifications
 
 
@@ -276,3 +276,71 @@ def test_critical_deadline_escalation_and_unsubscribed_dedupe_safety(
         a.dedupe_key == f"critical_task_d0_pm:{reg_task.id}:{d0_pm.date().isoformat()}"
         for a in d0_alerts
     )
+
+
+def test_per_item_custom_notifications_and_quiet_hours_anticipation(
+    client: tuple[TestClient, psycopg.Connection, Settings],
+) -> None:
+    _test_client, conn, test_settings = client
+    tz = ZoneInfo("America/Sao_Paulo")
+
+    # 1. Specific unique event at 08:00 with custom alerts: 3 days, 1 day, and 6 hours before
+    #    6 hours before 08:00 = 02:00 AM (inside 22:00-04:35 quiet hours) -> must anticipate to 21:45 previous evening!
+    event_day = datetime(2029, 9, 10, 8, 0, tzinfo=tz)
+    custom_evt = agenda_repo.create_event(
+        conn,
+        AgendaEventCreate(
+            title="Prova Especial Customizada",
+            starts_at=event_day,
+            ends_at=event_day + timedelta(hours=3),
+            is_routine=False,
+            notification_mode="custom",
+            custom_notifications=[
+                CustomNotificationRule(value=3, unit="days", anchor="before_start"),
+                CustomNotificationRule(value=1, unit="days", anchor="before_start"),
+                CustomNotificationRule(value=6, unit="hours", anchor="before_start"),
+            ],
+        ),
+    )
+
+    # D-3 at 08:10 -> custom 3-day alert fires
+    d3_alerts = collect_due_alerts(
+        conn,
+        test_settings,
+        now_local=(event_day - timedelta(days=3)).replace(hour=8, minute=10),
+    )
+    assert any(
+        f"event_custom:{custom_evt.id}:2029-09-10:before_start:3days" == a.dedupe_key
+        for a in d3_alerts
+    )
+
+    # Evening before (09/09) at 21:46 -> 6h-before alert anticipated from 02:00 AM to 21:45!
+    anticipated_alerts = collect_due_alerts(
+        conn,
+        test_settings,
+        now_local=(event_day - timedelta(days=1)).replace(hour=21, minute=46),
+    )
+    anticipated = next(
+        a
+        for a in anticipated_alerts
+        if a.dedupe_key == f"event_custom:{custom_evt.id}:2029-09-10:before_start:6hours"
+    )
+    assert "Antecipado antes do silêncio noturno" in anticipated.body
+
+    # 2. Muted event emits zero alerts
+    muted_evt = agenda_repo.create_event(
+        conn,
+        AgendaEventCreate(
+            title="Bloco Silenciado",
+            starts_at=event_day.replace(hour=14, minute=0),
+            ends_at=event_day.replace(hour=15, minute=0),
+            is_routine=True,
+            notification_mode="muted",
+        ),
+    )
+    muted_check = collect_due_alerts(
+        conn,
+        test_settings,
+        now_local=event_day.replace(hour=13, minute=56),
+    )
+    assert not any(str(muted_evt.id) in a.dedupe_key for a in muted_check)

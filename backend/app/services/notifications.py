@@ -20,7 +20,7 @@ from app.core.errors import BusinessRuleError
 from app.repositories import agenda as agenda_repo
 from app.repositories import finance as finance_repo
 from app.repositories import jobs as jobs_repo
-from app.schemas.agenda import AgendaEventRead
+from app.schemas.agenda import AgendaEventRead, CustomNotificationRule
 from app.schemas.notifications import (
     NotificationCategory,
     NotificationDispatchResult,
@@ -415,6 +415,112 @@ def _is_in_quiet_hours(local_time: dt_time, prefs: NotificationPreferencesRead) 
     return local_time >= start_t or local_time < end_t
 
 
+def _adjust_for_quiet_hours(
+    fire_at: datetime,
+    prefs: NotificationPreferencesRead,
+    tz: ZoneInfo,
+) -> datetime:
+    """If a custom hour/minute alert lands inside quiet hours, anticipate it 15m before quiet_start_time."""
+    local_dt = fire_at.astimezone(tz)
+    local_t = local_dt.timetz().replace(tzinfo=None)
+    if not _is_in_quiet_hours(local_t, prefs):
+        return local_dt
+    start_t = _parse_hhmm(prefs.quiet_start_time)
+    end_t = _parse_hhmm(prefs.quiet_end_time)
+    if start_t > end_t and local_t < end_t:
+        anchor_day = local_dt.date() - timedelta(days=1)
+    else:
+        anchor_day = local_dt.date()
+    return datetime.combine(anchor_day, start_t, tzinfo=tz) - timedelta(minutes=15)
+
+
+def _format_rule_offset_pt(rule: CustomNotificationRule) -> str:
+    if rule.unit == "weeks":
+        return f"{rule.value} semana(s)"
+    if rule.unit == "days":
+        return f"{rule.value} dia(s)"
+    if rule.unit == "hours":
+        return f"{rule.value}h"
+    return f"{rule.value} min"
+
+
+def _evaluate_custom_rules_for_target(
+    *,
+    entity_prefix: str,
+    entity_id: Any,
+    title: str,
+    target_start: datetime,
+    target_end: datetime | None,
+    rules: list[CustomNotificationRule],
+    now: datetime,
+    prefs: NotificationPreferencesRead,
+    tz: ZoneInfo,
+    tag: str,
+    wrapup_body_fn: Any | None = None,
+) -> list[ProactiveAlert]:
+    """Evaluate per-item custom notification rules (minutes, hours, days, weeks) with quiet-hour anticipation."""
+    today = now.date()
+    is_morning_ready = (now.hour, now.minute) >= (8, 5)
+    emitted: list[ProactiveAlert] = []
+    start_local = target_start.astimezone(tz)
+    end_local = target_end.astimezone(tz) if target_end is not None else start_local
+
+    for rule in rules:
+        rule_key = f"{entity_prefix}_custom:{entity_id}:{start_local.date().isoformat()}:{rule.anchor}:{rule.value}{rule.unit}"
+        offset_label = _format_rule_offset_pt(rule)
+
+        if rule.unit in ("days", "weeks"):
+            offset_days = rule.value * (7 if rule.unit == "weeks" else 1)
+            fire_date = start_local.date() - timedelta(days=offset_days)
+            if today == fire_date and is_morning_ready:
+                emitted.append(
+                    ProactiveAlert(
+                        dedupe_key=rule_key,
+                        category="agenda",
+                        title=f"Em {offset_label}: {title}",
+                        body=f"Lembrete personalizado · {start_local.strftime('%d/%m/%Y às %H:%M')}.",
+                        url="/",
+                        tag=tag,
+                        renotify=True,
+                    )
+                )
+            continue
+
+        base_dt = end_local if rule.anchor == "before_end" else start_local
+        delta = (
+            timedelta(hours=rule.value)
+            if rule.unit == "hours"
+            else timedelta(minutes=rule.value)
+        )
+        raw_fire_at = base_dt - delta
+        effective_fire_at = _adjust_for_quiet_hours(raw_fire_at, prefs, tz)
+        if effective_fire_at <= now <= effective_fire_at + timedelta(minutes=5):
+            anticipated = effective_fire_at != raw_fire_at
+            if rule.anchor == "before_end" and wrapup_body_fn is not None:
+                alert_title = f"Reta final ({offset_label}): {title}"
+                alert_body = wrapup_body_fn()
+            else:
+                alert_title = f"Em {offset_label} ({start_local.strftime('%H:%M')}): {title}"
+                alert_body = (
+                    f"Antecipado antes do silêncio noturno · marcado para {start_local.strftime('%d/%m às %H:%M')}."
+                    if anticipated
+                    else f"Lembrete personalizado para {start_local.strftime('%d/%m às %H:%M')}."
+                )
+            emitted.append(
+                ProactiveAlert(
+                    dedupe_key=rule_key,
+                    category="agenda",
+                    title=alert_title,
+                    body=alert_body,
+                    url="/",
+                    tag=tag,
+                    renotify=True,
+                )
+            )
+
+    return emitted
+
+
 def _is_fixed_live_event(evt: AgendaEventRead) -> bool:
     if not evt.is_routine:
         return True
@@ -518,6 +624,8 @@ def collect_due_alerts(
     #    Uses single replacement tag `corvo-routine-live` so lock-screen cards never stack up.
     if not prefs.pause_routine_today:
         for idx, evt in enumerate(scheduled_today):
+            if evt.notification_mode == "muted":
+                continue
             evt_start = evt.starts_at.astimezone(tz)
             evt_end = evt.ends_at.astimezone(tz)
             duration_min = int((evt_end - evt_start).total_seconds() // 60)
@@ -537,6 +645,24 @@ def collect_due_alerts(
                 ),
                 None,
             )
+
+            if evt.notification_mode == "custom":
+                alerts.extend(
+                    _evaluate_custom_rules_for_target(
+                        entity_prefix="event",
+                        entity_id=evt.id,
+                        title=evt.title,
+                        target_start=evt_start,
+                        target_end=evt_end,
+                        rules=evt.custom_notifications,
+                        now=now,
+                        prefs=prefs,
+                        tz=tz,
+                        tag="corvo-routine-live" if evt.is_routine else f"corvo-event-{evt.id}",
+                        wrapup_body_fn=lambda e=evt, n=next_evt: _build_wrapup_body(e, n, tz),
+                    )
+                )
+                continue
 
             # 1A. Wrap-up alert: 10 min before current block ends (only for blocks >= 30 min)
             if prefs.routine_wrapup_enabled and duration_min >= 30:
@@ -605,6 +731,24 @@ def collect_due_alerts(
         # 2A. Milestones / Datas-Chave (Provas, Certificações, Casamento)
         if is_morning_ready:
             for ms in active_milestones:
+                if ms.notification_mode == "muted":
+                    continue
+                if ms.notification_mode == "custom":
+                    alerts.extend(
+                        _evaluate_custom_rules_for_target(
+                            entity_prefix="milestone",
+                            entity_id=ms.id,
+                            title=ms.title,
+                            target_start=datetime.combine(ms.target_date, dt_time(9, 0), tzinfo=tz),
+                            target_end=None,
+                            rules=ms.custom_notifications,
+                            now=now,
+                            prefs=prefs,
+                            tz=tz,
+                            tag=f"corvo-milestone-{ms.id}",
+                        )
+                    )
+                    continue
                 bucket = _resolve_deadline_bucket(ms.days_remaining)
                 if bucket is None:
                     continue
@@ -637,8 +781,27 @@ def collect_due_alerts(
                 limit=100,
             )
             for uevt in unique_events:
+                if uevt.notification_mode == "muted":
+                    continue
                 evt_local_start = uevt.starts_at.astimezone(tz)
                 evt_date = evt_local_start.date()
+                if uevt.notification_mode == "custom":
+                    # Multi-day custom rules (and quiet-hour anticipated hours for tomorrow)
+                    alerts.extend(
+                        _evaluate_custom_rules_for_target(
+                            entity_prefix="event",
+                            entity_id=uevt.id,
+                            title=uevt.title,
+                            target_start=evt_local_start,
+                            target_end=uevt.ends_at.astimezone(tz),
+                            rules=uevt.custom_notifications,
+                            now=now,
+                            prefs=prefs,
+                            tz=tz,
+                            tag=f"corvo-event-{uevt.id}",
+                        )
+                    )
+                    continue
                 if (
                     uevt.milestone_id is not None
                     and milestone_dates_by_id.get(uevt.milestone_id) == evt_date
@@ -665,17 +828,48 @@ def collect_due_alerts(
                     )
                 )
 
-        # 2C. High / Urgent One-Off Tasks (Inscrições de Concursos, Isenção, GRUs, Certidão)
+        # 2B-extra. Anticipated quiet-hour custom alerts for tomorrow's unique events (e.g. 6h before 08:00 -> 21:45 tonight!)
+        tomorrow_unique_events = agenda_repo.list_events(
+            conn,
+            status="scheduled",
+            is_routine=False,
+            start_date=today + timedelta(days=1),
+            end_date=today + timedelta(days=1),
+            timezone_name=settings.default_timezone,
+            limit=50,
+        )
+        for uevt in tomorrow_unique_events:
+            if uevt.notification_mode != "custom":
+                continue
+            alerts.extend(
+                _evaluate_custom_rules_for_target(
+                    entity_prefix="event",
+                    entity_id=uevt.id,
+                    title=uevt.title,
+                    target_start=uevt.starts_at.astimezone(tz),
+                    target_end=uevt.ends_at.astimezone(tz),
+                    rules=[
+                        r for r in uevt.custom_notifications if r.unit in ("hours", "minutes")
+                    ],
+                    now=now,
+                    prefs=prefs,
+                    tz=tz,
+                    tag=f"corvo-event-{uevt.id}",
+                )
+            )
+
+        # 2C. High / Urgent One-Off Tasks & Tasks with Custom Notifications
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(
                 """
-                select id, title, due_on, priority
+                select id, title, due_on, due_time, priority, notification_mode, custom_notifications
                 from public.tasks
                 where status = 'pending'
                   and is_routine = false
                   and parent_task_id is null
                   and due_on is not null
-                  and priority in ('urgent', 'high')
+                  and notification_mode != 'muted'
+                  and (priority in ('urgent', 'high') or notification_mode = 'custom')
                   and due_on <= %s
                 order by due_on asc
                 """,
@@ -687,7 +881,36 @@ def collect_due_alerts(
             task_id = task["id"]
             task_title = str(task["title"])
             due_on: date = task["due_on"]
+            due_time_val: dt_time | None = task["due_time"]
             priority = str(task["priority"])
+            notif_mode = str(task["notification_mode"] or "default")
+
+            if notif_mode == "custom":
+                raw_rules = task["custom_notifications"] or []
+                parsed_rules = [
+                    CustomNotificationRule.model_validate(r) for r in raw_rules
+                ]
+                target_dt = datetime.combine(
+                    due_on,
+                    due_time_val or dt_time(9, 0),
+                    tzinfo=tz,
+                )
+                alerts.extend(
+                    _evaluate_custom_rules_for_target(
+                        entity_prefix="task",
+                        entity_id=task_id,
+                        title=task_title,
+                        target_start=target_dt,
+                        target_end=None,
+                        rules=parsed_rules,
+                        now=now,
+                        prefs=prefs,
+                        tz=tz,
+                        tag=f"corvo-task-{task_id}",
+                    )
+                )
+                continue
+
             days_rem = (due_on - today).days
             prio_label = "Urgente" if priority == "urgent" else "Alta prioridade"
 

@@ -53,6 +53,8 @@ _EVENT_UPDATABLE_FIELDS = (
     "recurrence_exceptions",
     "recurrence_until",
     "milestone_id",
+    "notification_mode",
+    "custom_notifications",
     "google_calendar_id",
     "sync_status",
 )
@@ -70,6 +72,8 @@ _TASK_UPDATABLE_FIELDS = (
     "recurrence_exceptions",
     "recurrence_until",
     "milestone_id",
+    "notification_mode",
+    "custom_notifications",
     "google_calendar_id",
     "sync_status",
 )
@@ -93,6 +97,8 @@ _EVENT_COLUMNS = """
     recurrence_exceptions,
     recurrence_until,
     milestone_id,
+    notification_mode,
+    custom_notifications,
     google_calendar_id,
     google_event_id,
     google_etag,
@@ -121,6 +127,8 @@ _TASK_COLUMNS = """
     recurrence_exceptions,
     recurrence_until,
     milestone_id,
+    notification_mode,
+    custom_notifications,
     google_calendar_id,
     google_event_id,
     sync_status,
@@ -128,6 +136,15 @@ _TASK_COLUMNS = """
     created_at,
     updated_at
 """
+
+
+def _serialize_custom_notifications(rules: list[Any] | None) -> list[dict[str, Any]]:
+    if not rules:
+        return []
+    return [
+        r.model_dump(mode="json") if hasattr(r, "model_dump") else dict(r)
+        for r in rules
+    ]
 
 
 def _weekday_key(target_date: date) -> WeekdayKey:
@@ -220,6 +237,8 @@ def create_event(conn: psycopg.Connection, payload: AgendaEventCreate) -> Agenda
             recurrence_exceptions,
             recurrence_until,
             milestone_id,
+            notification_mode,
+            custom_notifications,
             google_calendar_id,
             sync_status
         )
@@ -238,6 +257,8 @@ def create_event(conn: psycopg.Connection, payload: AgendaEventCreate) -> Agenda
             %(recurrence_exceptions)s,
             %(recurrence_until)s,
             %(milestone_id)s,
+            %(notification_mode)s,
+            %(custom_notifications)s,
             %(google_calendar_id)s,
             %(sync_status)s
         )
@@ -263,6 +284,10 @@ def create_event(conn: psycopg.Connection, payload: AgendaEventCreate) -> Agenda
                 ),
                 "recurrence_until": payload.recurrence_until,
                 "milestone_id": payload.milestone_id,
+                "notification_mode": payload.notification_mode,
+                "custom_notifications": Jsonb(
+                    _serialize_custom_notifications(payload.custom_notifications)
+                ),
                 "google_calendar_id": calendar_id,
                 "sync_status": sync_status,
             },
@@ -404,6 +429,11 @@ def update_event(
     elif final_pattern == "none" and existing.recurrence_exceptions:
         assignments.append(sql.SQL("recurrence_exceptions = %(recurrence_exceptions)s"))
         params["recurrence_exceptions"] = Jsonb({})
+
+    if "custom_notifications" in params:
+        params["custom_notifications"] = Jsonb(
+            _serialize_custom_notifications(params["custom_notifications"])
+        )
 
     # Mark previously synced events as pending_sync when core fields change.
     if (
@@ -665,6 +695,8 @@ def create_task(conn: psycopg.Connection, payload: TaskCreate) -> TaskRead:
             recurrence_exceptions,
             recurrence_until,
             milestone_id,
+            notification_mode,
+            custom_notifications,
             google_calendar_id,
             sync_status
         )
@@ -681,6 +713,8 @@ def create_task(conn: psycopg.Connection, payload: TaskCreate) -> TaskRead:
             %(recurrence_exceptions)s,
             %(recurrence_until)s,
             %(milestone_id)s,
+            %(notification_mode)s,
+            %(custom_notifications)s,
             %(google_calendar_id)s,
             %(sync_status)s
         )
@@ -704,6 +738,10 @@ def create_task(conn: psycopg.Connection, payload: TaskCreate) -> TaskRead:
                 ),
                 "recurrence_until": payload.recurrence_until,
                 "milestone_id": payload.milestone_id,
+                "notification_mode": payload.notification_mode,
+                "custom_notifications": Jsonb(
+                    _serialize_custom_notifications(payload.custom_notifications)
+                ),
                 "google_calendar_id": calendar_id,
                 "sync_status": sync_status,
             },
@@ -839,6 +877,11 @@ def update_task(
     elif final_pattern == "none" and existing.recurrence_exceptions:
         assignments.append(sql.SQL("recurrence_exceptions = %(recurrence_exceptions)s"))
         params["recurrence_exceptions"] = Jsonb({})
+
+    if "custom_notifications" in params:
+        params["custom_notifications"] = Jsonb(
+            _serialize_custom_notifications(params["custom_notifications"])
+        )
 
     if "status" in params:
         if params["status"] == "done":
@@ -1313,6 +1356,8 @@ _MILESTONE_UPDATABLE_FIELDS = (
     "status",
     "pinned_on_today",
     "notes",
+    "notification_mode",
+    "custom_notifications",
 )
 
 _MILESTONE_COLUMNS = """
@@ -1323,6 +1368,8 @@ _MILESTONE_COLUMNS = """
     status,
     pinned_on_today,
     notes,
+    notification_mode,
+    custom_notifications,
     created_at,
     updated_at
 """
@@ -1398,6 +1445,8 @@ def _build_milestone_summary(
         status=row["status"],
         pinned_on_today=bool(row["pinned_on_today"]),
         notes=row["notes"],
+        notification_mode=row.get("notification_mode", "default"),
+        custom_notifications=row.get("custom_notifications") or [],
         days_remaining=(target_dt - reference_date).days,
         total_items=total_items,
         completed_items=completed_items,
@@ -1421,14 +1470,21 @@ def create_milestone(
         cur.execute(
             f"""
             INSERT INTO public.agenda_milestones (
-                title, target_date, kind, pinned_on_today, notes
+                title, target_date, kind, pinned_on_today, notes,
+                notification_mode, custom_notifications
             )
             VALUES (
-                %(title)s, %(target_date)s, %(kind)s, %(pinned_on_today)s, %(notes)s
+                %(title)s, %(target_date)s, %(kind)s, %(pinned_on_today)s, %(notes)s,
+                %(notification_mode)s, %(custom_notifications)s
             )
             RETURNING {_MILESTONE_COLUMNS}
             """,
-            payload.model_dump(),
+            {
+                **payload.model_dump(),
+                "custom_notifications": Jsonb(
+                    _serialize_custom_notifications(payload.custom_notifications)
+                ),
+            },
         )
         row = cur.fetchone()
     assert row is not None
@@ -1581,6 +1637,11 @@ def update_milestone(
     assignments, params = build_update_parts(payload, _MILESTONE_UPDATABLE_FIELDS)
     if not assignments:
         return MilestoneSummaryRead(**detail.model_dump(exclude={"tasks", "events"}))
+
+    if "custom_notifications" in params:
+        params["custom_notifications"] = Jsonb(
+            _serialize_custom_notifications(params["custom_notifications"])
+        )
 
     params["id"] = milestone_id
     query = (

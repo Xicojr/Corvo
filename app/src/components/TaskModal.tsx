@@ -8,7 +8,10 @@ import {
   WEEKDAY_KEYS,
   WEEKDAY_SHORT_LABELS,
 } from "../lib/formatters";
+import { ItemNotificationsField } from "./ItemNotificationsField";
 import type {
+  CustomNotificationRule,
+  NotificationMode,
   RecurrencePattern,
   Task,
   TaskCreate,
@@ -78,6 +81,11 @@ export function TaskModal({
   const [recurrenceExceptions, setRecurrenceExceptions] = useState<
     Partial<Record<WeekdayKey, TaskRecurrenceException>>
   >({});
+  const [notificationMode, setNotificationMode] =
+    useState<NotificationMode>("default");
+  const [customNotifications, setCustomNotifications] = useState<
+    CustomNotificationRule[]
+  >([]);
   const [syncWithGoogle, setSyncWithGoogle] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +106,8 @@ export function TaskModal({
       setRecurrencePattern(task.recurrence_pattern);
       setRecurrenceWeekdays(task.recurrence_weekdays || []);
       setRecurrenceExceptions(task.recurrence_exceptions || {});
+      setNotificationMode(task.notification_mode || "default");
+      setCustomNotifications(task.custom_notifications || []);
       setSyncWithGoogle(task.sync_status !== "local_only");
     } else {
       setTitle(initialDraft?.title || "");
@@ -116,6 +126,8 @@ export function TaskModal({
       setRecurrencePattern("none");
       setRecurrenceWeekdays([]);
       setRecurrenceExceptions({});
+      setNotificationMode("default");
+      setCustomNotifications([]);
       setSyncWithGoogle(false);
     }
   }, [defaultDate, initialDraft, open, task]);
@@ -277,6 +289,9 @@ export function TaskModal({
           recurrence_pattern: effectivePattern,
           recurrence_weekdays: effectiveWeekdays,
           recurrence_exceptions: effectiveExceptions,
+          notification_mode: notificationMode,
+          custom_notifications:
+            notificationMode === "custom" ? customNotifications : [],
         });
       } else {
         await onCreate({
@@ -289,6 +304,9 @@ export function TaskModal({
           recurrence_pattern: effectivePattern,
           recurrence_weekdays: effectiveWeekdays,
           recurrence_exceptions: effectiveExceptions,
+          notification_mode: notificationMode,
+          custom_notifications:
+            notificationMode === "custom" ? customNotifications : [],
           sync_with_google: syncWithGoogle,
         });
       }
@@ -657,6 +675,29 @@ export function TaskModal({
                 Marcar para sincronizar com Google Calendar (próxima etapa)
               </span>
             </label>
+          )}
+
+          {dueOn && (
+            <ItemNotificationsField
+              mode={notificationMode}
+              rules={customNotifications}
+              disabled={submitting}
+              defaultSummary={
+                priority === "urgent" || priority === "high"
+                  ? "Escada 30d · 14d · 7d · 3d · 1d · No dia (08:05 e 14:30 se pendente)"
+                  : "Apenas no resumo matinal (sem alerta individual)"
+              }
+              suggestedRules={[
+                { value: 14, unit: "days", anchor: "before_start" },
+                { value: 7, unit: "days", anchor: "before_start" },
+                { value: 3, unit: "days", anchor: "before_start" },
+                { value: 1, unit: "days", anchor: "before_start" },
+              ]}
+              onChange={(nextMode, nextRules) => {
+                setNotificationMode(nextMode);
+                setCustomNotifications(nextRules);
+              }}
+            />
           )}
 
           {isEditing && task && !task.parent_task_id && onConvertToEvent && (

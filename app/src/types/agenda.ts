@@ -30,6 +30,15 @@ export type TaskPriority = "low" | "medium" | "high" | "urgent";
 export type TaskStatus = "pending" | "done" | "not_done";
 export type MilestoneKind = "training" | "study" | "project";
 export type MilestoneStatus = "active" | "completed" | "archived";
+export type NotificationMode = "default" | "custom" | "muted";
+export type NotificationOffsetUnit = "minutes" | "hours" | "days" | "weeks";
+export type NotificationAnchor = "before_start" | "before_end";
+
+export interface CustomNotificationRule {
+  value: number;
+  unit: NotificationOffsetUnit;
+  anchor: NotificationAnchor;
+}
 
 export const MILESTONE_KIND_META: Record<
   MilestoneKind,
@@ -63,6 +72,8 @@ export interface MilestoneSummary {
   status: MilestoneStatus;
   pinned_on_today: boolean;
   notes: string | null;
+  notification_mode?: NotificationMode;
+  custom_notifications?: CustomNotificationRule[];
   days_remaining: number;
   total_items: number;
   completed_items: number;
@@ -84,6 +95,8 @@ export interface MilestoneCreate {
   kind?: MilestoneKind;
   pinned_on_today?: boolean;
   notes?: string | null;
+  notification_mode?: NotificationMode;
+  custom_notifications?: CustomNotificationRule[];
 }
 
 export interface MilestoneUpdate {
@@ -93,6 +106,8 @@ export interface MilestoneUpdate {
   status?: MilestoneStatus;
   pinned_on_today?: boolean;
   notes?: string | null;
+  notification_mode?: NotificationMode;
+  custom_notifications?: CustomNotificationRule[];
 }
 
 export interface MilestoneDistributeTopicsPayload {
@@ -121,6 +136,8 @@ export interface AgendaEvent {
   recurrence_exceptions: Partial<Record<WeekdayKey, EventRecurrenceException>>;
   recurrence_until?: string | null;
   milestone_id?: string | null;
+  notification_mode?: NotificationMode;
+  custom_notifications?: CustomNotificationRule[];
   google_calendar_id: string | null;
   google_event_id: string | null;
   google_etag: string | null;
@@ -145,6 +162,8 @@ export interface AgendaEventCreate {
   recurrence_exceptions?: Partial<Record<WeekdayKey, EventRecurrenceException>>;
   recurrence_until?: string | null;
   milestone_id?: string | null;
+  notification_mode?: NotificationMode;
+  custom_notifications?: CustomNotificationRule[];
   google_calendar_id?: string | null;
   sync_with_google?: boolean;
 }
@@ -163,6 +182,8 @@ export interface AgendaEventUpdate {
   recurrence_exceptions?: Partial<Record<WeekdayKey, EventRecurrenceException>>;
   recurrence_until?: string | null;
   milestone_id?: string | null;
+  notification_mode?: NotificationMode;
+  custom_notifications?: CustomNotificationRule[];
 }
 
 export interface EventOccurrenceUpsert {
@@ -205,6 +226,8 @@ export interface Task {
   recurrence_exceptions: Partial<Record<WeekdayKey, TaskRecurrenceException>>;
   recurrence_until?: string | null;
   milestone_id?: string | null;
+  notification_mode?: NotificationMode;
+  custom_notifications?: CustomNotificationRule[];
   google_calendar_id: string | null;
   google_event_id: string | null;
   sync_status: GoogleSyncStatus;
@@ -226,6 +249,8 @@ export interface TaskCreate {
   recurrence_exceptions?: Partial<Record<WeekdayKey, TaskRecurrenceException>>;
   recurrence_until?: string | null;
   milestone_id?: string | null;
+  notification_mode?: NotificationMode;
+  custom_notifications?: CustomNotificationRule[];
   google_calendar_id?: string | null;
   sync_with_google?: boolean;
 }
@@ -243,6 +268,8 @@ export interface TaskUpdate {
   recurrence_exceptions?: Partial<Record<WeekdayKey, TaskRecurrenceException>>;
   recurrence_until?: string | null;
   milestone_id?: string | null;
+  notification_mode?: NotificationMode;
+  custom_notifications?: CustomNotificationRule[];
 }
 
 export interface GoogleCalendarStatus {
