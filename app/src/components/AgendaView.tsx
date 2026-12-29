@@ -62,6 +62,7 @@ interface AgendaViewProps {
   events: AgendaEvent[];
   tasks: Task[];
   milestones: MilestoneSummary[];
+  initialViewMode?: "day" | "week" | "milestones" | null;
   selectedMilestoneId: string | null;
   onSelectMilestone: (id: string | null) => void;
   onOpenNewMilestone: () => void;
@@ -148,6 +149,7 @@ export function AgendaView({
   events,
   tasks,
   milestones,
+  initialViewMode,
   selectedMilestoneId,
   onSelectMilestone,
   onOpenNewMilestone,
@@ -208,18 +210,20 @@ export function AgendaView({
     occurrenceDate: string;
   } | null>(null);
   const [viewMode, setViewMode] = useState<"day" | "week" | "milestones">(() =>
-    selectedMilestoneId
-      ? "milestones"
-      : typeof window !== "undefined" && window.innerWidth < 640
-        ? "day"
-        : "week",
+    initialViewMode
+      ? initialViewMode
+      : selectedMilestoneId
+        ? "milestones"
+        : typeof window !== "undefined" && window.innerWidth < 640
+          ? "day"
+          : "week",
   );
 
   useEffect(() => {
-    if (selectedMilestoneId) {
+    if (selectedMilestoneId || initialViewMode === "milestones") {
       setViewMode("milestones");
     }
-  }, [selectedMilestoneId]);
+  }, [initialViewMode, selectedMilestoneId]);
   const [selectedDay, setSelectedDay] = useState<string>(
     () => highlightedDate || today,
   );

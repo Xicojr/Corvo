@@ -13,6 +13,10 @@ export default defineConfig({
         "favicon.svg",
         "apple-touch-icon.png",
         "pwa-maskable-512x512.png",
+        "shortcuts/shortcut-expense.png",
+        "shortcuts/shortcut-agenda.png",
+        "shortcuts/shortcut-milestones.png",
+        "shortcuts/shortcut-jobs.png",
       ],
       manifest: {
         name: "Corvo — Mesa de Comando Pessoal",
@@ -46,6 +50,69 @@ export default defineConfig({
             purpose: "maskable",
           },
         ],
+        shortcuts: [
+          {
+            name: "Lançar Gasto Rápido",
+            short_name: "+ Gasto",
+            description: "Registrar uma despesa ou receita imediatamente",
+            url: "/?action=new-expense",
+            icons: [
+              {
+                src: "/shortcuts/shortcut-expense.png",
+                sizes: "96x96",
+                type: "image/png",
+              },
+            ],
+          },
+          {
+            name: "Agenda de Hoje",
+            short_name: "Agenda",
+            description: "Abrir compromissos e tarefas do dia",
+            url: "/?tab=agenda",
+            icons: [
+              {
+                src: "/shortcuts/shortcut-agenda.png",
+                sizes: "96x96",
+                type: "image/png",
+              },
+            ],
+          },
+          {
+            name: "Datas-Chave (Marcos)",
+            short_name: "Marcos",
+            description: "Ver contagens regressivas e planos de preparação",
+            url: "/?tab=agenda&view=milestones",
+            icons: [
+              {
+                src: "/shortcuts/shortcut-milestones.png",
+                sizes: "96x96",
+                type: "image/png",
+              },
+            ],
+          },
+          {
+            name: "Pipeline de Vagas",
+            short_name: "Vagas",
+            description: "Acompanhar candidaturas e follow-ups",
+            url: "/?tab=jobs",
+            icons: [
+              {
+                src: "/shortcuts/shortcut-jobs.png",
+                sizes: "96x96",
+                type: "image/png",
+              },
+            ],
+          },
+        ],
+        share_target: {
+          action: "/",
+          method: "GET",
+          params: {
+            title: "share_title",
+            text: "share_text",
+            url: "share_url",
+          },
+        },
       },
       workbox: {
         cleanupOutdatedCaches: true,
