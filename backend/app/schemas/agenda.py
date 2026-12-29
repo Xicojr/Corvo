@@ -16,6 +16,8 @@ RecurrencePattern = Literal["none", "daily", "weekdays", "weekly", "custom_weekl
 WeekdayKey = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 TaskPriority = Literal["low", "medium", "high", "urgent"]
 TaskStatus = Literal["pending", "done", "not_done"]
+MilestoneKind = Literal["training", "study", "project"]
+MilestoneStatus = Literal["active", "completed", "archived"]
 
 WEEKDAY_ORDER: tuple[WeekdayKey, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _WEEKDAY_RANK: dict[str, int] = {day: idx for idx, day in enumerate(WEEKDAY_ORDER)}
@@ -126,6 +128,8 @@ class AgendaEventCreate(BaseModel):
     recurrence_pattern: RecurrencePattern = "none"
     recurrence_weekdays: list[WeekdayKey] = Field(default_factory=list)
     recurrence_exceptions: dict[WeekdayKey, EventRecurrenceException] = Field(default_factory=dict)
+    recurrence_until: date | None = None
+    milestone_id: UUID | None = None
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_with_google: bool = False
 
@@ -170,6 +174,8 @@ class AgendaEventUpdate(BaseModel):
     recurrence_pattern: RecurrencePattern | None = None
     recurrence_weekdays: list[WeekdayKey] | None = None
     recurrence_exceptions: dict[WeekdayKey, EventRecurrenceException] | None = None
+    recurrence_until: date | None = None
+    milestone_id: UUID | None = None
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_status: GoogleSyncStatus | None = None
 
@@ -260,6 +266,8 @@ class AgendaEventRead(BaseModel):
     recurrence_pattern: RecurrencePattern
     recurrence_weekdays: list[WeekdayKey] = Field(default_factory=list)
     recurrence_exceptions: dict[WeekdayKey, EventRecurrenceException] = Field(default_factory=dict)
+    recurrence_until: date | None = None
+    milestone_id: UUID | None = None
     google_calendar_id: str | None
     google_event_id: str | None
     google_etag: str | None
@@ -335,6 +343,8 @@ class TaskCreate(BaseModel):
     recurrence_pattern: RecurrencePattern = "none"
     recurrence_weekdays: list[WeekdayKey] = Field(default_factory=list)
     recurrence_exceptions: dict[WeekdayKey, TaskRecurrenceException] = Field(default_factory=dict)
+    recurrence_until: date | None = None
+    milestone_id: UUID | None = None
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_with_google: bool = False
 
@@ -376,6 +386,8 @@ class TaskUpdate(BaseModel):
     recurrence_pattern: RecurrencePattern | None = None
     recurrence_weekdays: list[WeekdayKey] | None = None
     recurrence_exceptions: dict[WeekdayKey, TaskRecurrenceException] | None = None
+    recurrence_until: date | None = None
+    milestone_id: UUID | None = None
     google_calendar_id: str | None = Field(default=None, max_length=255)
     sync_status: GoogleSyncStatus | None = None
 
@@ -459,6 +471,8 @@ class TaskRead(BaseModel):
     recurrence_pattern: RecurrencePattern
     recurrence_weekdays: list[WeekdayKey] = Field(default_factory=list)
     recurrence_exceptions: dict[WeekdayKey, TaskRecurrenceException] = Field(default_factory=dict)
+    recurrence_until: date | None = None
+    milestone_id: UUID | None = None
     google_calendar_id: str | None
     google_event_id: str | None
     sync_status: GoogleSyncStatus
@@ -475,3 +489,134 @@ class GoogleCalendarStatus(BaseModel):
     pending_events_count: int
     pending_tasks_count: int
     synced_events_count: int
+
+
+class MilestoneCreate(BaseModel):
+    """Payload to create a key date / milestone with a countdown and preparation plan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=160)
+    target_date: date
+    kind: MilestoneKind = "project"
+    pinned_on_today: bool = True
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        return normalize_required_text(value, "Título da data-chave")
+
+    @field_validator("notes")
+    @classmethod
+    def validate_notes(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
+
+class MilestoneUpdate(BaseModel):
+    """Payload for partial updates to a key date / milestone."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    target_date: date | None = None
+    kind: MilestoneKind | None = None
+    status: MilestoneStatus | None = None
+    pinned_on_today: bool | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("Título da data-chave não pode ser nulo.")
+        return normalize_required_text(value, "Título da data-chave")
+
+    @field_validator("target_date")
+    @classmethod
+    def validate_target_date(cls, value: date | None) -> date | None:
+        if value is None:
+            raise ValueError("Data-alvo não pode ser nula.")
+        return value
+
+    @field_validator("kind")
+    @classmethod
+    def validate_kind(cls, value: MilestoneKind | None) -> MilestoneKind | None:
+        if value is None:
+            raise ValueError("Tipo do marco não pode ser nulo.")
+        return value
+
+    @field_validator("status")
+    @classmethod
+    def validate_status(cls, value: MilestoneStatus | None) -> MilestoneStatus | None:
+        if value is None:
+            raise ValueError("Status do marco não pode ser nulo.")
+        return value
+
+    @field_validator("pinned_on_today")
+    @classmethod
+    def validate_pinned(cls, value: bool | None) -> bool | None:
+        if value is None:
+            raise ValueError("Destaque no Hoje não pode ser nulo.")
+        return value
+
+    @field_validator("notes")
+    @classmethod
+    def validate_notes(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
+
+class MilestoneDistributeTopicsRequest(BaseModel):
+    """Payload to distribute a list of study/training topics across weekdays up to target_date."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    titles: list[str] = Field(min_length=1, max_length=120)
+    start_date: date | None = None
+    weekdays: list[WeekdayKey] = Field(
+        default_factory=lambda: ["mon", "tue", "wed", "thu", "fri"]
+    )
+    priority: TaskPriority = "medium"
+
+    @field_validator("titles")
+    @classmethod
+    def validate_titles(cls, values: list[str]) -> list[str]:
+        cleaned = [v.strip() for v in values if v and v.strip()]
+        if not cleaned:
+            raise ValueError("Informe ao menos um tópico para distribuir no plano.")
+        return [v[:200] for v in cleaned]
+
+    @field_validator("weekdays")
+    @classmethod
+    def validate_weekdays(cls, values: list[WeekdayKey]) -> list[WeekdayKey]:
+        normalized = normalize_weekdays(values)
+        if not normalized:
+            raise ValueError("Selecione ao menos um dia da semana.")
+        return normalized
+
+
+class MilestoneSummaryRead(BaseModel):
+    """Serialized key date / milestone with countdown and aggregated plan progress."""
+
+    id: UUID
+    title: str
+    target_date: date
+    kind: MilestoneKind
+    status: MilestoneStatus
+    pinned_on_today: bool
+    notes: str | None
+    days_remaining: int
+    total_items: int = 0
+    completed_items: int = 0
+    progress_percent: int = 0
+    next_item_title: str | None = None
+    next_item_date: date | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class MilestoneDetailRead(MilestoneSummaryRead):
+    """Full key date view including all linked tasks and events."""
+
+    tasks: list[TaskRead] = Field(default_factory=list)
+    events: list[AgendaEventRead] = Field(default_factory=list)

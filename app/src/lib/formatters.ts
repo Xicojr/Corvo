@@ -238,8 +238,12 @@ export function doesItemOccurOnDate(
   pattern: RecurrencePattern,
   targetIsoDate: string,
   recurrenceWeekdays: WeekdayKey[] = [],
+  recurrenceUntil?: string | null,
 ): boolean {
   if (targetIsoDate < anchorIsoDate) {
+    return false;
+  }
+  if (recurrenceUntil && targetIsoDate > recurrenceUntil) {
     return false;
   }
   if (pattern === "none") {

@@ -256,6 +256,34 @@ def collect_due_alerts(
                 )
             )
 
+    # 1b. Key Dates / Milestones countdown alerts (D-30, D-14, D-7, D-3, D-1, D-0)
+    active_milestones = agenda_repo.list_milestones(
+        conn, status="active", reference_date=today
+    )
+    for ms in active_milestones:
+        if ms.days_remaining in (30, 14, 7, 3, 1, 0):
+            when_msg = (
+                "É hoje!"
+                if ms.days_remaining == 0
+                else "É amanhã!"
+                if ms.days_remaining == 1
+                else f"Faltam {ms.days_remaining} dias"
+            )
+            progress_hint = (
+                f" · Progresso do plano: {ms.progress_percent}%."
+                if ms.total_items > 0
+                else "."
+            )
+            alerts.append(
+                ProactiveAlert(
+                    dedupe_key=f"milestone_countdown:{ms.id}:d{ms.days_remaining}",
+                    category="agenda",
+                    title=f"Data-chave: {ms.title}",
+                    body=f"{when_msg} ({ms.target_date.strftime('%d/%m')}){progress_hint}",
+                    url="/",
+                )
+            )
+
     # 2. Credit card invoices due within 3 days (unpaid)
     invoices = finance_repo.get_card_invoices_overview(conn, reference_date=today)
     for inv in invoices.invoices:

@@ -18,6 +18,12 @@ import type {
   EventOccurrenceUpsert,
   EventStatus,
   GoogleCalendarStatus,
+  MilestoneCreate,
+  MilestoneDetail,
+  MilestoneDistributeTopicsPayload,
+  MilestoneStatus,
+  MilestoneSummary,
+  MilestoneUpdate,
   Task,
   TaskCreate,
   TaskOccurrenceUpsert,
@@ -724,6 +730,62 @@ export const agendaApi = {
 
   getGoogleCalendarStatus(): Promise<GoogleCalendarStatus> {
     return request<GoogleCalendarStatus>("/agenda/google-calendar/status");
+  },
+
+  listMilestones(filters?: {
+    status?: MilestoneStatus | null;
+    pinned_only?: boolean;
+  }): Promise<MilestoneSummary[]> {
+    const query = buildQuery({
+      status: filters?.status,
+      pinned_only: filters?.pinned_only ? "true" : null,
+    });
+    return request<MilestoneSummary[]>(`/agenda/milestones${query}`);
+  },
+
+  getMilestoneDetail(id: string): Promise<MilestoneDetail> {
+    return request<MilestoneDetail>(
+      `/agenda/milestones/${encodeURIComponent(id)}`,
+    );
+  },
+
+  createMilestone(payload: MilestoneCreate): Promise<MilestoneSummary> {
+    return request<MilestoneSummary>("/agenda/milestones", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateMilestone(
+    id: string,
+    payload: MilestoneUpdate,
+  ): Promise<MilestoneSummary> {
+    return request<MilestoneSummary>(
+      `/agenda/milestones/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  deleteMilestone(id: string): Promise<void> {
+    return request<void>(`/agenda/milestones/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  distributeMilestoneTopics(
+    id: string,
+    payload: MilestoneDistributeTopicsPayload,
+  ): Promise<Task[]> {
+    return request<Task[]>(
+      `/agenda/milestones/${encodeURIComponent(id)}/distribute-topics`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
   },
 };
 

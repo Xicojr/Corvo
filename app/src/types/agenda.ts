@@ -28,6 +28,79 @@ export interface TaskRecurrenceException {
 
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
 export type TaskStatus = "pending" | "done" | "not_done";
+export type MilestoneKind = "training" | "study" | "project";
+export type MilestoneStatus = "active" | "completed" | "archived";
+
+export const MILESTONE_KIND_META: Record<
+  MilestoneKind,
+  { label: string; shortLabel: string; badgeClass: string; barColor: string }
+> = {
+  training: {
+    label: "Corrida / Treino",
+    shortLabel: "Treino",
+    badgeClass: "border-amber-500/35 bg-amber-500/12 text-amber-400",
+    barColor: "#EE9B1B",
+  },
+  study: {
+    label: "Concurso / Estudo",
+    shortLabel: "Estudo",
+    badgeClass: "border-sky-500/35 bg-sky-500/12 text-sky-400",
+    barColor: "#38BDF8",
+  },
+  project: {
+    label: "Grande Evento / Projeto",
+    shortLabel: "Projeto",
+    badgeClass: "border-emerald-500/35 bg-emerald-500/12 text-emerald-400",
+    barColor: "#34D399",
+  },
+};
+
+export interface MilestoneSummary {
+  id: string;
+  title: string;
+  target_date: string;
+  kind: MilestoneKind;
+  status: MilestoneStatus;
+  pinned_on_today: boolean;
+  notes: string | null;
+  days_remaining: number;
+  total_items: number;
+  completed_items: number;
+  progress_percent: number;
+  next_item_title: string | null;
+  next_item_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MilestoneDetail extends MilestoneSummary {
+  tasks: Task[];
+  events: AgendaEvent[];
+}
+
+export interface MilestoneCreate {
+  title: string;
+  target_date: string;
+  kind?: MilestoneKind;
+  pinned_on_today?: boolean;
+  notes?: string | null;
+}
+
+export interface MilestoneUpdate {
+  title?: string;
+  target_date?: string;
+  kind?: MilestoneKind;
+  status?: MilestoneStatus;
+  pinned_on_today?: boolean;
+  notes?: string | null;
+}
+
+export interface MilestoneDistributeTopicsPayload {
+  titles: string[];
+  start_date?: string | null;
+  weekdays?: WeekdayKey[];
+  priority?: TaskPriority;
+}
 
 export interface AgendaEvent {
   id: string;
@@ -46,6 +119,8 @@ export interface AgendaEvent {
   recurrence_pattern: RecurrencePattern;
   recurrence_weekdays: WeekdayKey[];
   recurrence_exceptions: Partial<Record<WeekdayKey, EventRecurrenceException>>;
+  recurrence_until?: string | null;
+  milestone_id?: string | null;
   google_calendar_id: string | null;
   google_event_id: string | null;
   google_etag: string | null;
@@ -68,6 +143,8 @@ export interface AgendaEventCreate {
   recurrence_pattern?: RecurrencePattern;
   recurrence_weekdays?: WeekdayKey[];
   recurrence_exceptions?: Partial<Record<WeekdayKey, EventRecurrenceException>>;
+  recurrence_until?: string | null;
+  milestone_id?: string | null;
   google_calendar_id?: string | null;
   sync_with_google?: boolean;
 }
@@ -84,6 +161,8 @@ export interface AgendaEventUpdate {
   recurrence_pattern?: RecurrencePattern;
   recurrence_weekdays?: WeekdayKey[];
   recurrence_exceptions?: Partial<Record<WeekdayKey, EventRecurrenceException>>;
+  recurrence_until?: string | null;
+  milestone_id?: string | null;
 }
 
 export interface EventOccurrenceUpsert {
@@ -124,6 +203,8 @@ export interface Task {
   recurrence_pattern: RecurrencePattern;
   recurrence_weekdays: WeekdayKey[];
   recurrence_exceptions: Partial<Record<WeekdayKey, TaskRecurrenceException>>;
+  recurrence_until?: string | null;
+  milestone_id?: string | null;
   google_calendar_id: string | null;
   google_event_id: string | null;
   sync_status: GoogleSyncStatus;
@@ -143,6 +224,8 @@ export interface TaskCreate {
   recurrence_pattern?: RecurrencePattern;
   recurrence_weekdays?: WeekdayKey[];
   recurrence_exceptions?: Partial<Record<WeekdayKey, TaskRecurrenceException>>;
+  recurrence_until?: string | null;
+  milestone_id?: string | null;
   google_calendar_id?: string | null;
   sync_with_google?: boolean;
 }
@@ -158,6 +241,8 @@ export interface TaskUpdate {
   recurrence_pattern?: RecurrencePattern;
   recurrence_weekdays?: WeekdayKey[];
   recurrence_exceptions?: Partial<Record<WeekdayKey, TaskRecurrenceException>>;
+  recurrence_until?: string | null;
+  milestone_id?: string | null;
 }
 
 export interface GoogleCalendarStatus {
@@ -185,6 +270,7 @@ export interface DashboardOverview {
     pending_tasks_count: number;
     overdue_tasks_count: number;
     stale_unscheduled_tasks_count: number;
+    milestones?: MilestoneSummary[];
     google_calendar: GoogleCalendarStatus;
   };
   jobs?: {

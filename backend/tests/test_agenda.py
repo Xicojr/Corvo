@@ -545,3 +545,84 @@ def test_not_done_status_hides_from_overview_but_keeps_in_agenda(
     not_done_task_ids = {t["id"] for t in agenda_tasks}
     assert task["id"] in not_done_task_ids
     assert rec_occ.json()["id"] in not_done_task_ids
+
+
+def test_agenda_milestones_plans_and_recurrence_until(client: TestClient) -> None:
+    """Verify key dates (milestones), topic distribution, recurrence_until, and Today integration."""
+    # 1. Create a milestone (Concurso Público) 20 days ahead of 2027-01-01
+    created = client.post(
+        "/agenda/milestones",
+        params={"reference_date": "2027-01-01"},
+        json={
+            "title": "Concurso Analista Teste",
+            "target_date": "2027-01-21",
+            "kind": "study",
+            "pinned_on_today": True,
+            "notes": "Foco em Direito e RLM",
+        },
+    )
+    assert created.status_code == 201
+    ms = created.json()
+    assert ms["days_remaining"] == 20
+    assert ms["total_items"] == 0
+    assert ms["progress_percent"] == 0
+
+    # 2. Distribute 3 study topics on Mon/Wed/Fri starting 2027-01-04 (Monday)
+    dist = client.post(
+        f"/agenda/milestones/{ms['id']}/distribute-topics",
+        params={"reference_date": "2027-01-01"},
+        json={
+            "titles": ["Constitucional", "Administrativo", "RLM"],
+            "start_date": "2027-01-04",
+            "weekdays": ["mon", "wed", "fri"],
+            "priority": "high",
+        },
+    )
+    assert dist.status_code == 201
+    topics = dist.json()
+    assert len(topics) == 3
+    assert [t["due_on"] for t in topics] == ["2027-01-04", "2027-01-06", "2027-01-08"]
+    assert all(t["milestone_id"] == ms["id"] for t in topics)
+
+    # 3. Create a recurring training task with recurrence_until = 2027-01-10
+    routine = client.post(
+        "/agenda/tasks",
+        json={
+            "title": "Simulado Diário",
+            "due_on": "2027-01-04",
+            "is_routine": True,
+            "recurrence_pattern": "daily",
+            "recurrence_until": "2027-01-10",
+            "milestone_id": ms["id"],
+        },
+    )
+    assert routine.status_code == 201
+    routine_id = routine.json()["id"]
+
+    # 4. Complete first topic -> progress updates automatically
+    done_resp = client.patch(f"/agenda/tasks/{topics[0]['id']}", json={"status": "done"})
+    assert done_resp.status_code == 200
+
+    detail = client.get(
+        f"/agenda/milestones/{ms['id']}",
+        params={"reference_date": "2027-01-05"},
+    ).json()
+    assert detail["days_remaining"] == 16
+    assert detail["total_items"] == 4
+    assert detail["completed_items"] == 1
+    assert detail["progress_percent"] == 25
+    assert len(detail["tasks"]) == 4
+
+    # 5. Dashboard on 2027-01-06 includes pinned milestone and recurring task
+    dash_active = client.get("/dashboard/overview", params={"reference_date": "2027-01-06"}).json()
+    ms_ids = [m["id"] for m in dash_active["agenda"]["milestones"]]
+    assert ms["id"] in ms_ids
+    assert routine_id in [t["id"] for t in dash_active["agenda"]["pending_tasks"]]
+
+    # 6. Dashboard AFTER recurrence_until (2027-01-12) does NOT show the ended routine
+    dash_after = client.get("/dashboard/overview", params={"reference_date": "2027-01-12"}).json()
+    assert routine_id not in [t["id"] for t in dash_after["agenda"]["pending_tasks"]]
+
+    # 7. Cleanup milestone (DELETE returns 204)
+    assert client.delete(f"/agenda/milestones/{ms['id']}").status_code == 204
+    assert client.get(f"/agenda/milestones/{ms['id']}").status_code == 404

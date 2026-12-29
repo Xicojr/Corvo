@@ -2,9 +2,14 @@
 
 from datetime import date
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from app.schemas.agenda import AgendaEventRead, GoogleCalendarStatus, TaskRead
+from app.schemas.agenda import (
+    AgendaEventRead,
+    GoogleCalendarStatus,
+    MilestoneSummaryRead,
+    TaskRead,
+)
 from app.schemas.finance import FinancialSummary, TransactionRead
 from app.schemas.jobs import JobApplicationRead, JobFunnelSummary
 
@@ -29,6 +34,7 @@ class AgendaDashboardSection(BaseModel):
     pending_tasks_count: int
     overdue_tasks_count: int
     stale_unscheduled_tasks_count: int = 0
+    milestones: list[MilestoneSummaryRead] = Field(default_factory=list)
     google_calendar: GoogleCalendarStatus
 
 
