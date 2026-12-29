@@ -39,6 +39,7 @@ import { InvestmentsView } from "./components/InvestmentsView";
 import { InvoicesView } from "./components/InvoicesView";
 import { JobModal } from "./components/JobModal";
 import { JobsView } from "./components/JobsView";
+import { MilestoneModal } from "./components/MilestoneModal";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { OverviewView } from "./components/OverviewView";
 import { RecurringDeleteModal } from "./components/RecurringDeleteModal";
@@ -88,6 +89,9 @@ import type {
   DashboardOverview,
   EventOccurrenceUpsert,
   GoogleCalendarStatus,
+  MilestoneCreate,
+  MilestoneSummary,
+  MilestoneUpdate,
   Task,
   TaskCreate,
   TaskPriority,
@@ -294,6 +298,13 @@ export function App() {
   // Agenda Kanban state
   const [events, setEvents] = useState<AgendaEvent[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [milestones, setMilestones] = useState<MilestoneSummary[]>([]);
+  const [selectedMilestoneId, setSelectedMilestoneId] = useState<string | null>(
+    null,
+  );
+  const [milestoneModalOpen, setMilestoneModalOpen] = useState(false);
+  const [editingMilestone, setEditingMilestone] =
+    useState<MilestoneSummary | null>(null);
   const [googleStatus, setGoogleStatus] = useState<GoogleCalendarStatus | null>(
     null,
   );
@@ -482,7 +493,7 @@ export function App() {
       }
       const rangeStart = addDaysIsoDate(weekStart, -14);
       const rangeEnd = addDaysIsoDate(weekStart, 20);
-      const [eventsData, tasksData, gcalData] = await Promise.all([
+      const [eventsData, tasksData, gcalData, milestonesData] = await Promise.all([
         agendaApi.listEvents({
           start_date: rangeStart,
           end_date: rangeEnd,
@@ -490,9 +501,11 @@ export function App() {
         }),
         agendaApi.listTasks({ limit: 200 }),
         agendaApi.getGoogleCalendarStatus(),
+        agendaApi.listMilestones(),
       ]);
       setEvents(eventsData);
       setTasks(tasksData);
+      setMilestones(milestonesData);
       setGoogleStatus(gcalData);
       setAgendaLoading(false);
     },
@@ -1912,6 +1925,11 @@ export function App() {
                 onNavigateFinance={() => setActiveTab("finance")}
                 onNavigateAgenda={() => setActiveTab("agenda")}
                 onNavigateJobs={() => setActiveTab("jobs")}
+                onOpenMilestone={(msId) => {
+                  setSelectedMilestoneId(msId);
+                  setActiveTab("agenda");
+                  void loadAgenda(anchorWeekStart, true);
+                }}
               />
             </div>
           )}
@@ -2210,6 +2228,43 @@ export function App() {
               <AgendaView
                 events={events}
                 tasks={tasks}
+                milestones={milestones}
+                selectedMilestoneId={selectedMilestoneId}
+                onSelectMilestone={setSelectedMilestoneId}
+                onOpenNewMilestone={() => {
+                  setEditingMilestone(null);
+                  setMilestoneModalOpen(true);
+                }}
+                onEditMilestone={(ms) => {
+                  setEditingMilestone(ms);
+                  setMilestoneModalOpen(true);
+                }}
+                onTogglePinMilestone={async (ms) => {
+                  await agendaApi.updateMilestone(ms.id, {
+                    pinned_on_today: !ms.pinned_on_today,
+                  });
+                  await Promise.all([
+                    loadAgenda(anchorWeekStart, true),
+                    loadOverview(true),
+                  ]);
+                }}
+                onDeleteMilestone={async (ms) => {
+                  await agendaApi.deleteMilestone(ms.id);
+                  if (selectedMilestoneId === ms.id) {
+                    setSelectedMilestoneId(null);
+                  }
+                  await Promise.all([
+                    loadAgenda(anchorWeekStart, true),
+                    loadOverview(true),
+                  ]);
+                }}
+                onDeleteTask={handleDeleteTask}
+                onRefreshAgenda={async () => {
+                  await Promise.all([
+                    loadAgenda(anchorWeekStart, true),
+                    loadOverview(true),
+                  ]);
+                }}
                 googleStatus={googleStatus}
                 loading={agendaLoading}
                 anchorWeekStart={anchorWeekStart}
@@ -2484,6 +2539,27 @@ export function App() {
         onCreate={handleCreateJob}
         onUpdate={handleUpdateJob}
         onDelete={handleDeleteJob}
+      />
+
+      <MilestoneModal
+        open={milestoneModalOpen}
+        milestone={editingMilestone}
+        onClose={() => setMilestoneModalOpen(false)}
+        onCreate={async (payload: MilestoneCreate) => {
+          const created = await agendaApi.createMilestone(payload);
+          setSelectedMilestoneId(created.id);
+          await Promise.all([
+            loadAgenda(anchorWeekStart, true),
+            loadOverview(true),
+          ]);
+        }}
+        onUpdate={async (id: string, payload: MilestoneUpdate) => {
+          await agendaApi.updateMilestone(id, payload);
+          await Promise.all([
+            loadAgenda(anchorWeekStart, true),
+            loadOverview(true),
+          ]);
+        }}
       />
     </div>
   );

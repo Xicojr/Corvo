@@ -17,6 +17,12 @@ from app.schemas.agenda import (
     EventOccurrenceUpsert,
     EventStatus,
     GoogleCalendarStatus,
+    MilestoneCreate,
+    MilestoneDetailRead,
+    MilestoneDistributeTopicsRequest,
+    MilestoneStatus,
+    MilestoneSummaryRead,
+    MilestoneUpdate,
     TaskCreate,
     TaskOccurrenceUpsert,
     TaskPriority,
@@ -232,4 +238,101 @@ def get_google_calendar_status(
     return agenda_repo.get_google_calendar_status(
         conn,
         google_calendar_enabled=settings.google_calendar_enabled,
+    )
+
+
+@router.post(
+    "/milestones",
+    response_model=MilestoneSummaryRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Cria uma data-chave (marco) com contador regressivo e plano",
+)
+def create_milestone(
+    payload: MilestoneCreate,
+    conn: DbConn,
+    reference_date: date | None = None,
+) -> MilestoneSummaryRead:
+    """Create a new key date / milestone."""
+    return agenda_repo.create_milestone(conn, payload, reference_date=reference_date)
+
+
+@router.get(
+    "/milestones",
+    response_model=list[MilestoneSummaryRead],
+    summary="Lista datas-chave (marcos) com progresso e contagem regressiva",
+)
+def list_milestones(
+    conn: DbConn,
+    milestone_status: Annotated[MilestoneStatus | None, Query(alias="status")] = None,
+    pinned_only: bool = False,
+    reference_date: date | None = None,
+) -> list[MilestoneSummaryRead]:
+    """List key dates with countdown and aggregated progress."""
+    return agenda_repo.list_milestones(
+        conn,
+        status=milestone_status,
+        pinned_only=pinned_only,
+        reference_date=reference_date,
+    )
+
+
+@router.get(
+    "/milestones/{milestone_id}",
+    response_model=MilestoneDetailRead,
+    summary="Obtém detalhes e plano completo de uma data-chave",
+)
+def get_milestone_detail(
+    milestone_id: UUID,
+    conn: DbConn,
+    reference_date: date | None = None,
+) -> MilestoneDetailRead:
+    """Return a milestone along with all linked tasks and events."""
+    return agenda_repo.get_milestone_detail(
+        conn, milestone_id, reference_date=reference_date
+    )
+
+
+@router.patch(
+    "/milestones/{milestone_id}",
+    response_model=MilestoneSummaryRead,
+    summary="Atualiza uma data-chave (marco)",
+)
+def update_milestone(
+    milestone_id: UUID,
+    payload: MilestoneUpdate,
+    conn: DbConn,
+    reference_date: date | None = None,
+) -> MilestoneSummaryRead:
+    """Partially update a key date / milestone."""
+    return agenda_repo.update_milestone(
+        conn, milestone_id, payload, reference_date=reference_date
+    )
+
+
+@router.delete(
+    "/milestones/{milestone_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove uma data-chave (mantém atividades já registradas sem vínculo)",
+)
+def delete_milestone(milestone_id: UUID, conn: DbConn) -> Response:
+    """Delete a milestone."""
+    agenda_repo.delete_milestone(conn, milestone_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/milestones/{milestone_id}/distribute-topics",
+    response_model=list[TaskRead],
+    status_code=status.HTTP_201_CREATED,
+    summary="Distribui uma lista de tópicos/etapas pelos dias até a data-chave",
+)
+def distribute_milestone_topics(
+    milestone_id: UUID,
+    payload: MilestoneDistributeTopicsRequest,
+    conn: DbConn,
+    reference_date: date | None = None,
+) -> list[TaskRead]:
+    """Distribute study/training topics chronologically across selected weekdays up to target_date."""
+    return agenda_repo.distribute_milestone_topics(
+        conn, milestone_id, payload, reference_date=reference_date
     )

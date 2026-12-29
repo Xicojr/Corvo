@@ -8,6 +8,7 @@ import {
   Circle,
   CornerDownLeft,
   ExternalLink,
+  Flag,
   Link2,
   ListTodo,
   Loader2,
@@ -80,6 +81,7 @@ interface OverviewViewProps {
   onNavigateFinance: () => void;
   onNavigateAgenda: () => void;
   onNavigateJobs: () => void;
+  onOpenMilestone?: (milestoneId: string) => void;
 }
 
 const WEEKDAY_FULL_PT = [
@@ -145,6 +147,7 @@ export function OverviewView({
   onNavigateFinance,
   onNavigateAgenda,
   onNavigateJobs,
+  onOpenMilestone,
 }: OverviewViewProps) {
   const [captureMode, setCaptureMode] = useState<CaptureMode>("expense");
   const [captureInput, setCaptureInput] = useState("");
@@ -407,6 +410,44 @@ export function OverviewView({
             )}
           </div>
         </div>
+
+        {/* Single-row 34px Key Dates Countdown Rail (zero vertical clutter on mobile) */}
+        {(agenda.milestones ?? []).length > 0 && (
+          <div
+            aria-label="Datas-chave em contagem regressiva"
+            className="flex items-center gap-2 overflow-x-auto pb-0.5"
+          >
+            {(agenda.milestones ?? []).map((ms) => {
+              const countdown =
+                ms.days_remaining === 0
+                  ? "HOJE"
+                  : ms.days_remaining > 0
+                    ? `D-${ms.days_remaining}`
+                    : `D+${Math.abs(ms.days_remaining)}`;
+              return (
+                <button
+                  key={ms.id}
+                  type="button"
+                  onClick={() => onOpenMilestone?.(ms.id)}
+                  className="border-edge bg-panel hover:border-accent/60 inline-flex shrink-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors"
+                >
+                  <Flag className="text-accent h-3 w-3 shrink-0" />
+                  <span className="text-accent font-mono font-bold tabular-nums">
+                    {countdown}
+                  </span>
+                  <span className="max-w-[140px] truncate font-medium text-slate-100">
+                    {ms.title}
+                  </span>
+                  {ms.total_items > 0 && (
+                    <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                      {ms.progress_percent}%
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <form onSubmit={handleQuickCaptureSubmit} className="space-y-2.5">
           <div className="focus-within:border-accent/70 border-edge bg-well flex flex-col gap-2 rounded-xl border p-1.5 transition-colors sm:flex-row sm:items-center">

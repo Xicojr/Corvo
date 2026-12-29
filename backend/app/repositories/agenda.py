@@ -19,6 +19,12 @@ from app.schemas.agenda import (
     EventOccurrenceUpsert,
     EventStatus,
     GoogleCalendarStatus,
+    MilestoneCreate,
+    MilestoneDetailRead,
+    MilestoneDistributeTopicsRequest,
+    MilestoneStatus,
+    MilestoneSummaryRead,
+    MilestoneUpdate,
     RecurrencePattern,
     TaskCreate,
     TaskOccurrenceUpsert,
@@ -43,6 +49,8 @@ _EVENT_UPDATABLE_FIELDS = (
     "recurrence_pattern",
     "recurrence_weekdays",
     "recurrence_exceptions",
+    "recurrence_until",
+    "milestone_id",
     "google_calendar_id",
     "sync_status",
 )
@@ -58,6 +66,8 @@ _TASK_UPDATABLE_FIELDS = (
     "recurrence_pattern",
     "recurrence_weekdays",
     "recurrence_exceptions",
+    "recurrence_until",
+    "milestone_id",
     "google_calendar_id",
     "sync_status",
 )
@@ -79,6 +89,8 @@ _EVENT_COLUMNS = """
     recurrence_pattern,
     recurrence_weekdays,
     recurrence_exceptions,
+    recurrence_until,
+    milestone_id,
     google_calendar_id,
     google_event_id,
     google_etag,
@@ -105,6 +117,8 @@ _TASK_COLUMNS = """
     recurrence_pattern,
     recurrence_weekdays,
     recurrence_exceptions,
+    recurrence_until,
+    milestone_id,
     google_calendar_id,
     google_event_id,
     sync_status,
@@ -133,9 +147,12 @@ def _recurrence_matches_date(
     pattern: RecurrencePattern,
     target_date: date,
     recurrence_weekdays: list[WeekdayKey] | tuple[WeekdayKey, ...] = (),
+    recurrence_until: date | None = None,
 ) -> bool:
     """Return True if an item anchored at anchor_date recurs on target_date."""
     if target_date < anchor_date:
+        return False
+    if recurrence_until is not None and target_date > recurrence_until:
         return False
     if pattern == "none":
         return target_date == anchor_date
@@ -199,6 +216,8 @@ def create_event(conn: psycopg.Connection, payload: AgendaEventCreate) -> Agenda
             recurrence_pattern,
             recurrence_weekdays,
             recurrence_exceptions,
+            recurrence_until,
+            milestone_id,
             google_calendar_id,
             sync_status
         )
@@ -215,6 +234,8 @@ def create_event(conn: psycopg.Connection, payload: AgendaEventCreate) -> Agenda
             %(recurrence_pattern)s,
             %(recurrence_weekdays)s,
             %(recurrence_exceptions)s,
+            %(recurrence_until)s,
+            %(milestone_id)s,
             %(google_calendar_id)s,
             %(sync_status)s
         )
@@ -238,6 +259,8 @@ def create_event(conn: psycopg.Connection, payload: AgendaEventCreate) -> Agenda
                 "recurrence_exceptions": Jsonb(
                     _serialize_exceptions(payload.recurrence_exceptions)
                 ),
+                "recurrence_until": payload.recurrence_until,
+                "milestone_id": payload.milestone_id,
                 "google_calendar_id": calendar_id,
                 "sync_status": sync_status,
             },
@@ -573,6 +596,7 @@ def upsert_event_occurrence(
                 recurrence_pattern,
                 recurrence_weekdays,
                 recurrence_exceptions,
+                milestone_id,
                 google_calendar_id,
                 sync_status
             )
@@ -592,6 +616,7 @@ def upsert_event_occurrence(
                 'none',
                 '{{}}'::text[],
                 '{{}}'::jsonb,
+                %(milestone_id)s,
                 %(google_calendar_id)s,
                 'local_only'
             )
@@ -609,6 +634,7 @@ def upsert_event_occurrence(
                 "all_day": next_all_day,
                 "status": next_status,
                 "source": master.source,
+                "milestone_id": master.milestone_id,
                 "google_calendar_id": master.google_calendar_id,
             },
         )
@@ -635,6 +661,8 @@ def create_task(conn: psycopg.Connection, payload: TaskCreate) -> TaskRead:
             recurrence_pattern,
             recurrence_weekdays,
             recurrence_exceptions,
+            recurrence_until,
+            milestone_id,
             google_calendar_id,
             sync_status
         )
@@ -649,6 +677,8 @@ def create_task(conn: psycopg.Connection, payload: TaskCreate) -> TaskRead:
             %(recurrence_pattern)s,
             %(recurrence_weekdays)s,
             %(recurrence_exceptions)s,
+            %(recurrence_until)s,
+            %(milestone_id)s,
             %(google_calendar_id)s,
             %(sync_status)s
         )
@@ -670,6 +700,8 @@ def create_task(conn: psycopg.Connection, payload: TaskCreate) -> TaskRead:
                 "recurrence_exceptions": Jsonb(
                     _serialize_exceptions(payload.recurrence_exceptions)
                 ),
+                "recurrence_until": payload.recurrence_until,
+                "milestone_id": payload.milestone_id,
                 "google_calendar_id": calendar_id,
                 "sync_status": sync_status,
             },
@@ -973,6 +1005,7 @@ def upsert_task_occurrence(
                 recurrence_pattern,
                 recurrence_weekdays,
                 recurrence_exceptions,
+                milestone_id,
                 google_calendar_id,
                 sync_status
             )
@@ -992,6 +1025,7 @@ def upsert_task_occurrence(
                 'none',
                 '{{}}'::text[],
                 '{{}}'::jsonb,
+                %(milestone_id)s,
                 %(google_calendar_id)s,
                 'local_only'
             )
@@ -1008,6 +1042,7 @@ def upsert_task_occurrence(
                 "priority": next_priority,
                 "status": next_status,
                 "source": master.source,
+                "milestone_id": master.milestone_id,
                 "google_calendar_id": master.google_calendar_id,
             },
         )
@@ -1168,6 +1203,7 @@ def get_agenda_dashboard_section(
                     event.recurrence_pattern,
                     reference_date,
                     event.recurrence_weekdays,
+                    event.recurrence_until,
                 )
             ):
                 today_events.append(_project_event_for_date(event, reference_date, tz))
@@ -1178,6 +1214,7 @@ def get_agenda_dashboard_section(
                     event.recurrence_pattern,
                     reference_date + timedelta(days=offset),
                     event.recurrence_weekdays,
+                    event.recurrence_until,
                 )
                 for offset in range(1, 8)
             ):
@@ -1196,6 +1233,12 @@ def get_agenda_dashboard_section(
         if task.status != "pending" or task.is_skipped:
             continue
         if task.recurrence_pattern == "none" or task.due_on is None:
+            # Keep far-future or unscheduled milestone checklist items inside the milestone plan
+            # so the Today view stays clean on mobile.
+            if task.milestone_id is not None and (
+                task.due_on is None or task.due_on > upcoming_end
+            ):
+                continue
             active_pending_tasks.append(task)
         elif (
             (task.id, reference_date) not in task_override_keys
@@ -1204,6 +1247,7 @@ def get_agenda_dashboard_section(
                 task.recurrence_pattern,
                 reference_date,
                 task.recurrence_weekdays,
+                task.recurrence_until,
             )
         ):
             exc = task.recurrence_exceptions.get(_weekday_key(reference_date))
@@ -1239,6 +1283,12 @@ def get_agenda_dashboard_section(
         conn,
         google_calendar_enabled=google_calendar_enabled,
     )
+    pinned_milestones = list_milestones(
+        conn,
+        status="active",
+        pinned_only=True,
+        reference_date=reference_date,
+    )
 
     return AgendaDashboardSection(
         today_events=today_events,
@@ -1249,5 +1299,355 @@ def get_agenda_dashboard_section(
         pending_tasks_count=pending_tasks_count,
         overdue_tasks_count=overdue_tasks_count,
         stale_unscheduled_tasks_count=int(task_counts.get("stale_unscheduled_tasks_count") or 0),
+        milestones=pinned_milestones,
         google_calendar=google_status,
     )
+
+
+_MILESTONE_UPDATABLE_FIELDS = (
+    "title",
+    "target_date",
+    "kind",
+    "status",
+    "pinned_on_today",
+    "notes",
+)
+
+_MILESTONE_COLUMNS = """
+    id,
+    title,
+    target_date,
+    kind,
+    status,
+    pinned_on_today,
+    notes,
+    created_at,
+    updated_at
+"""
+
+
+def _build_milestone_summary(
+    row: dict[str, Any],
+    *,
+    tasks: list[TaskRead],
+    events: list[AgendaEventRead],
+    reference_date: date,
+) -> MilestoneSummaryRead:
+    """Compute countdown, progress percentage, and next scheduled action for a milestone."""
+    # Exclude skipped occurrences and count real plan items (masters/non-recurring tasks & events)
+    visible_tasks = [t for t in tasks if not t.is_skipped]
+    visible_events = [e for e in events if not e.is_skipped and e.status != "cancelled"]
+
+    total_items = len(visible_tasks) + len(visible_events)
+    completed_items = sum(1 for t in visible_tasks if t.status == "done") + sum(
+        1 for e in visible_events if e.status == "completed"
+    )
+    progress_percent = (
+        round((completed_items / total_items) * 100) if total_items > 0 else 0
+    )
+
+    # Find nearest upcoming/pending action for the compact summary line
+    candidates: list[tuple[date, str]] = []
+    for t in visible_tasks:
+        if t.status != "pending":
+            continue
+        if t.recurrence_pattern != "none" and t.due_on is not None:
+            # Find next occurrence date from reference_date up to target_date (or +14d)
+            horizon = min(
+                t.recurrence_until or row["target_date"],
+                reference_date + timedelta(days=14),
+            )
+            cursor_day = max(reference_date, t.due_on)
+            while cursor_day <= horizon:
+                if _recurrence_matches_date(
+                    t.due_on,
+                    t.recurrence_pattern,
+                    cursor_day,
+                    t.recurrence_weekdays,
+                    t.recurrence_until,
+                ):
+                    candidates.append((cursor_day, t.title))
+                    break
+                cursor_day += timedelta(days=1)
+        elif t.due_on is not None:
+            candidates.append((t.due_on, t.title))
+        else:
+            candidates.append((date.max, t.title))
+
+    for e in visible_events:
+        if e.status != "scheduled":
+            continue
+        candidates.append((e.starts_at.date(), e.title))
+
+    candidates.sort(key=lambda item: item[0])
+    next_title = candidates[0][1] if candidates else None
+    next_date = (
+        candidates[0][0]
+        if candidates and candidates[0][0] != date.max
+        else None
+    )
+
+    target_dt: date = row["target_date"]
+    return MilestoneSummaryRead(
+        id=row["id"],
+        title=row["title"],
+        target_date=target_dt,
+        kind=row["kind"],
+        status=row["status"],
+        pinned_on_today=bool(row["pinned_on_today"]),
+        notes=row["notes"],
+        days_remaining=(target_dt - reference_date).days,
+        total_items=total_items,
+        completed_items=completed_items,
+        progress_percent=progress_percent,
+        next_item_title=next_title,
+        next_item_date=next_date,
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+
+def create_milestone(
+    conn: psycopg.Connection,
+    payload: MilestoneCreate,
+    *,
+    reference_date: date | None = None,
+) -> MilestoneSummaryRead:
+    """Create a new key date / milestone."""
+    ref = reference_date or date.today()
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            INSERT INTO public.agenda_milestones (
+                title, target_date, kind, pinned_on_today, notes
+            )
+            VALUES (
+                %(title)s, %(target_date)s, %(kind)s, %(pinned_on_today)s, %(notes)s
+            )
+            RETURNING {_MILESTONE_COLUMNS}
+            """,
+            payload.model_dump(),
+        )
+        row = cur.fetchone()
+    assert row is not None
+    return _build_milestone_summary(row, tasks=[], events=[], reference_date=ref)
+
+
+def list_milestones(
+    conn: psycopg.Connection,
+    *,
+    status: MilestoneStatus | None = None,
+    pinned_only: bool = False,
+    reference_date: date | None = None,
+) -> list[MilestoneSummaryRead]:
+    """List key dates with computed countdown and plan progress."""
+    ref = reference_date or date.today()
+    conditions: list[sql.Composable] = []
+    params: dict[str, Any] = {}
+    if status is not None:
+        conditions.append(sql.SQL("status = %(status)s"))
+        params["status"] = status
+    if pinned_only:
+        conditions.append(sql.SQL("pinned_on_today = TRUE"))
+
+    where_clause = (
+        sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conditions)
+        if conditions
+        else sql.SQL("")
+    )
+    query = (
+        sql.SQL(f"SELECT {_MILESTONE_COLUMNS} FROM public.agenda_milestones")
+        + where_clause
+        + sql.SQL(
+            """
+            ORDER BY
+                CASE status WHEN 'active' THEN 0 WHEN 'completed' THEN 1 ELSE 2 END,
+                target_date ASC,
+                created_at DESC
+            """
+        )
+    )
+    with conn.cursor() as cur:
+        cur.execute(query, params)
+        rows = cur.fetchall()
+
+    if not rows:
+        return []
+
+    milestone_ids = [r["id"] for r in rows]
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT {_TASK_COLUMNS}
+            FROM public.tasks
+            WHERE milestone_id = ANY(%(ids)s)
+            ORDER BY due_on ASC NULLS LAST, created_at ASC
+            """,
+            {"ids": milestone_ids},
+        )
+        all_tasks = [TaskRead.model_validate(r) for r in cur.fetchall()]
+
+        cur.execute(
+            f"""
+            SELECT {_EVENT_COLUMNS}
+            FROM public.agenda_events
+            WHERE milestone_id = ANY(%(ids)s)
+            ORDER BY starts_at ASC, created_at ASC
+            """,
+            {"ids": milestone_ids},
+        )
+        all_events = [AgendaEventRead.model_validate(r) for r in cur.fetchall()]
+
+    tasks_by_ms: dict[UUID, list[TaskRead]] = {mid: [] for mid in milestone_ids}
+    for t in all_tasks:
+        if t.milestone_id is not None and t.milestone_id in tasks_by_ms:
+            tasks_by_ms[t.milestone_id].append(t)
+
+    events_by_ms: dict[UUID, list[AgendaEventRead]] = {mid: [] for mid in milestone_ids}
+    for e in all_events:
+        if e.milestone_id is not None and e.milestone_id in events_by_ms:
+            events_by_ms[e.milestone_id].append(e)
+
+    return [
+        _build_milestone_summary(
+            r,
+            tasks=tasks_by_ms.get(r["id"], []),
+            events=events_by_ms.get(r["id"], []),
+            reference_date=ref,
+        )
+        for r in rows
+    ]
+
+
+def get_milestone_detail(
+    conn: psycopg.Connection,
+    milestone_id: UUID,
+    *,
+    reference_date: date | None = None,
+) -> MilestoneDetailRead:
+    """Return a milestone along with all linked tasks and events."""
+    ref = reference_date or date.today()
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT {_MILESTONE_COLUMNS} FROM public.agenda_milestones WHERE id = %s",
+            (milestone_id,),
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise NotFoundError("Data-chave não encontrada.")
+
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT {_TASK_COLUMNS}
+            FROM public.tasks
+            WHERE milestone_id = %s
+            ORDER BY
+                CASE status WHEN 'pending' THEN 0 WHEN 'done' THEN 1 ELSE 2 END,
+                due_on ASC NULLS LAST,
+                created_at ASC
+            """,
+            (milestone_id,),
+        )
+        tasks = [TaskRead.model_validate(r) for r in cur.fetchall()]
+
+        cur.execute(
+            f"""
+            SELECT {_EVENT_COLUMNS}
+            FROM public.agenda_events
+            WHERE milestone_id = %s
+            ORDER BY starts_at ASC, created_at ASC
+            """,
+            (milestone_id,),
+        )
+        events = [AgendaEventRead.model_validate(r) for r in cur.fetchall()]
+
+    summary = _build_milestone_summary(row, tasks=tasks, events=events, reference_date=ref)
+    return MilestoneDetailRead(**summary.model_dump(), tasks=tasks, events=events)
+
+
+def update_milestone(
+    conn: psycopg.Connection,
+    milestone_id: UUID,
+    payload: MilestoneUpdate,
+    *,
+    reference_date: date | None = None,
+) -> MilestoneSummaryRead:
+    """Partially update a key date / milestone."""
+    ref = reference_date or date.today()
+    detail = get_milestone_detail(conn, milestone_id, reference_date=ref)
+    assignments, params = build_update_parts(payload, _MILESTONE_UPDATABLE_FIELDS)
+    if not assignments:
+        return MilestoneSummaryRead(**detail.model_dump(exclude={"tasks", "events"}))
+
+    params["id"] = milestone_id
+    query = (
+        sql.SQL("UPDATE public.agenda_milestones SET ")
+        + sql.SQL(", ").join(assignments)
+        + sql.SQL(f" WHERE id = %(id)s RETURNING {_MILESTONE_COLUMNS}")
+    )
+    with conn.cursor() as cur:
+        cur.execute(query, params)
+        row = cur.fetchone()
+    assert row is not None
+    return _build_milestone_summary(
+        row,
+        tasks=detail.tasks,
+        events=detail.events,
+        reference_date=ref,
+    )
+
+
+def delete_milestone(conn: psycopg.Connection, milestone_id: UUID) -> None:
+    """Delete a milestone (linked tasks/events remain via ON DELETE SET NULL)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM public.agenda_milestones WHERE id = %s RETURNING id",
+            (milestone_id,),
+        )
+        deleted = cur.fetchone()
+    if deleted is None:
+        raise NotFoundError("Data-chave não encontrada.")
+
+
+def distribute_milestone_topics(
+    conn: psycopg.Connection,
+    milestone_id: UUID,
+    payload: MilestoneDistributeTopicsRequest,
+    *,
+    reference_date: date | None = None,
+) -> list[TaskRead]:
+    """Distribute a list of topics chronologically across chosen weekdays up to target_date."""
+    ref = reference_date or date.today()
+    detail = get_milestone_detail(conn, milestone_id, reference_date=ref)
+    start = payload.start_date or ref
+    end = detail.target_date
+    allowed_days = set(payload.weekdays)
+
+    # Collect eligible dates from start up to target_date (inclusive)
+    slots: list[date] = []
+    cursor_day = start
+    while cursor_day <= end:
+        if _weekday_key(cursor_day) in allowed_days:
+            slots.append(cursor_day)
+        cursor_day += timedelta(days=1)
+
+    if not slots:
+        # Fallback to start date (or target_date if start > end)
+        slots = [min(start, end)]
+
+    created_tasks: list[TaskRead] = []
+    for idx, title in enumerate(payload.titles):
+        due_day = slots[idx] if idx < len(slots) else slots[-1]
+        task = create_task(
+            conn,
+            TaskCreate(
+                title=title,
+                due_on=due_day,
+                priority=payload.priority,
+                milestone_id=milestone_id,
+            ),
+        )
+        created_tasks.append(task)
+
+    return created_tasks

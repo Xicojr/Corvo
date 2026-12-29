@@ -20,6 +20,7 @@ import {
   Clock,
   CloudCog,
   Columns3,
+  Flag,
   GripVertical,
   Inbox,
   ListTodo,
@@ -48,9 +49,11 @@ import type { SuggestedSlot } from "../lib/smartReschedule";
 import type {
   AgendaEvent,
   GoogleCalendarStatus,
+  MilestoneSummary,
   Task,
   TaskPriority,
 } from "../types/agenda";
+import { MilestonesView } from "./MilestonesView";
 import { SmartRescheduleModal } from "./SmartRescheduleModal";
 
 export type AgendaItemFilter = "all" | "routines" | "pending";
@@ -58,6 +61,15 @@ export type AgendaItemFilter = "all" | "routines" | "pending";
 interface AgendaViewProps {
   events: AgendaEvent[];
   tasks: Task[];
+  milestones: MilestoneSummary[];
+  selectedMilestoneId: string | null;
+  onSelectMilestone: (id: string | null) => void;
+  onOpenNewMilestone: () => void;
+  onEditMilestone: (milestone: MilestoneSummary) => void;
+  onTogglePinMilestone: (milestone: MilestoneSummary) => Promise<void>;
+  onDeleteMilestone: (milestone: MilestoneSummary) => Promise<void>;
+  onDeleteTask: (task: Task) => Promise<void>;
+  onRefreshAgenda: () => Promise<void>;
   googleStatus: GoogleCalendarStatus | null;
   loading: boolean;
   anchorWeekStart: string;
@@ -135,6 +147,15 @@ type DragPayload =
 export function AgendaView({
   events,
   tasks,
+  milestones,
+  selectedMilestoneId,
+  onSelectMilestone,
+  onOpenNewMilestone,
+  onEditMilestone,
+  onTogglePinMilestone,
+  onDeleteMilestone,
+  onDeleteTask,
+  onRefreshAgenda,
   googleStatus,
   loading,
   anchorWeekStart,
@@ -186,9 +207,19 @@ export function AgendaView({
     event: AgendaEvent;
     occurrenceDate: string;
   } | null>(null);
-  const [viewMode, setViewMode] = useState<"day" | "week">(() =>
-    typeof window !== "undefined" && window.innerWidth < 640 ? "day" : "week",
+  const [viewMode, setViewMode] = useState<"day" | "week" | "milestones">(() =>
+    selectedMilestoneId
+      ? "milestones"
+      : typeof window !== "undefined" && window.innerWidth < 640
+        ? "day"
+        : "week",
   );
+
+  useEffect(() => {
+    if (selectedMilestoneId) {
+      setViewMode("milestones");
+    }
+  }, [selectedMilestoneId]);
   const [selectedDay, setSelectedDay] = useState<string>(
     () => highlightedDate || today,
   );
@@ -425,6 +456,7 @@ export function AgendaView({
             evt.recurrence_pattern,
             day,
             evt.recurrence_weekdays,
+            evt.recurrence_until,
           )
         ) {
           map.get(day)?.events.push(evt);
@@ -448,6 +480,7 @@ export function AgendaView({
             task.recurrence_pattern,
             day,
             task.recurrence_weekdays,
+            task.recurrence_until,
           )
         ) {
           map.get(day)?.tasks.push(task);
@@ -737,6 +770,23 @@ export function AgendaView({
                 <Columns3 className="h-3.5 w-3.5" />
                 Semana
               </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("milestones")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  viewMode === "milestones"
+                    ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                    : "border border-transparent text-slate-400 hover:text-slate-100"
+                }`}
+              >
+                <Flag className="h-3.5 w-3.5" />
+                Marcos
+                {milestones.length > 0 && (
+                  <span className="font-mono text-[10px] opacity-80">
+                    ({milestones.length})
+                  </span>
+                )}
+              </button>
             </div>
 
             <div className="bg-cover border-edge inline-flex items-center gap-0.5 rounded-lg border p-0.5">
@@ -765,7 +815,8 @@ export function AgendaView({
         </div>
       </header>
 
-      {/* Range / Day Header & Controls */}
+      {/* Range / Day Header & Controls (hidden in Marcos mode) */}
+      {viewMode !== "milestones" && (
       <div className="border-hairline relative flex flex-wrap items-center justify-between gap-3 border-y py-2.5">
         {viewMode === "day" ? (
           <>
@@ -915,9 +966,26 @@ export function AgendaView({
           </div>
         )}
       </div>
+      )}
 
-      {/* Main Agenda Surface: Vertical Day List OR Weekly Kanban */}
-      {loading && events.length === 0 && tasks.length === 0 ? (
+      {/* Main Agenda Surface: Milestones, Vertical Day List, OR Weekly Kanban */}
+      {viewMode === "milestones" ? (
+        <MilestonesView
+          milestones={milestones}
+          loading={loading}
+          selectedMilestoneId={selectedMilestoneId}
+          onSelectMilestone={onSelectMilestone}
+          onOpenNewMilestone={onOpenNewMilestone}
+          onEditMilestone={onEditMilestone}
+          onTogglePinMilestone={onTogglePinMilestone}
+          onDeleteMilestone={onDeleteMilestone}
+          onRefreshAll={onRefreshAgenda}
+          onToggleTaskDone={async (task) => {
+            await onToggleTaskDone(task);
+          }}
+          onDeleteTask={onDeleteTask}
+        />
+      ) : loading && events.length === 0 && tasks.length === 0 ? (
         <div className="border-hairline bg-well flex items-center justify-center rounded-2xl border py-16">
           <div className="border-t-accent h-7 w-7 animate-spin rounded-full border-2 border-slate-700" />
         </div>
