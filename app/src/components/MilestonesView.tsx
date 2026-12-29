@@ -11,6 +11,8 @@ import {
   Pin,
   Plus,
   Repeat,
+  RotateCw,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 
@@ -42,6 +44,7 @@ interface MilestonesViewProps {
   onRefreshAll: () => Promise<void>;
   onToggleTaskDone: (task: Task) => Promise<void>;
   onDeleteTask: (task: Task) => Promise<void>;
+  onPlanWithAI?: (milestone: MilestoneDetail) => void;
 }
 
 const WEEKDAY_BTNS: Array<{ key: WeekdayKey; label: string }> = [
@@ -76,6 +79,7 @@ export function MilestonesView({
   onRefreshAll,
   onToggleTaskDone,
   onDeleteTask,
+  onPlanWithAI,
 }: MilestonesViewProps) {
   const [detail, setDetail] = useState<MilestoneDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -218,6 +222,36 @@ export function MilestonesView({
   // DETAIL VIEW (Master -> Detail clean mobile experience)
   if (selectedMilestoneId) {
     const meta = detail ? MILESTONE_KIND_META[detail.kind] : null;
+    const todayIso = todayIsoDate();
+    const overdueCount = detail
+      ? detail.tasks.filter(
+          (t) =>
+            t.status === "pending" &&
+            !t.is_skipped &&
+            t.recurrence_pattern === "none" &&
+            t.due_on !== null &&
+            t.due_on < todayIso,
+        ).length
+      : 0;
+
+    const handleRescheduleOverdue = async () => {
+      if (!detail) return;
+      setSubmitting(true);
+      setDetailError(null);
+      try {
+        await agendaApi.rescheduleOverdueMilestoneTasks(detail.id);
+        await Promise.all([loadDetail(detail.id), onRefreshAll()]);
+      } catch (err) {
+        setDetailError(
+          err instanceof Error
+            ? err.message
+            : "Erro ao reencaixar etapas atrasadas.",
+        );
+      } finally {
+        setSubmitting(false);
+      }
+    };
+
     return (
       <div className="space-y-4">
         <div className="border-hairline flex flex-wrap items-center justify-between gap-2 border-b pb-3">
@@ -363,6 +397,29 @@ export function MilestonesView({
                 <Layers className="h-3.5 w-3.5" />
                 Distribuir tópicos
               </button>
+
+              {overdueCount > 0 && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleRescheduleOverdue()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/12 px-3 py-1.5 text-xs font-semibold text-amber-400 transition-colors hover:bg-amber-500/20 disabled:opacity-50"
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                  Reencaixar atrasados ({overdueCount})
+                </button>
+              )}
+
+              {onPlanWithAI && (
+                <button
+                  type="button"
+                  onClick={() => onPlanWithAI(detail)}
+                  className="border-edge bg-panel hover:border-accent/60 text-accent inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Planejar com IA
+                </button>
+              )}
             </div>
 
             {detailError && (

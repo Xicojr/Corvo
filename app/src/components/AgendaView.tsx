@@ -49,6 +49,7 @@ import type { SuggestedSlot } from "../lib/smartReschedule";
 import type {
   AgendaEvent,
   GoogleCalendarStatus,
+  MilestoneDetail,
   MilestoneSummary,
   Task,
   TaskPriority,
@@ -71,6 +72,7 @@ interface AgendaViewProps {
   onDeleteMilestone: (milestone: MilestoneSummary) => Promise<void>;
   onDeleteTask: (task: Task) => Promise<void>;
   onRefreshAgenda: () => Promise<void>;
+  onPlanMilestoneWithAI?: (milestone: MilestoneDetail) => void;
   googleStatus: GoogleCalendarStatus | null;
   loading: boolean;
   anchorWeekStart: string;
@@ -158,6 +160,7 @@ export function AgendaView({
   onDeleteMilestone,
   onDeleteTask,
   onRefreshAgenda,
+  onPlanMilestoneWithAI,
   googleStatus,
   loading,
   anchorWeekStart,
@@ -988,6 +991,7 @@ export function AgendaView({
             await onToggleTaskDone(task);
           }}
           onDeleteTask={onDeleteTask}
+          onPlanWithAI={onPlanMilestoneWithAI}
         />
       ) : loading && events.length === 0 && tasks.length === 0 ? (
         <div className="border-hairline bg-well flex items-center justify-center rounded-2xl border py-16">

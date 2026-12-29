@@ -623,6 +623,17 @@ def test_agenda_milestones_plans_and_recurrence_until(client: TestClient) -> Non
     dash_after = client.get("/dashboard/overview", params={"reference_date": "2027-01-12"}).json()
     assert routine_id not in [t["id"] for t in dash_after["agenda"]["pending_tasks"]]
 
+    # 6b. Reschedule overdue pending topics on 2027-01-10 -> moves 2027-01-06 & 2027-01-08 forward
+    resched = client.post(
+        f"/agenda/milestones/{ms['id']}/reschedule-overdue",
+        params={"reference_date": "2027-01-10"},
+        json={"weekdays": ["mon", "tue", "wed", "thu", "fri"]},
+    )
+    assert resched.status_code == 200
+    resched_data = resched.json()
+    assert resched_data["rescheduled_count"] == 2
+    assert all(t["due_on"] >= "2027-01-10" for t in resched_data["tasks"])
+
     # 7. Cleanup milestone (DELETE returns 204)
     assert client.delete(f"/agenda/milestones/{ms['id']}").status_code == 204
     assert client.get(f"/agenda/milestones/{ms['id']}").status_code == 404

@@ -2372,6 +2372,12 @@ export function App() {
                     loadOverview(true),
                   ]);
                 }}
+                onPlanMilestoneWithAI={(ms) => {
+                  setAssistantInitialPrompt(
+                    `Monte ou ajuste o plano de preparação para minha data-chave "${ms.title}" (alvo: ${formatDateBR(ms.target_date)}, id: ${ms.id}). Distribua as próximas etapas/treinos/estudos na agenda.`,
+                  );
+                  setAssistantOpen(true);
+                }}
                 googleStatus={googleStatus}
                 loading={agendaLoading}
                 anchorWeekStart={anchorWeekStart}

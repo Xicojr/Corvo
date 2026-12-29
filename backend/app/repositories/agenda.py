@@ -22,6 +22,8 @@ from app.schemas.agenda import (
     MilestoneCreate,
     MilestoneDetailRead,
     MilestoneDistributeTopicsRequest,
+    MilestoneRescheduleOverdueRequest,
+    MilestoneRescheduleOverdueResponse,
     MilestoneStatus,
     MilestoneSummaryRead,
     MilestoneUpdate,
@@ -1651,3 +1653,65 @@ def distribute_milestone_topics(
         created_tasks.append(task)
 
     return created_tasks
+
+
+def reschedule_overdue_milestone_tasks(
+    conn: psycopg.Connection,
+    milestone_id: UUID,
+    payload: MilestoneRescheduleOverdueRequest,
+    *,
+    reference_date: date | None = None,
+) -> MilestoneRescheduleOverdueResponse:
+    """Move overdue pending non-recurring tasks of a milestone to upcoming open days up to target_date."""
+    ref = reference_date or date.today()
+    detail = get_milestone_detail(conn, milestone_id, reference_date=ref)
+    start = payload.start_date or ref
+    end = detail.target_date
+    allowed_days = set(payload.weekdays)
+
+    overdue_tasks = [
+        t
+        for t in detail.tasks
+        if t.status == "pending"
+        and not t.is_skipped
+        and t.recurrence_pattern == "none"
+        and t.due_on is not None
+        and t.due_on < start
+    ]
+    if not overdue_tasks:
+        return MilestoneRescheduleOverdueResponse(rescheduled_count=0, tasks=[])
+
+    occupied_dates: set[date] = {
+        t.due_on
+        for t in detail.tasks
+        if t.status == "pending"
+        and not t.is_skipped
+        and t.due_on is not None
+        and t.due_on >= start
+    }
+
+    free_slots: list[date] = []
+    all_slots: list[date] = []
+    cursor_day = start
+    while cursor_day <= end:
+        if _weekday_key(cursor_day) in allowed_days:
+            all_slots.append(cursor_day)
+            if cursor_day not in occupied_dates:
+                free_slots.append(cursor_day)
+        cursor_day += timedelta(days=1)
+
+    if not all_slots:
+        all_slots = [max(start, end)]
+
+    # Prefer free days first, then fall back to eligible days before target_date
+    slot_pool = free_slots + [d for d in all_slots if d not in free_slots]
+    updated_tasks: list[TaskRead] = []
+    for idx, task in enumerate(overdue_tasks):
+        new_due = slot_pool[idx] if idx < len(slot_pool) else all_slots[-1]
+        updated = update_task(conn, task.id, TaskUpdate(due_on=new_due))
+        updated_tasks.append(updated)
+
+    return MilestoneRescheduleOverdueResponse(
+        rescheduled_count=len(updated_tasks),
+        tasks=updated_tasks,
+    )
