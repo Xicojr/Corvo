@@ -12,6 +12,7 @@ from datetime import date, datetime
 from datetime import time as dt_time
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -22,7 +23,13 @@ from app.repositories import agenda as agenda_repo
 from app.repositories import finance as finance_repo
 from app.repositories import investments as investments_repo
 from app.repositories import jobs as jobs_repo
-from app.schemas.agenda import AgendaEventCreate, TaskCreate
+from app.schemas.agenda import (
+    AgendaEventCreate,
+    MilestoneCreate,
+    MilestoneDistributeTopicsRequest,
+    TaskCreate,
+    WeekdayKey,
+)
 from app.schemas.assistant import (
     AssistantChatRequest,
     AssistantChatResponse,
@@ -75,6 +82,8 @@ def _build_system_instruction(now_local: datetime) -> str:
         "   - **Compromisso** (`create_agenda_event`): tem horário marcado de início e fim e bloqueia a grade.\n"
         "   - **Tarefa** (`create_task`): entregável/ação pontual com prioridade (`low`, `medium`, `high`, `urgent`) "
         "e prazo opcional (ou fila Sem Data se `due_on` omitido).\n"
+        "   - **Data-Chave / Marco** (`list_milestones`, `create_milestone`, `distribute_milestone_topics`): metas com "
+        "contador regressivo (`D-X`) como corridas, concursos ou casamentos e planos distribuídos até a data-alvo.\n"
         "4. Em Finanças:\n"
         "   - Valores sempre formatados em R$ (ex.: R$ 1.250,00).\n"
         "   - Lançamentos com data futura fora do cartão de crédito ficam automaticamente como previstos (`scheduled` — "
@@ -259,6 +268,53 @@ def _tool_declarations() -> list[dict[str, Any]]:
             "parameters": {
                 "type": "OBJECT",
                 "properties": {},
+            },
+        },
+        {
+            "name": "list_milestones",
+            "description": "Lista as Datas-Chave (Marcos) ativas do usuário com contador regressivo (D-X) e progresso do plano.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {},
+            },
+        },
+        {
+            "name": "create_milestone",
+            "description": "Cria uma nova Data-Chave (Marco) na Agenda (ex.: corrida, concurso público, casamento).",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "title": {"type": "STRING", "description": "Nome da data-chave (ex.: 'Meia Maratona 21k')."},
+                    "target_date": {"type": "STRING", "description": "Data-alvo YYYY-MM-DD."},
+                    "kind": {"type": "STRING", "description": "'training' (corrida/treino), 'study' (concurso/estudo) ou 'project' (casamento/evento)."},
+                    "notes": {"type": "STRING", "description": "Observações ou objetivo opcional."},
+                },
+                "required": ["title", "target_date"],
+            },
+        },
+        {
+            "name": "distribute_milestone_topics",
+            "description": (
+                "Distribui uma lista ordenada de tópicos de estudo, treinos ou etapas pelos dias da semana "
+                "escolhidos até a data-alvo de uma Data-Chave (Marco)."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "milestone_id": {"type": "STRING", "description": "UUID da data-chave (obtenha via list_milestones ou create_milestone)."},
+                    "titles": {
+                        "type": "ARRAY",
+                        "items": {"type": "STRING"},
+                        "description": "Lista ordenada de tópicos/treinos/etapas para agendar.",
+                    },
+                    "weekdays": {
+                        "type": "ARRAY",
+                        "items": {"type": "STRING"},
+                        "description": "Dias da semana ('mon','tue','wed','thu','fri','sat','sun'). Padrão: seg a sex.",
+                    },
+                    "start_date": {"type": "STRING", "description": "Data inicial YYYY-MM-DD (padrão: hoje)."},
+                },
+                "required": ["milestone_id", "titles"],
             },
         },
     ]
@@ -620,6 +676,96 @@ def _execute_tool(
                 ],
             },
             "Tracker de vagas consultado",
+        )
+
+    if tool_name == "list_milestones":
+        milestones = agenda_repo.list_milestones(
+            conn, status="active", reference_date=today
+        )
+        return (
+            {
+                "milestones": [
+                    {
+                        "id": str(m.id),
+                        "title": m.title,
+                        "target_date": m.target_date.isoformat(),
+                        "kind": m.kind,
+                        "days_remaining": m.days_remaining,
+                        "progress_percent": m.progress_percent,
+                        "total_items": m.total_items,
+                        "completed_items": m.completed_items,
+                        "next_item_title": m.next_item_title,
+                    }
+                    for m in milestones
+                ]
+            },
+            f"{len(milestones)} data(s)-chave consultada(s)",
+        )
+
+    if tool_name == "create_milestone":
+        title = str(args.get("title") or "").strip()
+        target_d = _parse_iso_date(args.get("target_date"), today)
+        kind_raw = str(args.get("kind") or "project").strip().lower()
+        kind_val = kind_raw if kind_raw in {"training", "study", "project"} else "project"
+        created_ms = agenda_repo.create_milestone(
+            conn,
+            MilestoneCreate(
+                title=title,
+                target_date=target_d,
+                kind=kind_val,  # type: ignore[arg-type]
+                pinned_on_today=True,
+                notes=str(args.get("notes")).strip() if args.get("notes") else None,
+            ),
+            reference_date=today,
+        )
+        mutated_modules.add("agenda")
+        return (
+            {
+                "id": str(created_ms.id),
+                "title": created_ms.title,
+                "target_date": created_ms.target_date.isoformat(),
+                "days_remaining": created_ms.days_remaining,
+                "kind": created_ms.kind,
+            },
+            f"Data-chave criada: {created_ms.title} ({created_ms.target_date.strftime('%d/%m/%Y')})",
+        )
+
+    if tool_name == "distribute_milestone_topics":
+        raw_id = str(args.get("milestone_id") or "").strip()
+        try:
+            ms_uuid = UUID(raw_id)
+        except ValueError as exc:
+            raise BusinessRuleError("Informe um milestone_id (UUID) válido.") from exc
+        raw_titles = args.get("titles") or []
+        titles = [str(t).strip() for t in raw_titles if str(t).strip()]
+        valid_days = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+        raw_days = args.get("weekdays") or ["mon", "tue", "wed", "thu", "fri"]
+        weekdays: list[WeekdayKey] = [
+            d for d in raw_days if isinstance(d, str) and d in valid_days
+        ] or ["mon", "tue", "wed", "thu", "fri"]  # type: ignore[assignment]
+        start_d = _parse_iso_date(args.get("start_date"), today)
+        created_tasks = agenda_repo.distribute_milestone_topics(
+            conn,
+            ms_uuid,
+            MilestoneDistributeTopicsRequest(
+                titles=titles,
+                start_date=start_d,
+                weekdays=weekdays,
+            ),
+            reference_date=today,
+        )
+        mutated_modules.add("agenda")
+        return (
+            {
+                "created_count": len(created_tasks),
+                "first_date": created_tasks[0].due_on.isoformat()
+                if created_tasks and created_tasks[0].due_on
+                else None,
+                "last_date": created_tasks[-1].due_on.isoformat()
+                if created_tasks and created_tasks[-1].due_on
+                else None,
+            },
+            f"{len(created_tasks)} tópico(s) distribuído(s) no plano da data-chave",
         )
 
     return ({"error": f"Ferramenta desconhecida: {tool_name}"}, f"Ferramenta {tool_name} ignorada")

@@ -787,6 +787,18 @@ export const agendaApi = {
       },
     );
   },
+
+  rescheduleOverdueMilestoneTasks(
+    id: string,
+  ): Promise<{ rescheduled_count: number; tasks: Task[] }> {
+    return request<{ rescheduled_count: number; tasks: Task[] }>(
+      `/agenda/milestones/${encodeURIComponent(id)}/reschedule-overdue`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+      },
+    );
+  },
 };
 
 export const dashboardApi = {

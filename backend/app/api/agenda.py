@@ -20,6 +20,8 @@ from app.schemas.agenda import (
     MilestoneCreate,
     MilestoneDetailRead,
     MilestoneDistributeTopicsRequest,
+    MilestoneRescheduleOverdueRequest,
+    MilestoneRescheduleOverdueResponse,
     MilestoneStatus,
     MilestoneSummaryRead,
     MilestoneUpdate,
@@ -335,4 +337,24 @@ def distribute_milestone_topics(
     """Distribute study/training topics chronologically across selected weekdays up to target_date."""
     return agenda_repo.distribute_milestone_topics(
         conn, milestone_id, payload, reference_date=reference_date
+    )
+
+
+@router.post(
+    "/milestones/{milestone_id}/reschedule-overdue",
+    response_model=MilestoneRescheduleOverdueResponse,
+    summary="Reencaixa etapas atrasadas da data-chave nas próximas datas livres",
+)
+def reschedule_overdue_milestone_tasks(
+    milestone_id: UUID,
+    conn: DbConn,
+    payload: MilestoneRescheduleOverdueRequest | None = None,
+    reference_date: date | None = None,
+) -> MilestoneRescheduleOverdueResponse:
+    """Reschedule overdue pending tasks of a milestone onto upcoming days up to target_date."""
+    return agenda_repo.reschedule_overdue_milestone_tasks(
+        conn,
+        milestone_id,
+        payload or MilestoneRescheduleOverdueRequest(),
+        reference_date=reference_date,
     )

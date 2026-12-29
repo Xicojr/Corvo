@@ -620,3 +620,29 @@ class MilestoneDetailRead(MilestoneSummaryRead):
 
     tasks: list[TaskRead] = Field(default_factory=list)
     events: list[AgendaEventRead] = Field(default_factory=list)
+
+
+class MilestoneRescheduleOverdueRequest(BaseModel):
+    """Payload to reschedule overdue pending tasks of a milestone onto upcoming days."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start_date: date | None = None
+    weekdays: list[WeekdayKey] = Field(
+        default_factory=lambda: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    )
+
+    @field_validator("weekdays")
+    @classmethod
+    def validate_weekdays(cls, values: list[WeekdayKey]) -> list[WeekdayKey]:
+        normalized = normalize_weekdays(values)
+        if not normalized:
+            raise ValueError("Selecione ao menos um dia da semana.")
+        return normalized
+
+
+class MilestoneRescheduleOverdueResponse(BaseModel):
+    """Result of rescheduling overdue tasks of a milestone."""
+
+    rescheduled_count: int
+    tasks: list[TaskRead] = Field(default_factory=list)
