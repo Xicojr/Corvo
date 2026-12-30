@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import time
@@ -13,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 from psycopg.rows import dict_row
+from py_vapid import Vapid
 from pywebpush import WebPushException, webpush
 
 from app.core.config import Settings
@@ -298,6 +300,21 @@ def deactivate_push_subscription(conn: psycopg.Connection, endpoint: str) -> Non
         )
 
 
+def _normalize_vapid_private_key(raw_key: str) -> str:
+    """Normalize a VAPID private key from PEM or base64url into the raw 32-byte base64url string expected by pywebpush."""
+    cleaned = raw_key.strip().strip('"').strip("'").replace("\\n", "\n")
+    if "BEGIN" in cleaned:
+        try:
+            vapid = Vapid.from_pem(cleaned.encode("utf-8"))
+            raw_bytes = vapid.private_key.private_numbers().private_value.to_bytes(32, "big")
+            return base64.urlsafe_b64encode(raw_bytes).rstrip(b"=").decode("ascii")
+        except Exception as exc:
+            raise BusinessRuleError(
+                "Chave VAPID_PRIVATE_KEY em formato PEM inválido no servidor."
+            ) from exc
+    return cleaned
+
+
 def send_web_push_to_all(
     conn: psycopg.Connection,
     settings: Settings,
@@ -316,6 +333,8 @@ def send_web_push_to_all(
         raise BusinessRuleError(
             "Notificações Push ainda não configuradas (chaves VAPID ausentes no servidor)."
         )
+
+    normalized_vapid_key = _normalize_vapid_private_key(settings.vapid_private_key)
 
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
@@ -344,7 +363,6 @@ def send_web_push_to_all(
 
     sent = 0
     deactivated = 0
-    vapid_claims = {"sub": settings.vapid_subject}
 
     for sub in subs:
         started = time.perf_counter()
@@ -356,8 +374,8 @@ def send_web_push_to_all(
             webpush(
                 subscription_info=sub_info,
                 data=payload_json,
-                vapid_private_key=settings.vapid_private_key.strip().replace("\\n", "\n"),
-                vapid_claims=vapid_claims,
+                vapid_private_key=normalized_vapid_key,
+                vapid_claims={"sub": settings.vapid_subject},
                 ttl=3600,
             )
             sent += 1
@@ -401,6 +419,19 @@ def send_web_push_to_all(
                 summary=f"Falha ao enviar Push ({code or 'erro'}): {title[:60]}",
             )
             logger.warning("WebPushException (%s) ao enviar push: %s", code, exc)
+        except Exception as exc:
+            duration_ms = int((time.perf_counter() - started) * 1000)
+            record_external_api_call(
+                provider="web_push",
+                module="notifications",
+                action="web_push.send",
+                method="POST",
+                path="push-service",
+                status="error",
+                duration_ms=duration_ms,
+                summary=f"Erro inesperado no Push ({type(exc).__name__}): {title[:55]}",
+            )
+            logger.exception("Erro inesperado ao enviar push")
 
     return sent, deactivated
 
