@@ -18,7 +18,6 @@ import {
   ChevronRight,
   Circle,
   Clock,
-  CloudCog,
   Columns3,
   Flag,
   GripVertical,
@@ -161,7 +160,7 @@ export function AgendaView({
   onDeleteTask,
   onRefreshAgenda,
   onPlanMilestoneWithAI,
-  googleStatus,
+  googleStatus: _googleStatus,
   loading,
   anchorWeekStart,
   highlightedDate,
@@ -724,13 +723,6 @@ export function AgendaView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {googleStatus && (
-              <span className="border-hairline bg-well hidden items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs text-slate-400 md:inline-flex">
-                <CloudCog className="text-accent h-3.5 w-3.5" />
-                Google Calendar:{" "}
-                {googleStatus.configured ? "Conectado" : "Pronto"}
-              </span>
-            )}
             <button
               type="button"
               onClick={() =>
@@ -796,28 +788,30 @@ export function AgendaView({
               </button>
             </div>
 
-            <div className="bg-cover border-edge inline-flex items-center gap-0.5 rounded-lg border p-0.5">
-              {(
-                [
-                  { id: "all", label: "Todos" },
-                  { id: "pending", label: "Pendentes" },
-                  { id: "routines", label: "Rotinas" },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => onItemFilterChange(f.id)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    itemFilter === f.id
-                      ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
-                      : "border border-transparent text-slate-400 hover:text-slate-100"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+            {viewMode !== "milestones" && (
+              <div className="bg-cover border-edge inline-flex items-center gap-0.5 rounded-lg border p-0.5">
+                {(
+                  [
+                    { id: "all", label: "Todos" },
+                    { id: "pending", label: "Pendentes" },
+                    { id: "routines", label: "Rotinas" },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => onItemFilterChange(f.id)}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      itemFilter === f.id
+                        ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
+                        : "border border-transparent text-slate-400 hover:text-slate-100"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </header>

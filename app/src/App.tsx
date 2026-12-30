@@ -5,7 +5,6 @@ import {
   CalendarDays,
   Command,
   CreditCard,
-  FolderKanban,
   Landmark,
   LayoutDashboard,
   Plus,
@@ -237,6 +236,7 @@ export function App() {
   const [agendaInitialViewMode, setAgendaInitialViewMode] = useState<
     "day" | "week" | "milestones" | null
   >(null);
+  const [showFinanceCharts, setShowFinanceCharts] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
 
   // Overview state
@@ -1868,16 +1868,18 @@ export function App() {
               </kbd>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setAssistantOpen(true)}
-              aria-label="Abrir Assistente Corvo (Ctrl+J)"
-              title="Assistente Corvo (Ctrl+J)"
-              className="border-edge bg-panel hover:border-accent/60 hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:text-slate-50"
-            >
-              <Sparkles className="text-accent h-3.5 w-3.5 shrink-0" />
-              <span className="hidden md:inline">Assistente</span>
-            </button>
+            {activeTab !== "overview" && (
+              <button
+                type="button"
+                onClick={() => setAssistantOpen(true)}
+                aria-label="Abrir Assistente Corvo (Ctrl+J)"
+                title="Assistente Corvo (Ctrl+J)"
+                className="border-edge bg-panel hover:border-accent/60 hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:text-slate-50"
+              >
+                <Sparkles className="text-accent h-3.5 w-3.5 shrink-0" />
+                <span className="hidden md:inline">Assistente</span>
+              </button>
+            )}
 
             {headerBalance !== null && activeTab !== "overview" && (
               <button
@@ -1955,6 +1957,10 @@ export function App() {
               <OverviewView
                 overview={overview}
                 loading={overviewLoading}
+                onAskAssistant={(prompt) => {
+                  setAssistantInitialPrompt(prompt);
+                  setAssistantOpen(true);
+                }}
                 onOpenNewTransaction={() => setTxModalOpen(true)}
                 onOpenNewEvent={() => openCreateEvent()}
                 onOpenNewTask={() => openCreateTask()}
@@ -1998,22 +2004,17 @@ export function App() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setCardsModalOpen(true)}
-                      className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold text-slate-200 transition-colors"
-                    >
-                      <CreditCard className="text-accent h-3.5 w-3.5" />
-                      Cartões
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCatModalOpen(true)}
-                      className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold text-slate-200 transition-colors"
-                    >
-                      <FolderKanban className="text-accent h-3.5 w-3.5" />
-                      Categorias
-                    </button>
+                    {(financeSubView === "ledger" ||
+                      financeSubView === "invoices") && (
+                      <button
+                        type="button"
+                        onClick={() => setCardsModalOpen(true)}
+                        className="border-edge bg-panel hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold text-slate-200 transition-colors"
+                      >
+                        <CreditCard className="text-accent h-3.5 w-3.5" />
+                        Cartões
+                      </button>
+                    )}
                     {financeSubView === "wishlist" ? (
                       <button
                         type="button"
@@ -2195,14 +2196,29 @@ export function App() {
                       </div>
                     )}
                   <SummaryCards summary={summary} />
-                  <FinanceCharts
-                    analytics={analytics}
-                    loading={financeLoading}
-                    months={analyticsMonths}
-                    onMonthsChange={(nextMonths) =>
-                      setAnalyticsMonths(nextMonths)
-                    }
-                  />
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setShowFinanceCharts((prev) => !prev)}
+                        className="border-edge bg-panel hover:bg-hover rounded-lg border px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:text-slate-100"
+                      >
+                        {showFinanceCharts
+                          ? "Ocultar gráficos"
+                          : "Ver gráficos e evolução"}
+                      </button>
+                    </div>
+                    {showFinanceCharts && (
+                      <FinanceCharts
+                        analytics={analytics}
+                        loading={financeLoading}
+                        months={analyticsMonths}
+                        onMonthsChange={(nextMonths) =>
+                          setAnalyticsMonths(nextMonths)
+                        }
+                      />
+                    )}
+                  </div>
                   <TransactionList
                     transactions={transactions}
                     cards={cards}

@@ -5,15 +5,17 @@ import {
   CalendarPlus,
   Check,
   CheckCircle2,
+  ChevronDown,
   Circle,
   CornerDownLeft,
   ExternalLink,
   Flag,
-  Link2,
   ListTodo,
   Loader2,
+  MoreHorizontal,
   Plus,
   RotateCw,
+  Sparkles,
   Wallet,
   XCircle,
 } from "lucide-react";
@@ -23,15 +25,10 @@ import {
   formatDateBR,
   formatEventWhenBR,
   formatMonthYearBR,
-  formatRecurrenceSummary,
   getEffectiveEventTimesForDay,
   toNumericAmount,
 } from "../lib/formatters";
-import {
-  isLikelyUrl,
-  parseQuickFinanceInput,
-  parseQuickTaskInput,
-} from "../lib/quickCapture";
+import { isLikelyUrl, parseQuickFinanceInput } from "../lib/quickCapture";
 import type { SuggestedSlot } from "../lib/smartReschedule";
 import type {
   AgendaEvent,
@@ -43,11 +40,10 @@ import type { TransactionCreate } from "../types/finance";
 import { JOB_STATUS_META, type JobApplication } from "../types/jobs";
 import { SmartRescheduleModal } from "./SmartRescheduleModal";
 
-type CaptureMode = "expense" | "task" | "job_url";
-
 interface OverviewViewProps {
   overview: DashboardOverview | null;
   loading: boolean;
+  onAskAssistant: (prompt: string) => void;
   onOpenNewTransaction: () => void;
   onOpenNewEvent: () => void;
   onOpenNewTask: () => void;
@@ -128,12 +124,12 @@ function currentTimeHHMM(): string {
 export function OverviewView({
   overview,
   loading,
+  onAskAssistant,
   onOpenNewTransaction,
   onOpenNewEvent,
   onOpenNewTask,
   onOpenNewJob,
   onQuickCreateTransaction,
-  onQuickCreateTask,
   onImportJobFromUrl,
   onEditEvent,
   onEditTask,
@@ -149,10 +145,11 @@ export function OverviewView({
   onNavigateJobs,
   onOpenMilestone,
 }: OverviewViewProps) {
-  const [captureMode, setCaptureMode] = useState<CaptureMode>("expense");
   const [captureInput, setCaptureInput] = useState("");
   const [captureSubmitting, setCaptureSubmitting] = useState(false);
   const [captureError, setCaptureError] = useState<string | null>(null);
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
   const [rescheduleTarget, setRescheduleTarget] = useState<{
     event: AgendaEvent;
     occurrenceDate: string;
@@ -161,35 +158,37 @@ export function OverviewView({
   const referenceDate = overview?.reference_date ?? "";
   const nowHHMM = currentTimeHHMM();
 
-  const livePreview = useMemo(() => {
+  const hybridIntent = useMemo(() => {
     const raw = captureInput.trim();
     if (!raw) {
       return null;
     }
-    if (captureMode === "job_url" || isLikelyUrl(raw)) {
-      return isLikelyUrl(raw)
-        ? { text: "Importar URL", tone: "text-accent" }
-        : null;
-    }
-    if (captureMode === "expense") {
-      const parsed = parseQuickFinanceInput(raw);
-      if (!parsed) {
-        return null;
-      }
-      const isIncome = parsed.kind === "income";
+    if (isLikelyUrl(raw)) {
       return {
-        text: `${isIncome ? "+" : "-"}${formatCurrencyBRL(parsed.amount)}`,
-        tone: isIncome ? "text-emerald-400" : "text-rose-400",
+        kind: "job_url" as const,
+        label: "Importar vaga",
+        tone: "text-accent",
       };
     }
-    const parsedTask = parseQuickTaskInput(raw);
-    if (!parsedTask) {
-      return null;
+    const wordCount = raw.split(/\s+/).length;
+    if (wordCount <= 5 && !raw.includes("?")) {
+      const parsed = parseQuickFinanceInput(raw);
+      if (parsed) {
+        const isIncome = parsed.kind === "income";
+        return {
+          kind: "finance" as const,
+          parsed,
+          label: `${isIncome ? "+" : "-"}${formatCurrencyBRL(parsed.amount)}`,
+          tone: isIncome ? "text-emerald-400" : "text-rose-400",
+        };
+      }
     }
-    return parsedTask.priority === "high"
-      ? { text: "Prioridade alta", tone: "text-amber-300" }
-      : null;
-  }, [captureInput, captureMode]);
+    return {
+      kind: "assistant" as const,
+      label: "Corvo IA",
+      tone: "text-accent",
+    };
+  }, [captureInput]);
 
   const visibleTodayEvents = useMemo(() => {
     if (!overview) {
@@ -200,7 +199,7 @@ export function OverviewView({
     );
   }, [overview]);
 
-  const nextSpotlightEvent = useMemo(() => {
+  const nextSpotlightEventId = useMemo(() => {
     if (!overview) {
       return null;
     }
@@ -217,8 +216,8 @@ export function OverviewView({
       const times = getEffectiveEventTimesForDay(evt, overview.reference_date);
       return times.endTime >= nowHHMM;
     });
-    return upcomingNow ?? scheduledToday[0];
-  }, [nowHHMM, overview]);
+    return (upcomingNow ?? scheduledToday[0]).id;
+  }, [nowHHMM, overview, visibleTodayEvents]);
 
   const dueTodayOrOverdueTasks = useMemo(() => {
     if (!overview) {
@@ -256,8 +255,8 @@ export function OverviewView({
 
   if (loading && !overview) {
     return (
-      <div className="space-y-7">
-        <div className="bg-well h-24 animate-pulse rounded-xl" />
+      <div className="space-y-6">
+        <div className="bg-well h-20 animate-pulse rounded-xl" />
         <div className="grid gap-10 lg:grid-cols-12">
           <div className="bg-well h-72 animate-pulse rounded-xl lg:col-span-7" />
           <div className="bg-well h-72 animate-pulse rounded-xl lg:col-span-5" />
@@ -305,59 +304,40 @@ export function OverviewView({
         ? 100
         : 0;
 
-  async function handleQuickCaptureSubmit(e: FormEvent) {
+  async function handleHybridSubmit(e: FormEvent) {
     e.preventDefault();
     const raw = captureInput.trim();
-    if (!raw) {
+    if (!raw || !hybridIntent) {
+      return;
+    }
+
+    if (hybridIntent.kind === "assistant") {
+      setCaptureInput("");
+      setCaptureError(null);
+      onAskAssistant(raw);
       return;
     }
 
     setCaptureSubmitting(true);
     setCaptureError(null);
     try {
-      if (captureMode === "job_url" || isLikelyUrl(raw)) {
-        if (!isLikelyUrl(raw)) {
-          setCaptureError(
-            "Cole um link válido começando com https:// ou http://.",
-          );
-          return;
-        }
+      if (hybridIntent.kind === "job_url") {
         await onImportJobFromUrl(raw);
         setCaptureInput("");
         return;
       }
 
-      if (captureMode === "expense") {
-        const parsed = parseQuickFinanceInput(raw);
-        if (!parsed) {
-          setCaptureError(
-            'Informe descrição e valor — ex.: "Almoço 38,50" ou "+Freela 1200".',
-          );
-          return;
-        }
+      if (hybridIntent.kind === "finance") {
         await onQuickCreateTransaction({
           category_id: null,
-          kind: parsed.kind,
-          amount: parsed.amount,
-          description: parsed.description,
+          kind: hybridIntent.parsed.kind,
+          amount: hybridIntent.parsed.amount,
+          description: hybridIntent.parsed.description,
           occurred_on: referenceDate,
           source: "natural_language",
         });
         setCaptureInput("");
-        return;
       }
-
-      const parsedTask = parseQuickTaskInput(raw);
-      if (!parsedTask) {
-        setCaptureError("Digite o título da tarefa.");
-        return;
-      }
-      await onQuickCreateTask(
-        parsedTask.title,
-        parsedTask.priority,
-        referenceDate,
-      );
-      setCaptureInput("");
     } catch (err) {
       setCaptureError(
         err instanceof Error
@@ -369,49 +349,40 @@ export function OverviewView({
     }
   }
 
-  const capturePlaceholder =
-    captureMode === "expense"
-      ? 'Ex.: "Almoço 38,50" ou "+Freela 1500"…'
-      : captureMode === "task"
-        ? 'Nova tarefa para hoje (termine com "!" p/ prioridade alta)…'
-        : "Cole o link da vaga (Gupy, Greenhouse, Lever…)…";
-
   const radarJobs =
     jobsSection.upcoming_followups.length > 0
       ? jobsSection.upcoming_followups.slice(0, 4)
       : jobsSection.recent_active.slice(0, 4);
 
   return (
-    <div className="space-y-7">
-      {/* 1. High-Clarity Day Header + Single-Rail Omni Capture Bar */}
-      <section aria-label="Cabeçalho do dia e captura rápida" className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold tracking-[-0.025em] text-slate-50 sm:text-[26px]">
-              {formatFullHeadingDate(referenceDate)}
-            </h1>
-          </div>
+    <div className="space-y-6">
+      {/* 1. Calm Day Header + Legible Key Dates + Single Hybrid Corvo Bar */}
+      <section aria-label="Cabeçalho do dia e barra do Corvo" className="space-y-3.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h1 className="text-2xl font-bold tracking-[-0.025em] text-slate-50 sm:text-[26px]">
+            {formatFullHeadingDate(referenceDate)}
+          </h1>
 
-          <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-slate-400 tabular-nums">
-            <span className="border-hairline bg-well rounded-md border px-2.5 py-1">
-              {agenda.events_today_count} compromissos
-            </span>
-            <span className="border-hairline bg-well rounded-md border px-2.5 py-1">
-              {agenda.pending_tasks_count} tarefas
+          <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-slate-400 tabular-nums">
+            <span>
+              {completedTodayEvents}/{totalTodayEvents} compromissos
+              {dueTodayOrOverdueTasks.length > 0
+                ? ` · ${dueTodayOrOverdueTasks.length} prazo(s)`
+                : ""}
             </span>
             {jobsSection.summary.interviewing > 0 && (
               <button
                 type="button"
                 onClick={onNavigateJobs}
-                className="text-accent border-edge bg-panel hover:border-accent/60 rounded-md border px-2.5 py-1 transition-colors"
+                className="text-accent hover:text-accent-hover font-semibold transition-colors"
               >
-                {jobsSection.summary.interviewing} entrevista(s)
+                {jobsSection.summary.interviewing} entrevista(s) →
               </button>
             )}
           </div>
         </div>
 
-        {/* Single-row 34px Key Dates Countdown Rail (zero vertical clutter on mobile) */}
+        {/* Key Dates Countdown Strip (wider readable titles, hide 0% noise) */}
         {(agenda.milestones ?? []).length > 0 && (
           <div
             aria-label="Datas-chave em contagem regressiva"
@@ -435,10 +406,10 @@ export function OverviewView({
                   <span className="text-accent font-mono font-bold tabular-nums">
                     {countdown}
                   </span>
-                  <span className="max-w-[140px] truncate font-medium text-slate-100">
+                  <span className="max-w-[240px] truncate font-medium text-slate-100 sm:max-w-[280px]">
                     {ms.title}
                   </span>
-                  {ms.total_items > 0 && (
+                  {ms.total_items > 0 && ms.progress_percent > 0 && (
                     <span className="font-mono text-[11px] text-slate-400 tabular-nums">
                       {ms.progress_percent}%
                     </span>
@@ -449,51 +420,18 @@ export function OverviewView({
           </div>
         )}
 
-        <form onSubmit={handleQuickCaptureSubmit} className="space-y-2.5">
-          <div className="focus-within:border-accent/70 border-edge bg-well flex flex-col gap-2 rounded-xl border p-1.5 transition-colors sm:flex-row sm:items-center">
-            <div
-              role="group"
-              aria-label="Tipo de captura rápida"
-              className="bg-cover inline-flex shrink-0 items-center gap-0.5 self-start rounded-lg p-0.5 sm:self-auto"
-            >
-              {(
-                [
-                  { id: "expense", label: "Gasto", icon: Wallet },
-                  { id: "task", label: "Tarefa", icon: ListTodo },
-                  { id: "job_url", label: "Vaga URL", icon: Link2 },
-                ] as const
-              ).map((item) => {
-                const Icon = item.icon;
-                const active = captureMode === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setCaptureMode(item.id);
-                      setCaptureError(null);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                      active
-                        ? "bg-brand-soft text-brand-soft-fg border-brand-soft-edge border"
-                        : "border border-transparent text-slate-400 hover:text-slate-100"
-                    }`}
-                  >
-                    <Icon
-                      className={`h-3.5 w-3.5 ${active ? "text-accent" : ""}`}
-                    />
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-1 items-center gap-2 pl-1">
+        {/* Single Hybrid Corvo Bar + Compact "+ Novo ▾" Menu */}
+        <form onSubmit={handleHybridSubmit} className="space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="focus-within:border-accent/70 border-edge bg-well flex flex-1 items-center gap-2 rounded-xl border px-3 py-1.5 transition-colors">
+              <Sparkles className="text-accent h-4 w-4 shrink-0" />
               <label className="min-w-0 flex-1">
-                <span className="sr-only">Captura rápida</span>
+                <span className="sr-only">
+                  Peça ao Assistente Corvo ou registre gasto e link de vaga
+                </span>
                 <input
-                  type={captureMode === "job_url" ? "url" : "text"}
-                  name="quick_capture"
+                  type="text"
+                  name="corvo_hybrid_bar"
                   autoComplete="off"
                   value={captureInput}
                   onChange={(e) => {
@@ -502,64 +440,109 @@ export function OverviewView({
                       setCaptureError(null);
                     }
                   }}
-                  placeholder={capturePlaceholder}
-                  className="w-full bg-transparent py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none sm:text-sm"
+                  placeholder='Peça ao Corvo, lance um gasto ("Almoço 38,50") ou cole link de vaga…'
+                  className="w-full bg-transparent py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none sm:text-sm"
                 />
               </label>
 
-              {livePreview && (
+              {hybridIntent && (
                 <span
-                  className={`border-edge bg-panel hidden shrink-0 rounded-md border px-2 py-0.5 font-mono text-xs font-semibold tabular-nums md:inline-block ${livePreview.tone}`}
+                  className={`border-edge bg-panel hidden shrink-0 rounded-md border px-2 py-0.5 font-mono text-xs font-semibold tabular-nums sm:inline-block ${hybridIntent.tone}`}
                 >
-                  {livePreview.text}
+                  {hybridIntent.label}
                 </span>
               )}
 
               <button
                 type="submit"
                 disabled={captureSubmitting || !captureInput.trim()}
-                className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors disabled:opacity-40"
+                aria-label="Enviar"
+                className="border-edge bg-panel hover:border-accent/60 hover:bg-hover inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold text-slate-100 transition-colors disabled:opacity-40"
               >
                 {captureSubmitting ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Salvando…
-                  </>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <>
-                    <span>Registrar</span>
-                    <CornerDownLeft className="hidden h-3 w-3 opacity-80 sm:inline" />
-                  </>
+                  <CornerDownLeft className="text-accent h-3.5 w-3.5" />
                 )}
               </button>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onOpenNewEvent}
-              className="hover:border-edge hover:bg-hover inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-xs text-slate-400 transition-colors hover:text-slate-100"
-            >
-              <Plus className="text-accent h-3 w-3" />
-              Nova atividade
-            </button>
-            <button
-              type="button"
-              onClick={onOpenNewTransaction}
-              className="hover:border-edge hover:bg-hover inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-xs text-slate-400 transition-colors hover:text-slate-100"
-            >
-              <Plus className="text-accent h-3 w-3" />
-              Lançamento completo
-            </button>
-            <button
-              type="button"
-              onClick={onOpenNewJob}
-              className="hover:border-edge hover:bg-hover inline-flex items-center gap-1 rounded-md border border-transparent px-2 py-1 text-xs text-slate-400 transition-colors hover:text-slate-100"
-            >
-              <Briefcase className="text-accent h-3 w-3" />
-              Vaga manual
-            </button>
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                aria-expanded={newMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setNewMenuOpen((prev) => !prev)}
+                className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition-colors"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Novo</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+              </button>
+
+              {newMenuOpen && (
+                <>
+                  <div
+                    aria-hidden="true"
+                    onClick={() => setNewMenuOpen(false)}
+                    className="fixed inset-0 z-30"
+                  />
+                  <div
+                    role="menu"
+                    className="bg-panel border-edge absolute right-0 z-40 mt-1.5 w-48 rounded-xl border p-1 text-xs"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setNewMenuOpen(false);
+                        onOpenNewEvent();
+                      }}
+                      className="hover:bg-hover flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-slate-100 transition-colors"
+                    >
+                      <CalendarPlus className="text-accent h-3.5 w-3.5" />
+                      Compromisso / Rotina
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setNewMenuOpen(false);
+                        onOpenNewTask();
+                      }}
+                      className="hover:bg-hover flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-slate-100 transition-colors"
+                    >
+                      <ListTodo className="text-accent h-3.5 w-3.5" />
+                      Tarefa / Prazo
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setNewMenuOpen(false);
+                        onOpenNewTransaction();
+                      }}
+                      className="hover:bg-hover flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-slate-100 transition-colors"
+                    >
+                      <Wallet className="text-accent h-3.5 w-3.5" />
+                      Lançamento completo
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setNewMenuOpen(false);
+                        onOpenNewJob();
+                      }}
+                      className="hover:bg-hover flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-slate-100 transition-colors"
+                    >
+                      <Briefcase className="text-accent h-3.5 w-3.5" />
+                      Vaga manual
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
 
           {captureError && (
@@ -573,89 +556,9 @@ export function OverviewView({
         </form>
       </section>
 
-      {/* Immediate Next Commitment Spotlight */}
-      {nextSpotlightEvent && (
-        <div className="border-edge bg-panel flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <span className="text-accent border-edge bg-well shrink-0 rounded-md border px-2 py-1 font-mono text-xs font-semibold tabular-nums">
-              {nextSpotlightEvent.all_day
-                ? "HOJE"
-                : getEffectiveEventTimesForDay(
-                    nextSpotlightEvent,
-                    referenceDate,
-                  ).startTime}
-            </span>
-            <div className="min-w-0 flex-1">
-              <button
-                type="button"
-                onClick={() =>
-                  onEditEvent(
-                    nextSpotlightEvent,
-                    nextSpotlightEvent.original_occurrence_date || referenceDate,
-                  )
-                }
-                className="hover:text-accent block w-full truncate text-left text-sm font-semibold text-slate-50 transition-colors"
-              >
-                {nextSpotlightEvent.title}
-              </button>
-              {nextSpotlightEvent.location && (
-                <p className="truncate text-xs text-slate-400">
-                  {nextSpotlightEvent.location}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-auto">
-            <button
-              type="button"
-              onClick={() =>
-                void onToggleEventDone(
-                  nextSpotlightEvent,
-                  nextSpotlightEvent.original_occurrence_date || referenceDate,
-                )
-              }
-              className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
-            >
-              <Check className="h-3.5 w-3.5" />
-              Concluir
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void onMarkEventNotDone(
-                  nextSpotlightEvent,
-                  nextSpotlightEvent.original_occurrence_date || referenceDate,
-                )
-              }
-              title="Marcar como não cumprido (sai de Hoje e mantém registro na Agenda)"
-              className="border-edge bg-well hover:bg-hover inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:text-rose-400"
-            >
-              <XCircle className="h-3.5 w-3.5" />
-              Não cumpri
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setRescheduleTarget({
-                  event: nextSpotlightEvent,
-                  occurrenceDate:
-                    nextSpotlightEvent.original_occurrence_date ||
-                    referenceDate,
-                })
-              }
-              className="border-edge bg-well hover:bg-hover inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:text-slate-50"
-            >
-              <RotateCw className="h-3 w-3" />
-              Reagendar
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 2. Asymmetric 12-Column Operational Workspace (No Nested Card Boxes) */}
+      {/* 2. Asymmetric 12-Column Operational Workspace */}
       <div className="grid grid-cols-1 gap-9 pt-1 lg:grid-cols-12 xl:gap-12">
-        {/* LEFT COLUMN (7/12) — ROTEIRO DE HOJE & PRÓXIMOS DIAS */}
+        {/* LEFT COLUMN (7/12) — ROTEIRO DE HOJE (ACTIVE ITEM IN-PLACE, ZERO DUPLICATION) */}
         <section
           aria-label="Roteiro de hoje"
           className="min-w-0 space-y-8 lg:col-span-7"
@@ -718,136 +621,164 @@ export function OverviewView({
                       onClick={() => onEditJob(job)}
                       className="flex min-w-0 flex-1 items-baseline gap-3 text-left"
                     >
-                      <span className="w-12 shrink-0 font-mono text-xs font-semibold text-amber-300 tabular-nums">
+                      <span className="w-20 shrink-0 font-mono text-xs font-semibold text-amber-300 tabular-nums">
                         HOJE
                       </span>
                       <span className="truncate text-sm font-medium text-slate-100">
                         Follow-up · {job.role_title} ({job.company})
                       </span>
                     </button>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <span className="border-tag-edge bg-tag text-tag-fg rounded-md border px-2 py-0.5 text-[11px]">
-                        Vaga
-                      </span>
-                      {job.url && (
-                        <a
-                          href={job.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Abrir link de ${job.role_title}`}
-                          className="rounded p-1 text-slate-400 hover:text-slate-100"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                        </a>
-                      )}
-                    </div>
+                    {job.url && (
+                      <a
+                        href={job.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Abrir link de ${job.role_title}`}
+                        className="rounded p-1 text-slate-400 hover:text-slate-100"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
                   </div>
                 ))}
 
                 {visibleTodayEvents.map((evt) => {
                   const isDone = evt.status === "completed";
+                  const isSpotlight =
+                    !isDone && evt.id === nextSpotlightEventId;
                   const times = getEffectiveEventTimesForDay(
                     evt,
                     referenceDate,
                   );
                   const occDate =
                     evt.original_occurrence_date || referenceDate;
+                  const rowKey = `evt-${evt.id}`;
+                  const menuOpen = openRowMenuId === rowKey;
 
                   return (
                     <div
-                      key={`evt-${evt.id}`}
-                      className={`group hover:bg-hover -mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors ${
-                        isDone ? "opacity-55" : ""
+                      key={rowKey}
+                      className={`relative flex items-center justify-between gap-3 transition-colors ${
+                        isSpotlight
+                          ? "border-edge bg-panel my-1.5 rounded-xl border px-3 py-3"
+                          : `hover:bg-hover -mx-2 rounded-lg px-2 py-2.5 ${isDone ? "opacity-55" : ""}`
                       }`}
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => void onToggleEventDone(evt, occDate)}
-                          aria-label={
-                            isDone
-                              ? `Reabrir ${evt.title}`
-                              : `Concluir ${evt.title}`
-                          }
-                          className="hover:text-accent shrink-0 rounded-md p-1 text-slate-400 transition-colors"
-                        >
-                          {isDone ? (
-                            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                          ) : (
-                            <Circle className="h-4 w-4" />
-                          )}
-                        </button>
-
+                        {!isSpotlight && (
+                          <button
+                            type="button"
+                            onClick={() => void onToggleEventDone(evt, occDate)}
+                            aria-label={
+                              isDone
+                                ? `Reabrir ${evt.title}`
+                                : `Concluir ${evt.title}`
+                            }
+                            className="hover:text-accent shrink-0 rounded-md p-1 text-slate-400 transition-colors"
+                          >
+                            {isDone ? (
+                              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                            ) : (
+                              <Circle className="h-4 w-4" />
+                            )}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onEditEvent(evt, occDate)}
                           className="flex min-w-0 flex-1 items-baseline gap-3 text-left"
                         >
-                          <span className="text-accent w-12 shrink-0 font-mono text-xs font-semibold tabular-nums">
-                            {evt.all_day ? "Dia" : times.startTime}
+                          <span className="text-accent w-20 shrink-0 font-mono text-xs font-semibold tabular-nums">
+                            {evt.all_day
+                              ? "Dia todo"
+                              : `${times.startTime}–${times.endTime}`}
                           </span>
                           <div className="min-w-0 flex-1">
                             <p
-                              className={`truncate text-sm font-medium ${
-                                isDone
-                                  ? "text-slate-400 line-through"
-                                  : "text-slate-100"
+                              className={`truncate text-sm ${
+                                isSpotlight
+                                  ? "font-semibold text-slate-50"
+                                  : isDone
+                                    ? "font-medium text-slate-400 line-through"
+                                    : "font-medium text-slate-100"
                               }`}
                             >
                               {evt.title}
                             </p>
-                            {(evt.description || evt.location) && (
-                              <p className="truncate text-xs text-slate-500">
-                                {evt.location ?? ""}
-                                {evt.location && evt.description ? " · " : ""}
-                                {evt.description ?? ""}
+                            {isSpotlight && (evt.location || evt.description) && (
+                              <p className="mt-0.5 truncate text-xs text-slate-400">
+                                {evt.location || evt.description}
                               </p>
                             )}
                           </div>
                         </button>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-2">
-                        {evt.is_routine && (
-                          <span className="border-tag-edge bg-tag text-tag-fg hidden rounded-md border px-2 py-0.5 text-[11px] sm:inline-block">
-                            {evt.parent_event_id
-                              ? "Ajustado"
-                              : formatRecurrenceSummary(
-                                  evt.recurrence_pattern,
-                                  evt.recurrence_weekdays,
-                                )}
-                          </span>
-                        )}
-                        {!isDone && (
-                          <>
+                      {!isDone && (
+                        <div className="relative flex shrink-0 items-center gap-1.5">
+                          {isSpotlight && (
                             <button
                               type="button"
                               onClick={() =>
-                                void onMarkEventNotDone(evt, occDate)
+                                void onToggleEventDone(evt, occDate)
                               }
-                              title="Marcar como não cumprido (mantém histórico na Agenda)"
-                              aria-label={`Marcar ${evt.title} como não cumprido`}
-                              className="hover:bg-panel rounded-md p-1.5 text-slate-400 transition-colors hover:text-rose-400"
+                              className="bg-brand hover:bg-brand-hover text-brand-fg inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors"
                             >
-                              <XCircle className="h-3.5 w-3.5" />
+                              <Check className="h-3.5 w-3.5" />
+                              Concluir
                             </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setRescheduleTarget({
-                                  event: evt,
-                                  occurrenceDate: occDate,
-                                })
-                              }
-                              title="Reagendar compromisso"
-                              aria-label={`Reagendar ${evt.title}`}
-                              className="hover:bg-panel rounded-md p-1.5 text-slate-400 transition-colors hover:text-slate-100"
-                            >
-                              <RotateCw className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
+                          )}
+
+                          <button
+                            type="button"
+                            aria-label={`Mais ações para ${evt.title}`}
+                            aria-expanded={menuOpen}
+                            onClick={() =>
+                              setOpenRowMenuId(menuOpen ? null : rowKey)
+                            }
+                            className="hover:bg-panel rounded-md p-1.5 text-slate-400 transition-colors hover:text-slate-100"
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </button>
+
+                          {menuOpen && (
+                            <>
+                              <div
+                                aria-hidden="true"
+                                onClick={() => setOpenRowMenuId(null)}
+                                className="fixed inset-0 z-30"
+                              />
+                              <div className="bg-panel border-edge absolute top-8 right-0 z-40 w-40 rounded-xl border p-1 text-xs">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenRowMenuId(null);
+                                    setRescheduleTarget({
+                                      event: evt,
+                                      occurrenceDate: occDate,
+                                    });
+                                  }}
+                                  className="hover:bg-hover flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-slate-200"
+                                >
+                                  <RotateCw className="text-accent h-3.5 w-3.5" />
+                                  Reagendar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenRowMenuId(null);
+                                    void onMarkEventNotDone(evt, occDate);
+                                  }}
+                                  className="hover:bg-hover flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-rose-300"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  Não cumpri
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -856,10 +787,12 @@ export function OverviewView({
                   const isOverdue = Boolean(
                     task.due_on && task.due_on < referenceDate,
                   );
+                  const rowKey = `task-${task.id}`;
+                  const menuOpen = openRowMenuId === rowKey;
                   return (
                     <div
-                      key={`task-${task.id}`}
-                      className="hover:bg-hover -mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors"
+                      key={rowKey}
+                      className="hover:bg-hover relative -mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-2.5">
                         <button
@@ -883,7 +816,7 @@ export function OverviewView({
                           className="flex min-w-0 flex-1 items-baseline gap-3 text-left"
                         >
                           <span
-                            className={`w-12 shrink-0 font-mono text-xs font-semibold tabular-nums ${
+                            className={`w-20 shrink-0 font-mono text-xs font-semibold tabular-nums ${
                               isOverdue ? "text-rose-400" : "text-slate-400"
                             }`}
                           >
@@ -897,32 +830,44 @@ export function OverviewView({
                         </button>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <span
-                          className={`rounded-md border px-2 py-0.5 text-[11px] ${
-                            isOverdue
-                              ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
-                              : "border-tag-edge bg-tag text-tag-fg"
-                          }`}
-                        >
-                          {isOverdue ? "Atrasada" : "Tarefa"}
-                        </span>
+                      <div className="relative flex shrink-0 items-center gap-1">
                         <button
                           type="button"
+                          aria-label={`Mais ações para ${task.title}`}
                           onClick={() =>
-                            void onMarkTaskNotDone(
-                              task,
-                              task.original_occurrence_date ||
-                                task.due_on ||
-                                referenceDate,
-                            )
+                            setOpenRowMenuId(menuOpen ? null : rowKey)
                           }
-                          title="Marcar como não cumprida (mantém histórico na Agenda)"
-                          aria-label={`Marcar tarefa ${task.title} como não cumprida`}
-                          className="hover:bg-panel rounded-md p-1.5 text-slate-400 transition-colors hover:text-rose-400"
+                          className="hover:bg-panel rounded-md p-1.5 text-slate-400 transition-colors hover:text-slate-100"
                         >
-                          <XCircle className="h-3.5 w-3.5" />
+                          <MoreHorizontal className="h-4 w-4" />
                         </button>
+                        {menuOpen && (
+                          <>
+                            <div
+                              aria-hidden="true"
+                              onClick={() => setOpenRowMenuId(null)}
+                              className="fixed inset-0 z-30"
+                            />
+                            <div className="bg-panel border-edge absolute top-8 right-0 z-40 w-40 rounded-xl border p-1 text-xs">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenRowMenuId(null);
+                                  void onMarkTaskNotDone(
+                                    task,
+                                    task.original_occurrence_date ||
+                                      task.due_on ||
+                                      referenceDate,
+                                  );
+                                }}
+                                className="hover:bg-hover flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-rose-300"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                Não cumpri
+                              </button>
+                            </div>
+                          </>
+                        )}
                       </div>
                     </div>
                   );
@@ -1046,11 +991,6 @@ export function OverviewView({
                       >
                         {tx.description}
                       </span>
-                      {isPaused && (
-                        <span className="shrink-0 rounded border border-amber-500/35 bg-amber-500/12 px-1 py-0.5 text-[9px] font-semibold text-amber-400">
-                          Pausada
-                        </span>
-                      )}
                     </div>
                     <span
                       className={`shrink-0 font-mono font-semibold tabular-nums ${
@@ -1074,7 +1014,7 @@ export function OverviewView({
           <section aria-label="Radar de vagas">
             <div className="border-hairline flex items-center justify-between gap-2 border-b pb-2.5">
               <h2 className="text-sm font-semibold text-slate-200">
-                Carreira & Vagas
+                Carreira &amp; Vagas
               </h2>
               <button
                 type="button"
@@ -1154,25 +1094,14 @@ export function OverviewView({
                     >
                       {task.title}
                     </button>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => void onMarkTaskNotDone(task)}
-                        title="Marcar como não cumprida (mantém registro na Agenda)"
-                        aria-label={`Marcar ${task.title} como não cumprida`}
-                        className="hover:bg-panel rounded-md p-1 text-slate-400 transition-colors hover:text-rose-400"
-                      >
-                        <XCircle className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void onScheduleTaskToday(task)}
-                        className="border-tag-edge bg-tag text-tag-fg hover:border-edge inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors hover:text-slate-50"
-                      >
-                        <CalendarPlus className="h-3 w-3" />
-                        Hoje
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void onScheduleTaskToday(task)}
+                      className="border-tag-edge bg-tag text-tag-fg hover:border-edge inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors hover:text-slate-50"
+                    >
+                      <CalendarPlus className="h-3 w-3" />
+                      Hoje
+                    </button>
                   </li>
                 ))}
               </ul>
