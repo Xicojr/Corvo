@@ -11,6 +11,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
+from py_vapid import Vapid
 
 from app.core.auth import require_authenticated
 from app.core.config import Settings, get_settings
@@ -18,7 +19,11 @@ from app.core.db import get_db
 from app.main import app
 from app.repositories import agenda as agenda_repo
 from app.schemas.agenda import AgendaEventCreate, CustomNotificationRule, TaskCreate
-from app.services.notifications import collect_due_alerts, dispatch_due_notifications
+from app.services.notifications import (
+    _normalize_vapid_private_key,
+    collect_due_alerts,
+    dispatch_due_notifications,
+)
 
 
 @pytest.fixture()
@@ -344,3 +349,18 @@ def test_per_item_custom_notifications_and_quiet_hours_anticipation(
         now_local=event_day.replace(hour=13, minute=56),
     )
     assert not any(str(muted_evt.id) in a.dedupe_key for a in muted_check)
+
+
+def test_normalize_vapid_pem_key_to_pywebpush_base64url() -> None:
+    """PEM-encoded VAPID_PRIVATE_KEY (with escaped \\n) converts cleanly for pywebpush."""
+    vapid = Vapid()
+    vapid.generate_keys()
+    pem_escaped = vapid.private_pem().decode("utf-8").replace("\n", "\\n")
+
+    normalized = _normalize_vapid_private_key(pem_escaped)
+    assert "BEGIN" not in normalized
+    # Must be accepted directly by Vapid.from_string (used internally by pywebpush)
+    reloaded = Vapid.from_string(normalized)
+    assert reloaded.private_key.private_numbers().private_value == (
+        vapid.private_key.private_numbers().private_value
+    )
