@@ -48,6 +48,12 @@ logger = logging.getLogger(__name__)
 
 _GEMINI_TIMEOUT_SECONDS = 25.0
 _MAX_TOOL_ROUNDS = 8
+_RETRYABLE_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
+_FALLBACK_GEMINI_MODELS: tuple[str, ...] = (
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+)
+_RETRY_BACKOFF_SECONDS = 0.6
 _WEEKDAY_NAMES_PT = (
     "Segunda-feira",
     "Terça-feira",
@@ -1090,85 +1096,128 @@ def _execute_tool(
     return ({"error": f"Ferramenta desconhecida: {tool_name}"}, f"Ferramenta {tool_name} ignorada")
 
 
+def _candidate_models(primary_model: str) -> list[str]:
+    """Build ordered, deduplicated list of Gemini models (primary + stable GA fallbacks)."""
+    models: list[str] = []
+    for candidate in (primary_model.strip(), *_FALLBACK_GEMINI_MODELS):
+        if candidate and candidate not in models:
+            models.append(candidate)
+    return models
+
+
 def call_gemini_generate_content(
     *,
     api_key: str,
     model: str,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    """Invoke Google Gemini REST API (generateContent) and audit the external call."""
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    """Invoke Google Gemini REST API with automatic retry and stable model fallback."""
     body_bytes = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=body_bytes,
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "x-goog-api-key": api_key,
-            "User-Agent": "CorvoAssistant/1.0",
-        },
-    )
-    started = time.perf_counter()
-    try:
-        with urllib.request.urlopen(req, timeout=_GEMINI_TIMEOUT_SECONDS) as resp:
-            status_code = getattr(resp, "status", 200)
-            response_data: dict[str, Any] = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        duration_ms = int((time.perf_counter() - started) * 1000)
-        record_external_api_call(
-            provider="gemini_api",
-            module="assistant",
-            action=f"gemini.{model}.generateContent",
-            method="POST",
-            path=f"generativelanguage.googleapis.com/models/{model}",
-            status="error",
-            status_code=exc.code,
-            duration_ms=duration_ms,
-            summary=f"Erro Gemini API ({model}) · HTTP {exc.code}",
-            metadata={"model": model, "http_code": exc.code},
-        )
-        if exc.code == 429:
-            raise BusinessRuleError(
-                "Limite temporário de requisições da Gemini API atingido. Tente novamente em instantes."
-            ) from exc
-        if exc.code in {400, 401, 403}:
-            raise BusinessRuleError(
-                "Falha de autenticação ou configuração na Gemini API. Verifique GEMINI_API_KEY."
-            ) from exc
-        raise BusinessRuleError("Serviço da Gemini API indisponível no momento.") from exc
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        duration_ms = int((time.perf_counter() - started) * 1000)
-        record_external_api_call(
-            provider="gemini_api",
-            module="assistant",
-            action=f"gemini.{model}.generateContent",
-            method="POST",
-            path=f"generativelanguage.googleapis.com/models/{model}",
-            status="error",
-            duration_ms=duration_ms,
-            summary=f"Falha de rede na Gemini API ({model})",
-            metadata={"model": model, "error_type": type(exc).__name__},
-        )
-        raise BusinessRuleError("Não foi possível conectar à Gemini API.") from exc
+    last_error: BusinessRuleError | None = None
 
-    duration_ms = int((time.perf_counter() - started) * 1000)
-    usage = response_data.get("usageMetadata") or {}
-    total_tokens = usage.get("totalTokenCount")
-    record_external_api_call(
-        provider="gemini_api",
-        module="assistant",
-        action=f"gemini.{model}.generateContent",
-        method="POST",
-        path=f"generativelanguage.googleapis.com/models/{model}",
-        status="success",
-        status_code=status_code,
-        duration_ms=duration_ms,
-        summary=f"Gemini ({model}) · {total_tokens or 0} tokens em {duration_ms}ms",
-        metadata={"model": model, "total_tokens": total_tokens},
+    for candidate_model in _candidate_models(model):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent"
+
+        for attempt in range(2):
+            req = urllib.request.Request(
+                url,
+                data=body_bytes,
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "x-goog-api-key": api_key,
+                    "User-Agent": "CorvoAssistant/1.0",
+                },
+            )
+            started = time.perf_counter()
+            try:
+                with urllib.request.urlopen(req, timeout=_GEMINI_TIMEOUT_SECONDS) as resp:
+                    status_code = getattr(resp, "status", 200)
+                    response_data: dict[str, Any] = json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                duration_ms = int((time.perf_counter() - started) * 1000)
+                record_external_api_call(
+                    provider="gemini_api",
+                    module="assistant",
+                    action=f"gemini.{candidate_model}.generateContent",
+                    method="POST",
+                    path=f"generativelanguage.googleapis.com/models/{candidate_model}",
+                    status="error",
+                    status_code=exc.code,
+                    duration_ms=duration_ms,
+                    summary=f"Erro Gemini API ({candidate_model}) · HTTP {exc.code}",
+                    metadata={
+                        "model": candidate_model,
+                        "http_code": exc.code,
+                        "attempt": attempt + 1,
+                    },
+                )
+                if exc.code in {400, 401, 403}:
+                    raise BusinessRuleError(
+                        "Falha de autenticação ou configuração na Gemini API. Verifique GEMINI_API_KEY."
+                    ) from exc
+                if exc.code == 404:
+                    last_error = BusinessRuleError(
+                        f"Modelo Gemini ({candidate_model}) indisponível."
+                    )
+                    break  # Skip directly to next fallback model
+                if exc.code in _RETRYABLE_HTTP_CODES:
+                    last_error = BusinessRuleError(
+                        "Limite temporário de requisições da Gemini API atingido. Tente novamente em instantes."
+                        if exc.code == 429
+                        else "Serviço da Gemini API temporariamente sobrecarregado. Tente novamente em instantes."
+                    )
+                    if attempt == 0:
+                        time.sleep(_RETRY_BACKOFF_SECONDS)
+                        continue
+                    break  # Move to next fallback model
+                raise BusinessRuleError(
+                    "Serviço da Gemini API indisponível no momento."
+                ) from exc
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+                duration_ms = int((time.perf_counter() - started) * 1000)
+                record_external_api_call(
+                    provider="gemini_api",
+                    module="assistant",
+                    action=f"gemini.{candidate_model}.generateContent",
+                    method="POST",
+                    path=f"generativelanguage.googleapis.com/models/{candidate_model}",
+                    status="error",
+                    duration_ms=duration_ms,
+                    summary=f"Falha de rede na Gemini API ({candidate_model})",
+                    metadata={
+                        "model": candidate_model,
+                        "error_type": type(exc).__name__,
+                        "attempt": attempt + 1,
+                    },
+                )
+                last_error = BusinessRuleError("Não foi possível conectar à Gemini API.")
+                if attempt == 0:
+                    time.sleep(_RETRY_BACKOFF_SECONDS)
+                    continue
+                break
+
+            duration_ms = int((time.perf_counter() - started) * 1000)
+            usage = response_data.get("usageMetadata") or {}
+            total_tokens = usage.get("totalTokenCount")
+            record_external_api_call(
+                provider="gemini_api",
+                module="assistant",
+                action=f"gemini.{candidate_model}.generateContent",
+                method="POST",
+                path=f"generativelanguage.googleapis.com/models/{candidate_model}",
+                status="success",
+                status_code=status_code,
+                duration_ms=duration_ms,
+                summary=f"Gemini ({candidate_model}) · {total_tokens or 0} tokens em {duration_ms}ms",
+                metadata={"model": candidate_model, "total_tokens": total_tokens},
+            )
+            return response_data
+
+    raise last_error or BusinessRuleError(
+        "Serviço da Gemini API indisponível no momento."
     )
-    return response_data
 
 
 def run_assistant_chat(
@@ -1208,11 +1257,21 @@ def run_assistant_chat(
                 "maxOutputTokens": 1800,
             },
         }
-        raw_resp = call_gemini_generate_content(
-            api_key=settings.gemini_api_key.strip(),
-            model=settings.gemini_model.strip(),
-            payload=gemini_payload,
-        )
+        try:
+            raw_resp = call_gemini_generate_content(
+                api_key=settings.gemini_api_key.strip(),
+                model=settings.gemini_model.strip(),
+                payload=gemini_payload,
+            )
+        except BusinessRuleError:
+            if actions_executed:
+                done_lines = "\n".join(f"- {act.summary}" for act in actions_executed)
+                return AssistantChatResponse(
+                    reply=f"Concluí as ações solicitadas (a API de texto oscilou na resposta final):\n{done_lines}",
+                    actions_executed=actions_executed,
+                    mutated_modules=sorted(mutated_modules),
+                )
+            raise
 
         candidates = raw_resp.get("candidates") or []
         if not candidates:

@@ -1,7 +1,7 @@
 """Integration tests for the Corvo personal AI assistant (Gemini tool-calling)."""
 
 from collections.abc import Generator
-from typing import Any
+from typing import Any, Self
 from uuid import uuid4
 
 import psycopg
@@ -278,3 +278,115 @@ def test_assistant_personal_context_vault_and_strategist_tools(
     docs_after = test_client.get("/assistant/context-docs").json()
     estado_doc = next(d for d in docs_after if d["slug"] == "05-estado-atual.md")
     assert "Ajuste feito p/ proteger o treino" in estado_doc["content"]
+
+
+def test_gemini_503_retries_and_falls_back_to_stable_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When primary model returns HTTP 503 twice, call_gemini_generate_content falls back to gemini-2.5-flash."""
+    import io
+    import json as json_mod
+    import urllib.error
+
+    from app.services.assistant import call_gemini_generate_content
+
+    monkeypatch.setattr("app.services.assistant.time.sleep", lambda _s: None)
+    monkeypatch.setattr("app.services.assistant.record_external_api_call", lambda **_kw: None)
+
+    attempted_urls: list[str] = []
+
+    class _FakeResp:
+        status = 200
+
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return json_mod.dumps(
+                {
+                    "candidates": [{"content": {"parts": [{"text": "Resposta via fallback"}]}}],
+                    "usageMetadata": {"totalTokenCount": 120},
+                }
+            ).encode("utf-8")
+
+    def fake_urlopen(req: Any, timeout: float = 25.0) -> _FakeResp:
+        attempted_urls.append(req.full_url)
+        if "gemini-3.5-flash-lite" in req.full_url:
+            raise urllib.error.HTTPError(
+                req.full_url, 503, "Service Unavailable", {}, io.BytesIO(b"overloaded")
+            )
+        return _FakeResp()
+
+    monkeypatch.setattr("app.services.assistant.urllib.request.urlopen", fake_urlopen)
+
+    result = call_gemini_generate_content(
+        api_key="fake-key",
+        model="gemini-3.5-flash-lite",
+        payload={"contents": []},
+    )
+    assert result["candidates"][0]["content"]["parts"][0]["text"] == "Resposta via fallback"
+    # 2 attempts on primary (3.5-flash-lite) + 1 successful call on fallback (2.5-flash)
+    assert len(attempted_urls) == 3
+    assert "gemini-3.5-flash-lite" in attempted_urls[0]
+    assert "gemini-3.5-flash-lite" in attempted_urls[1]
+    assert "gemini-2.5-flash" in attempted_urls[2]
+
+
+def test_assistant_graceful_recovery_when_second_round_fails_after_tool_execution(
+    client: tuple[TestClient, psycopg.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If Round 1 already executed a tool and Round 2 fails with 503, return 200 confirming the action."""
+    from app.core.errors import BusinessRuleError
+
+    test_client, _conn = client
+    call_count = 0
+
+    def fake_gemini_flaky_round2(
+        *,
+        api_key: str,
+        model: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "role": "model",
+                            "parts": [
+                                {
+                                    "functionCall": {
+                                        "name": "create_task",
+                                        "args": {
+                                            "title": "Tarefa pós-tool resiliente",
+                                            "priority": "high",
+                                        },
+                                    }
+                                }
+                            ],
+                        }
+                    }
+                ]
+            }
+        raise BusinessRuleError("Serviço da Gemini API temporariamente sobrecarregado.")
+
+    monkeypatch.setattr(
+        "app.services.assistant.call_gemini_generate_content",
+        fake_gemini_flaky_round2,
+    )
+
+    resp = test_client.post(
+        "/assistant/chat",
+        json={"message": "Cria uma tarefa urgente para testar resiliência"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "Concluí as ações solicitadas" in body["reply"]
+    assert len(body["actions_executed"]) == 1
+    assert "agenda" in body["mutated_modules"]
