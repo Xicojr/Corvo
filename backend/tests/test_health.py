@@ -13,8 +13,10 @@ def _client_with_settings(settings: Settings) -> TestClient:
     return TestClient(app)
 
 
-def test_health_check_defaults() -> None:
+def test_health_check_defaults(monkeypatch) -> None:
     """GET /health returns 200 OK with expected service metadata."""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("APP_ENV", raising=False)
     client = _client_with_settings(Settings(_env_file=None))
     response = client.get("/health")
 
@@ -46,8 +48,9 @@ def test_health_check_detects_database_configuration() -> None:
     assert payload["database_configured"] is True
 
 
-def test_database_health_requires_configuration() -> None:
+def test_database_health_requires_configuration(monkeypatch) -> None:
     """GET /health/db returns 503 when DATABASE_URL is not configured."""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     client = _client_with_settings(Settings(_env_file=None))
     response = client.get("/health/db")
 
