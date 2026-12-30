@@ -5,21 +5,15 @@ import {
   CalendarDays,
   Command,
   CreditCard,
-  Download,
-  Fingerprint,
   FolderKanban,
   Landmark,
   LayoutDashboard,
-  LogOut,
-  Monitor,
-  Moon,
   Plus,
-  RefreshCw,
   Repeat,
   Search,
   ShoppingBag,
+  SlidersHorizontal,
   Sparkles,
-  Sun,
   Wallet,
   Zap,
 } from "lucide-react";
@@ -47,6 +41,7 @@ import { RecurringDeleteModal } from "./components/RecurringDeleteModal";
 import { RecurringModal } from "./components/RecurringModal";
 import { RecurringView } from "./components/RecurringView";
 import { SecurityModal } from "./components/SecurityModal";
+import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { SummaryCards } from "./components/SummaryCards";
 import { TaskModal } from "./components/TaskModal";
 import { TransactionList } from "./components/TransactionList";
@@ -184,12 +179,6 @@ const TABS: Array<{
   },
 ];
 
-const THEME_LABELS: Record<ThemePreference, string> = {
-  dark: "Escuro (Petróleo & Cobre)",
-  light: "Claro (Papel & Petróleo)",
-  system: "Automático (Sistema)",
-};
-
 const EMPTY_JOB_SUMMARY: JobFunnelSummary = {
   total: 0,
   saved: 0,
@@ -233,6 +222,9 @@ export function App() {
   const [authenticated, setAuthenticated] = useState(false);
   const [passkeysCount, setPasskeysCount] = useState(0);
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] =
+    useState<SettingsTab>("context");
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantInitialPrompt, setAssistantInitialPrompt] = useState<
     string | null
@@ -1758,13 +1750,6 @@ export function App() {
   const mainContainerWidth =
     activeTab === "agenda" ? "max-w-[1380px]" : "max-w-6xl";
 
-  const ThemeIcon =
-    themePreference === "light"
-      ? Sun
-      : themePreference === "system"
-        ? Monitor
-        : Moon;
-
   return (
     <div className="bg-sheet flex min-h-screen flex-col text-slate-100 transition-colors duration-150">
       <a
@@ -1894,7 +1879,7 @@ export function App() {
               <span className="hidden md:inline">Assistente</span>
             </button>
 
-            {headerBalance !== null && (
+            {headerBalance !== null && activeTab !== "overview" && (
               <button
                 type="button"
                 onClick={() => setActiveTab("finance")}
@@ -1915,67 +1900,22 @@ export function App() {
               </button>
             )}
 
-            <div className="flex items-center gap-0.5">
+            <div className="flex items-center gap-1">
               <NotificationCenterPopover />
 
               <button
                 type="button"
-                onClick={handleCycleTheme}
-                aria-label={`Alternar tema — atual: ${THEME_LABELS[themePreference]}`}
-                title={`Tema: ${THEME_LABELS[themePreference]} (T)`}
-                className="hover:bg-hover rounded-lg p-1.5 text-slate-400 transition-colors hover:text-slate-50"
+                onClick={() => {
+                  setSettingsInitialTab("context");
+                  setSettingsModalOpen(true);
+                }}
+                aria-label="Perfil e Configurações"
+                title="Perfil, Meu Contexto (.md), Tema e Conta"
+                className="border-edge bg-panel hover:border-accent/60 hover:bg-hover inline-flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:text-slate-50"
               >
-                <ThemeIcon className="text-accent h-3.5 w-3.5" />
+                <SlidersHorizontal className="text-accent h-3.5 w-3.5" />
+                <span className="hidden lg:inline">Perfil</span>
               </button>
-
-              {installPrompt && (
-                <button
-                  type="button"
-                  onClick={handleInstallPwa}
-                  aria-label="Instalar aplicativo"
-                  title="Instalar aplicativo"
-                  className="text-accent hover:bg-hover inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span className="hidden lg:inline">App</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => refreshActiveTab(activeTab, true)}
-                disabled={refreshing}
-                aria-label="Atualizar dados (R)"
-                title="Atualizar dados (R)"
-                className="hover:bg-hover rounded-lg p-1.5 text-slate-400 transition-colors hover:text-slate-50 disabled:opacity-50"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
-                />
-              </button>
-
-              {authEnabled && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setSecurityModalOpen(true)}
-                    aria-label="Segurança e Biometria"
-                    title="Segurança e Biometria"
-                    className="text-accent hover:bg-hover rounded-lg p-1.5 transition-colors"
-                  >
-                    <Fingerprint className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleLogout()}
-                    aria-label="Sair"
-                    title="Sair"
-                    className="hover:bg-hover rounded-lg p-1.5 text-slate-400 transition-colors hover:text-rose-400"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                  </button>
-                </>
-              )}
             </div>
           </div>
         </div>
@@ -2628,10 +2568,33 @@ export function App() {
         onPasskeysChanged={setPasskeysCount}
       />
 
+      <SettingsModal
+        open={settingsModalOpen}
+        initialTab={settingsInitialTab}
+        themePreference={themePreference}
+        onChangeTheme={setThemePreference}
+        canInstallPwa={Boolean(installPrompt)}
+        onInstallPwa={() => void handleInstallPwa()}
+        refreshing={refreshing}
+        onRefresh={() => void refreshActiveTab(activeTab, true)}
+        googleStatus={googleStatus}
+        authEnabled={authEnabled}
+        passkeysCount={passkeysCount}
+        onOpenCategories={() => setCatModalOpen(true)}
+        onOpenCards={() => setCardsModalOpen(true)}
+        onOpenSecurity={() => setSecurityModalOpen(true)}
+        onLogout={handleLogout}
+        onClose={() => setSettingsModalOpen(false)}
+      />
+
       <AssistantDrawer
         open={assistantOpen}
         initialPrompt={assistantInitialPrompt}
         onConsumeInitialPrompt={() => setAssistantInitialPrompt(null)}
+        onOpenContextSettings={() => {
+          setSettingsInitialTab("context");
+          setSettingsModalOpen(true);
+        }}
         onClose={() => setAssistantOpen(false)}
         onMutatedModules={async (modules: MutatedModule[]) => {
           const tasksToRun: Array<Promise<unknown>> = [loadOverview(true)];
